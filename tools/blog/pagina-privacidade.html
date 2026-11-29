@@ -8,10 +8,13 @@
 (function(){
   var f=document.getElementById('rg-priv-f');
   var L=(window.rgI18n&&rgI18n.lang)||(function(){try{return localStorage.getItem('rgLang');}catch(e){return null;}})()||'pt';
-  f.src='https://lucniemann.github.io/registro-gamer/chiptune-player/privacidade.html?lang='+L;
+  f.src='https://lucniemann.github.io/registro-gamer/chiptune-player/privacidade.html?v=2&lang='+L;
   window.addEventListener('message',function(e){
     if(e.source!==f.contentWindow||!e.data) return;
-    if(e.data.type==='rg-privacy-h'&&e.data.h>200) f.style.height=(e.data.h+20)+'px';
+    if(e.data.type!=='rg-privacy-h'||!(e.data.h>200)) return;
+    // so aceita a altura do texto: se vier o tamanho da propria moldura, ignora (senao cresce sem parar)
+    if(Math.abs(e.data.h-f.getBoundingClientRect().height)<=2) return;
+    f.style.height=(e.data.h+20)+'px';
   });
   window.addEventListener('rg:lang',function(ev){try{f.contentWindow.postMessage({type:'rg-lang',lang:ev.detail},'*');}catch(x){}});
 })();
