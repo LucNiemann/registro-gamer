@@ -171,7 +171,17 @@ you will get an answer within 15 days. You can also file a complaint with the
   window.addEventListener('message', function (e) { if (e.data && e.data.type === 'rg-lang' && /^(pt|en)$/.test(e.data.lang)) lang(e.data.lang); });
 
   // altura para a moldura da página do blog
-  function altura() { try { if (window.parent !== window) window.parent.postMessage({ type: 'rg-privacy-h', h: document.documentElement.scrollHeight }, '*'); } catch (e) {} }
+  // mede só o texto (não a moldura): medir a página inteira crescia sem parar junto com a moldura
+  var ultima = 0;
+  function altura() {
+    try {
+      if (window.parent === window) return;
+      var h = Math.ceil(document.querySelector('.w').getBoundingClientRect().height);
+      if (Math.abs(h - ultima) < 4) return;
+      ultima = h;
+      window.parent.postMessage({ type: 'rg-privacy-h', h: h }, '*');
+    } catch (e) {}
+  }
   window.addEventListener('resize', altura);
   lang(L);
   setTimeout(altura, 300);
