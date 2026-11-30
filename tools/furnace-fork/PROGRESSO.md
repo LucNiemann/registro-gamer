@@ -289,3 +289,10 @@ rg-rip.js: `tools/rip-src/` (gme + aopsf + vio2sf + VBA/playgsf com ganchos).
 - Próximas etapas (com imagem antes): seleção/copiar/transpor, notas fantasma, quantizar, slide (03xx) e arpejo (00xy), acordes em vários canais, escala, versão de toque (celular); depois playlist, step sequencer e automação.
 
 - 2026-11-29: skins renomeadas: "Registro Gamer (verde)" → "Chiptune Player" (onde a cor começou) e "Chiptune Studio (azul-roxo)" → "Chiptune Studio".
+
+## Piano roll — etapa 2 (2026-11-30)
+- Ferramenta "selecionar": caixa (Shift soma), arrastar a seleção move (Ctrl copia); com o lápis, arrastar uma nota que faz parte de uma seleção maior também move o grupo.
+- Barra: -12/-1/+1/+12 (transpor a seleção ou tudo), quantizar (começo no passo da grade), duplicar (logo depois), apagar; fantasma = notas de outro canal por trás.
+- Teclado com a janela em foco: Delete/Backspace apaga, setas transpõem (Shift: oitava), Ctrl+A tudo, Ctrl+D duplica, Esc limpa.
+- Efeitos do padrão nas notas: etiqueta com o código (cor do tipo de efeito; passar o mouse mostra nome e valor), 03xx desenha o deslize da nota anterior, 04xy desenha a ondinha até o próximo 04 (atravessa as notas, como no Tracker).
+- Botões "duplicar"/"apagar" com textos próprios (duplicate##pr / delete##pr) para não pegar traduções de outras partes do Tracker.
