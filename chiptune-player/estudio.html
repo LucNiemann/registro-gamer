@@ -163,7 +163,8 @@ input[type=range]{accent-color:var(--ac);width:90px}
 .ch.off{opacity:.35;text-decoration:line-through}
 .ch.mine::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--ac2);box-shadow:0 0 6px var(--ac2)}
 .ch.grp{background:none;border-style:dashed;color:var(--tx3);font-weight:500}
-.ch.grp.fol{border-style:solid;border-color:var(--ac);color:var(--ac2);background:#a855f722;font-weight:700}
+.ch.grp.fol{border-style:solid;border-color:#e9d5ff;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));font-weight:700;box-shadow:0 0 10px var(--ac),0 0 22px #a855f766;animation:folGlow 1.6s ease-in-out infinite alternate}
+@keyframes folGlow{from{box-shadow:0 0 6px var(--ac),0 0 12px #a855f744}to{box-shadow:0 0 12px var(--ac2),0 0 26px #a855f799}}
 .timbres{flex:1;overflow:auto;padding:14px 20px 20px;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
 .chiph{font-size:12px;letter-spacing:.12em;color:var(--tx3);text-transform:uppercase;margin:6px 0 10px;display:flex;align-items:center;gap:10px}
 .chiph::after{content:"";flex:1;height:1px;background:var(--line)}
@@ -8849,7 +8850,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
         html += '<button class="ch' + (mask[v.idx] ? '' : ' off') + '" data-v="' + v.idx + '" data-g="' + esc(g.name || '') + '" data-nm="' + esc(v.name) + '">' + esc(v.name) + '</button>';
       });
     });
-    html += '<button class="ch grp" data-all="1">' + T('Todos','All') + '</button><button class="ch grp' + (followMine ? ' fol' : '') + '" data-mine="1" title="' + T('Silencia os canais onde o timbre que você está tocando aparece na música, para você tocar a parte dele. Fica ligado: se o timbre trocar (na mão ou pela troca programada), os canais silenciados acompanham. Clique de novo para desligar.','Mutes the channels where the sound you are playing appears in the song, so you can play its part. It stays on: when the sound changes (by hand or scheduled), the muted channels follow. Click again to turn off.') + '">' + (followMine ? T('🔇 Canais do timbre silenciados (seguindo)','🔇 Sound\'s channels muted (following)') : T('Silenciar canais do timbre','Mute this sound\'s channels')) + '</button>';
+    html += '<button class="ch grp" data-all="1">' + T('Todos','All') + '</button><button class="ch grp' + (followMine ? ' fol' : '') + '" data-mine="1" title="' + T('Silencia os canais onde o timbre que você está tocando aparece na música, para você tocar a parte dele. Fica ligado: se o timbre trocar (na mão ou pela troca programada), os canais silenciados acompanham. Clique de novo para desligar.','Mutes the channels where the sound you are playing appears in the song, so you can play its part. It stays on: when the sound changes (by hand or scheduled), the muted channels follow. Click again to turn off.') + '">' + (followMine ? '🔇 ' : '') + T('Silenciar canais do timbre','Mute this sound\'s channels') + '</button>';
     $('chans').innerHTML = html; markMine();
   }
   // liga os nomes dos canais do player aos canais onde o timbre aparece
