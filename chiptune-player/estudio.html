@@ -294,6 +294,7 @@ html.mob .edglob{grid-template-columns:1fr}
 .kfmenu .pl{display:flex;align-items:center;gap:6px;margin:3px 0}
 .kfmenu .pl b{min-width:44px;color:var(--ac2)}
 .kfmenu .pl.cur span{color:var(--ac2);font-weight:700}
+.kfmenu .pl.ed{background:#a855f722;border-radius:6px;outline:1px solid var(--ac)}
 .kfmenu .lp{margin:2px 0 6px}
 .prog .pm{position:absolute;top:-1px;bottom:-1px;width:2px;margin-left:-1px;background:#fbbf24;z-index:2;pointer-events:none}
 .prog .pm.rep{background:#fbbf2499}
@@ -7043,7 +7044,7 @@ var RGMIDI = (function () {
     chord: '', chordLeft: true,
     harm: 0,
     arp: false, arpMode: 'up', arpDiv: 4, arpBpm: 120, arpOct: 1, arpGate: 0.8, arpSync: true,
-    prog: [], progLast: -1, progBase: null, progPath: null
+    prog: [], progLast: -1, progBase: null, progPath: null, progEdit: -1
   };
   var CHORDS = { maj: [0, 4, 7], min: [0, 3, 7], sev: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], pow: [0, 7, 12], dim: [0, 3, 6] };
   var kfOut = {};          // tecla -> [[nota, timbre], …]
@@ -7256,7 +7257,8 @@ var RGMIDI = (function () {
       + T('. As marcações a partir de ', '. Marks from ') + fmt(LI.start) + T(' valem de novo em cada volta; as de antes são da introdução (só na primeira vez).', ' apply again on every loop; the ones before are the intro (first time only).') + '</div>';
     KF.prog.forEach(function (it, i) {
       var rep = LI && it.ms >= LI.start;
-      h += '<div class="pl' + (i === KF.progLast ? ' cur' : '') + '"><b>' + fmt(it.ms) + '</b><span>' + esc(kfProgLabel(it)) + (rep ? ' <i title="' + T('repete na volta do loop', 'repeats on the loop') + '">🔁</i>' : '') + '</span><button class="btn sm" data-kfdel="' + i + '">✕</button></div>';
+      h += '<div class="pl' + (i === KF.progLast ? ' cur' : '') + (i === KF.progEdit ? ' ed' : '') + '"><b>' + fmt(it.ms) + '</b><span>' + esc(kfProgLabel(it)) + (rep ? ' <i title="' + T('repete na volta do loop', 'repeats on the loop') + '">🔁</i>' : '') + '</span>'
+        + '<button class="btn sm" data-kfedit="' + i + '" title="' + T('Editar esta marcação', 'Edit this mark') + '">✎</button><button class="btn sm" data-kfdel="' + i + '">✕</button></div>';
     });
     var KEEP = '<option value="">' + T('(mantém)', '(keep)') + '</option>';
     var VOLO = KEEP; for (var vv = 0; vv <= 12; vv++) VOLO += '<option value="' + (vv / 10) + '">' + (vv * 10) + '%</option>';
@@ -7270,9 +7272,17 @@ var RGMIDI = (function () {
       + '<div class="r">' + T('volume', 'volume') + ' <select id="kfPVol">' + VOLO + '</select> ' + T('oitava', 'octave') + ' <select id="kfPOct">' + OCTO + '</select> '
       + T('transpor', 'transpose') + ' <select id="kfPTr">' + TRO + '</select></div>'
       + '<div class="r">sustain <select id="kfPSus">' + ONO + '</select> ' + T('arpejador', 'arpeggiator') + ' <select id="kfPArp">' + ONO + '</select>'
-      + ' <button class="btn sm" id="kfPAdd">＋ ' + T('marcar', 'add') + '</button></div>'
+      + (KF.progEdit >= 0 ? ' <button class="btn sm" id="kfPAdd">✓ ' + T('salvar', 'save') + '</button> <button class="btn sm" id="kfPCancel">' + T('cancelar', 'cancel') + '</button>'
+        : ' <button class="btn sm" id="kfPAdd">＋ ' + T('marcar', 'add') + '</button>') + '</div>'
       + '<div class="m">' + T('Com a música tocando, troca sozinho no tempo marcado; o que ficar em "mantém" não muda. Voltando a música (ou no loop), tudo fica como estava naquele trecho. Vale só para esta música e não fica guardado.', 'While the song plays, it changes by itself at the marked time; "keep" leaves that part alone. Going back in the song (or on the loop) puts everything as it was at that point. Only for this song, and not stored.') + '</div></fieldset>';
     el.innerHTML = h;
+    // editando uma marcação: o formulário vem com os valores dela
+    if (KF.progEdit >= 0 && KF.prog[KF.progEdit]) {
+      var ei = KF.prog[KF.progEdit], sv = function (id, v) { var x = $(id); if (x) x.value = v; };
+      sv('kfPT', fmt(ei.ms)); sv('kfPSlot', String(ei.slot)); sv('kfPK', String(ei.k));
+      sv('kfPVol', ei.vol == null ? '' : String(ei.vol)); sv('kfPOct', ei.oct == null ? '' : String(ei.oct)); sv('kfPTr', ei.tr == null ? '' : String(ei.tr));
+      sv('kfPSus', ei.sus == null ? '' : (ei.sus ? '1' : '0')); sv('kfPArp', ei.arp == null ? '' : (ei.arp ? '1' : '0'));
+    } else KF.progEdit = -1;
     var on = function (id, ev, f) { var x = $(id); if (x) x[ev] = f; };
     on('kfSplit', 'onchange', function () { KF.split = this.checked; if (KF.split && KF.splitT < 0 && cur.sel >= 0) { KF.splitT = cur.sel; kfSendExtra(1, cur.sel); kfRender(); } });
     on('kfSplitAt', 'onchange', function () { KF.splitAt = +this.value; });
@@ -7301,13 +7311,16 @@ var RGMIDI = (function () {
       if (ms < 0) { toast(T('Escreva o tempo como 1:30', 'Type the time like 1:30')); return; }
       if (k < 0 && it.vol == null && it.oct == null && it.tr == null && it.sus == null && it.arp == null) { toast(T('Escolha o que muda (timbre, volume, oitava…)', 'Pick what changes (sound, volume, octave…)')); return; }
       if (!KF.prog.length || KF.progPath !== cur.path) { KF.prog = []; KF.progBase = null; KF.progPath = cur.path; }
-      KF.prog.push(it);
+      if (KF.progEdit >= 0 && KF.prog[KF.progEdit]) KF.prog[KF.progEdit] = it; else KF.prog.push(it);
+      KF.progEdit = -1;
       KF.prog.sort(function (a, b) { return a.ms - b.ms; });
       KF.progLast = -2;
       kfRender();
       if (pPlaying) kfProgCheck(RL.pos || 0);
     });
-    el.querySelectorAll('[data-kfdel]').forEach(function (b) { b.onclick = function () { KF.prog.splice(+b.dataset.kfdel, 1); KF.progLast = -2; if (!KF.prog.length) KF.progBase = null; kfRender(); }; });
+    on('kfPCancel', 'onclick', function () { KF.progEdit = -1; kfRender(); });
+    el.querySelectorAll('[data-kfedit]').forEach(function (b) { b.onclick = function () { var i = +b.dataset.kfedit; KF.progEdit = KF.progEdit === i ? -1 : i; kfRender(); }; });
+    el.querySelectorAll('[data-kfdel]').forEach(function (b) { b.onclick = function () { KF.prog.splice(+b.dataset.kfdel, 1); KF.progEdit = -1; KF.progLast = -2; if (!KF.prog.length) KF.progBase = null; kfRender(); }; });
     kfMarks();
     $('bFx').classList.toggle('on', KF.split || KF.layer || !!KF.chord || !!KF.harm || KF.arp || KF.sus || KF.transp !== 0 || KF.prog.length > 0);
   }

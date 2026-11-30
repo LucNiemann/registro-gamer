@@ -314,3 +314,4 @@ rg-rip.js: `tools/rip-src/` (gme + aopsf + vio2sf + VBA/playgsf com ganchos).
 - O estado num ponto da música = como estava antes da primeira marcação + todas as marcações até ali; voltar a música (ou tocar de novo) deixa tudo como estava naquele trecho.
 - Loop: o player continua tocando a música duas vezes (pedido do usuário: manter). O tempo depois do fim é levado para dentro do trecho que repete (mesma conta do piano roll), então as marcações do trecho do loop valem de novo em cada volta; o painel mostra de onde para onde a música volta e marca com 🔁 as que repetem. "agora" já dá o tempo de dentro da música. Marquinhas amarelas na barra de progresso (mais fracas nas voltas).
 - Trocar de música limpa as marcações (eram da anterior).
+- Marcações editáveis: ✎ carrega a marcação no formulário (fica destacada), "✓ salvar" troca no lugar, "cancelar" volta ao modo de marcar.
