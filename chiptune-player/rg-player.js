@@ -17,7 +17,7 @@
  *
  * Protocolo (gadget → player):
  *   load {url, loops, sub}   pause   resume   seek {ms}   volume {level}
- *   voicemask {mask}   subtune {index}   loops {count}   stop
+ *   voicemask {mask}   voicemasks {list:[{at,mask}]}   subtune {index}   loops {count}   stop
  *   mediainfo {title, artist, album}   ms-state {state}
  * Respostas (player → gadget):
  *   ready   loaded {...}   position {posMs, durMs}   visdata {osc, fft}
@@ -283,6 +283,27 @@
   var loadToken = 0;
   var lastPosSent = 0;
   var voiceMuted = false;
+  // máscaras de canal marcadas para um ponto da música ('voicemasks' {list:[{at, mask}]}, at = posMs do 'position'):
+  // o buffer renderiza ~1 s adiantado, então a máscara entra quando a renderização chega no ponto — e soa na hora certa
+  var maskPlan = [], maskTimers = [];
+  function maskPlanSet(list) {
+    maskTimers.forEach(clearTimeout); maskTimers = [];
+    maskPlan = (list || []).filter(function (x) { return x && x.mask && typeof x.at === 'number'; }).sort(function (a, b) { return a.at - b.at; });
+    var t = cur;
+    if (t && t.engine.kind !== 'ring') {
+      // motores que tocam em tempo real: aplica por relógio
+      var now = playedPosMs();
+      maskPlan.forEach(function (x) { maskTimers.push(setTimeout(function () { if (cur === t) { voiceMuted = x.mask.some(function (v) { return !v; }); t.engine.setVoiceMask(x.mask); } }, Math.max(0, x.at - now))); });
+      maskPlan = [];
+    }
+  }
+  function maskPlanRun(t, posMs) {
+    while (maskPlan.length && maskPlan[0].at <= posMs) {
+      var x = maskPlan.shift();
+      voiceMuted = x.mask.some(function (v) { return !v; });
+      t.engine.setVoiceMask(x.mask);
+    }
+  }
 
   function newTrackState(engine, url, loops) {
     return {
@@ -304,6 +325,7 @@
     while (!t.switching && ring.rendered - ring.played < AHEAD && guard++ < 16) {
       var l = new Float32Array(CHUNK), r = new Float32Array(CHUNK);
       var res;
+      if (maskPlan.length) maskPlanRun(t, (t.ownDuration ? (t.clockMs || 0) : t.engine.posMs()) + CHUNK / SR * 500);
       try { res = t.engine.render(l, r, CHUNK); }
       catch (e) { console.error(e); res = { ended: true }; }
       // VGM/SAP: posição pelo próprio relógio (o motor volta a contar do início do loop)
@@ -1367,6 +1389,7 @@
     if (!d || typeof d !== 'object' || !d.type) return;
     switch (d.type) {
       case 'load':
+        maskPlanSet([]);
         if (d.files) addLocalFiles(d.files);
         if (d.url) loadTrack(d.url, Math.max(1, d.loops || 1), d.sub || 0, d.durMs || 0);
         break;
@@ -1391,6 +1414,7 @@
         }
         break;
       case 'seek':
+        maskPlanSet([]);
         if (typeof d.ms === 'number') { if (cur) doSeek(d.ms); else pendingSeek = d.ms; }
         break;
       case 'subtune':
@@ -1409,6 +1433,9 @@
             if (tt.engine.kind === 'ring') pump();
           });
         }
+        break;
+      case 'voicemasks':
+        maskPlanSet(d.list);
         break;
       case 'voicemask':
         if (cur && d.mask) {

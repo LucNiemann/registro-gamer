@@ -541,7 +541,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
 <div class="toast" id="toast"></div>
 
 <div class="dropzone" id="dropzone" data-en="Drop the song to open it in Chiptune Studio">Solte a música para abrir no Chiptune Studio</div>
-<iframe id="pf" src="player.html?v=22" allow="autoplay" style="position:absolute;width:1px;height:1px;left:-9999px;border:0" title="player"></iframe>
+<iframe id="pf" src="player.html?v=23" allow="autoplay" style="position:absolute;width:1px;height:1px;left:-9999px;border:0" title="player"></iframe>
 
 <script type="text/plain" id="synthSrc">// ===== Sintetizador do Estúdio (roda no AudioWorklet) =====
 // FM de 4 operadores no estilo OPN/OPM (YM2612, YM2151...) e PSG (pulso, triângulo, onda, ruído).
@@ -7203,7 +7203,9 @@ var RGMIDI = (function () {
       if (hit < 0) return;
       KF.progBase = kfNow(); // como estava antes da primeira marcação
     }
-    kfProgApply(kfProgState(hit));
+    var planned = kfPlanPts.some(function (p) { return p.hit === hit && Math.abs(p.at - posMs) < 400; });
+    maskHold = planned;
+    try { kfProgApply(kfProgState(hit)); } finally { maskHold = false; }
     if (hit >= 0) toast('⏱ ' + fmt(KF.prog[hit].ms) + ' → ' + kfProgLabel(KF.prog[hit]));
     else if (prev >= 0) toast('⏱ ' + T('começo: tudo como estava', 'start: back as it was'));
     if ($('kfMenu').classList.contains('on')) kfRender();
@@ -7282,6 +7284,33 @@ var RGMIDI = (function () {
       } catch (e) { toast(T('Este arquivo não é de funções do Chiptune Studio', 'This is not a Chiptune Studio functions file')); }
     };
     r.readAsText(file);
+  }
+  // ── troca na hora certa ──
+  // O 'position' do player chega a cada ~240 ms e o player renderiza o som ~1 s adiantado. Então: (1) as máscaras de canal
+  // dos próximos segundos vão antes para o player, marcadas com o tempo, e entram quando a renderização chega lá;
+  // (2) a troca de timbre do teclado é disparada por um timer no milissegundo previsto, não pelo próximo 'position'.
+  var kfPlanSig = '', kfPlanPts = [], kfTimer = 0;
+  function kfHitAt(t) { var h = -1; for (var i = 0; i < KF.prog.length; i++) if (KF.prog[i].ms <= t) h = i; return h; }
+  function kfPosNow() { return RL.pos + (pPlaying && !pPaused ? performance.now() - RL.at : 0); }
+  function kfPlan(force) {
+    if (typeof pPlaying === 'undefined') return;
+    clearTimeout(kfTimer); kfTimer = 0;
+    var list = [], pts = [];
+    if (pPlaying && !pPaused && KF.prog.length) {
+      var P = kfPosNow(), last = kfHitAt(kfSongMs(P));
+      for (var x = Math.ceil(P / 10) * 10 + 10; x <= P + 4000; x += 10) {
+        var h = kfHitAt(kfSongMs(x));
+        if (h !== last) { pts.push({ at: x, hit: h }); last = h; }
+      }
+      if (followMine && voices && mask.length && pts.length) {
+        var base = mask.slice(); autoMuted.forEach(function (i) { if (i < base.length) base[i] = true; });
+        list = pts.map(function (p) { var m = base.slice(); followIdx(kfProgState(p.hit)).forEach(function (i) { if (i < m.length) m[i] = false; }); return { at: p.at, mask: m }; });
+      }
+      if (pts.length) kfTimer = setTimeout(function () { kfTimer = 0; kfProgCheck(kfPosNow() + 5); kfPlan(); }, Math.max(0, pts[0].at - P));
+    }
+    kfPlanPts = list.length ? pts : [];
+    var sig = JSON.stringify(list);
+    if (force || sig !== kfPlanSig) { kfPlanSig = sig; pSend({ type: 'voicemasks', list: list }); }
   }
   // marquinhas das trocas na barra de progresso (repetidas em cada volta do loop)
   function kfMarks() {
@@ -8568,7 +8597,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
       RL.pos = 0; RL.at = performance.now(); RL.manual = null; rollKick();
       // outra música: a troca programada era da anterior
       if (KF.prog.length && KF.progPath !== cur.path) { KF.prog = []; KF.progBase = null; KF.progLast = -1; if ($('kfMenu').classList.contains('on')) kfRender(); }
-      KF.progLast = -1;
+      KF.progLast = -1; kfPlanSig = '';
       if (KF.progBase) kfProgApply(kfProgState(-1)); // tocou de novo: começa como estava antes das marcações
       kfMarks();
     } else if (d.type === 'duration') { durMs = d.durMs || durMs; kfMarks(); }
@@ -8579,6 +8608,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
       $('tm').textContent = fmt(d.posMs) + ' / ' + fmt(durMs);
       RL.pos = d.posMs; RL.at = performance.now(); if (RL.manual != null && !RL.dragging) RL.manual = null; rollKick();
       kfProgCheck(d.posMs);
+      kfPlan();
     } else if (d.type === 'ended') { pPlaying = false; pPaused = false; pLoaded = null; playBtn(); $('progI').style.width = '100%'; rollKick(); }
     else if (d.type === 'error') { pPlaying = false; pLoaded = null; playBtn(); toast(T('A música não pôde tocar: ','The song could not play: ') + d.msg); }
     else if (d.type === 'ms-action') { if (d.action === 'pause' || d.action === 'play') $('bPlay').click(); }
@@ -8885,7 +8915,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
       var d = drag; drag = null; if (!d) return;
       if (d.moved) {
         // arrastou: com a música tocando, pula para onde parou; parada, só fica olhando ali
-        if (pLoaded && durMs) { pSend({ type: 'seek', ms: Math.round(RL.manual * 1000) }); RL.pos = RL.manual * 1000; RL.at = performance.now(); RL.manual = null; }
+        if (pLoaded && durMs) { pSend({ type: 'seek', ms: Math.round(RL.manual * 1000) }); kfPlanSig = ''; RL.pos = RL.manual * 1000; RL.at = performance.now(); RL.manual = null; }
         rollKick(); return;
       }
       if (RL.hover && RL.hover.tb && RL.hover.tb !== cur.timbre) { var k = tIdx(RL.hover.tb); if (k >= 0) { pickTimbre(k); RL.lastLegend = ''; } }
@@ -8923,7 +8953,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
   $('bStop').onclick = function () { stopMusic(); resetChans(); };
   $('prog').onclick = function (e) {
     if (!pLoaded || !durMs) return;
-    var r = this.getBoundingClientRect(); pSend({ type: 'seek', ms: Math.round((e.clientX - r.left) / r.width * durMs) });
+    var r = this.getBoundingClientRect(); pSend({ type: 'seek', ms: Math.round((e.clientX - r.left) / r.width * durMs) }); kfPlanSig = '';
   };
   $('mVol').oninput = function () { pSend({ type: 'volume', level: +this.value }); };
   function resetChans() { voices = null; mask = []; $('chans').innerHTML = '<span class="lbl">' + T('Canais da música aparecem ao dar play · toque para mutar, toque duplo para solo','Song channels show up when you press play · tap to mute, double-tap to solo') + '</span>'; }
@@ -8975,10 +9005,12 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
   // "silenciar canais do timbre" fica ligado e acompanha as trocas de timbre: devolve o som dos canais que ele mesmo calou
   // e cala os do timbre novo (o principal e, se estiverem em uso, o da mão esquerda e o da camada)
   var followMine = false, autoMuted = [];
-  function followIdx() {
-    var out = mineIdx().slice(), add = function (k) { var t = k >= 0 ? tb(k) : null; if (t) mineIdx(t).forEach(function (i) { if (out.indexOf(i) < 0) out.push(i); }); };
-    if (KF.split) add(KF.splitT);
-    if (KF.layer) add(KF.layerT);
+  function followIdx(st) {
+    // st (opcional): estado de uma marcação da troca programada; sem ele, o que está valendo agora
+    var out = st ? [] : mineIdx().slice(), add = function (k) { var t = k >= 0 ? tb(k) : null; if (t) mineIdx(t).forEach(function (i) { if (out.indexOf(i) < 0) out.push(i); }); };
+    if (st) add(st.sel);
+    if (KF.split) add(st ? st.splitT : KF.splitT);
+    if (KF.layer || (st && st.layerT !== KF.layerT && st.layerT >= 0)) add(st ? st.layerT : KF.layerT);
     return out;
   }
   function followApply(quiet) {
@@ -8992,7 +9024,8 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
     applyMask();
     if (!quiet && !nx.length) toast(T('Não achei os canais deste timbre na música — mute manualmente','Could not find this sound\'s channels — mute them by hand'));
   }
-  function applyMask() { keptMask = { path: cur.path, m: mask.slice() }; pSend({ type: 'voicemask', mask: mask.slice() }); $('chans').querySelectorAll('.ch[data-v]').forEach(function (b) { b.classList.toggle('off', !mask[+b.dataset.v]); }); }
+  var maskHold = false; // a troca programada já mandou a máscara adiantada para o player: aqui só atualiza a tela
+  function applyMask() { keptMask = { path: cur.path, m: mask.slice() }; if (!maskHold) { pSend({ type: 'voicemask', mask: mask.slice() }); kfPlan(true); } $('chans').querySelectorAll('.ch[data-v]').forEach(function (b) { b.classList.toggle('off', !mask[+b.dataset.v]); }); }
   var lastTap = { v: -1, t: 0 };
   $('chans').addEventListener('click', function (e) {
     var b = e.target.closest('.ch'); if (!b || !voices) return;
