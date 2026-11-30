@@ -326,6 +326,7 @@ M	src/gui/orders.cpp
 M	src/gui/pattern.cpp
 M	src/gui/presets/gameConsoles.cpp
 M	src/gui/render/renderGL.cpp
+A	src/gui/rgPianoRoll.cpp
 A	src/gui/rgSkins.cpp
 M	src/gui/sampleEdit.cpp
 M	src/gui/settings.cpp
