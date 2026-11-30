@@ -293,6 +293,10 @@ html.mob .edglob{grid-template-columns:1fr}
 .kfmenu .m{color:var(--tx3);font-size:11.5px}
 .kfmenu .pl{display:flex;align-items:center;gap:6px;margin:3px 0}
 .kfmenu .pl b{min-width:44px;color:var(--ac2)}
+.kfmenu .pl.cur span{color:var(--ac2);font-weight:700}
+.kfmenu .lp{margin:2px 0 6px}
+.prog .pm{position:absolute;top:-1px;bottom:-1px;width:2px;margin-left:-1px;background:#fbbf24;z-index:2;pointer-events:none}
+.prog .pm.rep{background:#fbbf2499}
 #bFx.on{border-color:var(--ac2);color:var(--ac2)}
 .newmenu{display:none;position:absolute;bottom:calc(100% + 6px);left:0;z-index:30;min-width:210px;border:1px solid var(--line2);background:var(--bg2);border-radius:10px;padding:5px;box-shadow:0 10px 30px #0008}
 .newmenu.show{display:block}
@@ -7039,7 +7043,7 @@ var RGMIDI = (function () {
     chord: '', chordLeft: true,
     harm: 0,
     arp: false, arpMode: 'up', arpDiv: 4, arpBpm: 120, arpOct: 1, arpGate: 0.8, arpSync: true,
-    prog: [], progLast: -1
+    prog: [], progLast: -1, progBase: null, progPath: null
   };
   var CHORDS = { maj: [0, 4, 7], min: [0, 3, 7], sev: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], pow: [0, 7, 12], dim: [0, 3, 6] };
   var kfOut = {};          // tecla -> [[nota, timbre], …]
@@ -7126,26 +7130,97 @@ var RGMIDI = (function () {
     send({ t: 'patch', p: p, s: slot });
   }
   function kfTimbreLabel(k) { var t = tb(k); return t ? (t.name || (t.chip + ' · ' + t.n + ' (' + ROLE(t.role) + ')')) : '—'; }
-  function kfTimbreOptions(sel) {
-    var h = '<option value="-1">' + T('(escolha)', '(pick one)') + '</option>', all = [];
+  function kfTimbreOptions(sel, none) {
+    var h = '<option value="-1">' + (none || T('(escolha)', '(pick one)')) + '</option>', all = [];
     if (cur.res && cur.res.timbres) cur.res.timbres.forEach(function (t, k) { all.push(k); });
     if (typeof mine !== 'undefined') mine.forEach(function (t, i) { all.push(MINE0 + i); });
     all.forEach(function (k) { h += '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + esc(kfTimbreLabel(k)) + '</option>'; });
     return h;
   }
   // ── troca de timbre programada: em tal minuto e segundo da música, troca sozinho ──
+  // Cada marcação pode trocar o timbre (principal, esquerda ou camada) e também volume, oitava, transpor, sustain e arpejador
+  // (null = mantém). O estado num ponto da música = como estava antes da primeira marcação + todas as marcações até ali,
+  // então voltar no tempo (ou o loop voltar) deixa tudo como estava naquele trecho.
+  // Loop: o player toca a música duas vezes; o tempo depois do fim é levado de volta para dentro do trecho que repete,
+  // então as marcações do trecho do loop valem de novo em cada volta.
+  function kfLoopInfo() {
+    var r = cur.res;
+    if (!r || !r.totalSamples || !(r.loopSamples > 0)) return null;
+    var tot = r.totalSamples / 44.1, lp = r.loopSamples / 44.1;
+    return { tot: tot, lp: lp, start: tot - lp };
+  }
+  function kfSongMs(posMs) {
+    var L = kfLoopInfo();
+    if (L && posMs > L.tot) posMs = L.start + ((posMs - L.tot) % L.lp);
+    return Math.max(0, posMs);
+  }
+  function kfNow() {
+    return { sel: cur.sel, splitT: KF.splitT, layerT: KF.layerT, vol: +$('kVol').value, oct: octave, tr: KF.transp, sus: KF.sus, arp: KF.arp };
+  }
+  function kfProgState(hit) {
+    var st = {}, b = KF.progBase || kfNow();
+    Object.keys(b).forEach(function (f) { st[f] = b[f]; });
+    for (var i = 0; i <= hit && i < KF.prog.length; i++) {
+      var it = KF.prog[i];
+      if (it.k >= 0) { if (it.slot === 0) st.sel = it.k; else if (it.slot === 1) st.splitT = it.k; else st.layerT = it.k; }
+      ['vol', 'oct', 'tr', 'sus', 'arp'].forEach(function (f) { if (it[f] != null) st[f] = it[f]; });
+    }
+    return st;
+  }
+  function kfProgApply(st) {
+    if (st.sel >= 0 && st.sel !== cur.sel && tb(st.sel)) pickTimbre(st.sel, true);
+    if (st.splitT !== KF.splitT) { KF.splitT = st.splitT; if (st.splitT >= 0) kfSendExtra(1, st.splitT); }
+    if (st.layerT !== KF.layerT) { KF.layerT = st.layerT; if (st.layerT >= 0) { kfSendExtra(2, st.layerT); KF.layer = true; } }
+    if (Math.abs(+$('kVol').value - st.vol) > 0.001) { $('kVol').value = st.vol; send({ t: 'vol', v: st.vol }); }
+    if (st.oct !== octave) setOct(st.oct);
+    if (st.tr !== KF.transp) { KF.transp = st.tr; send({ t: 'transp', v: st.tr }); }
+    if (st.sus !== KF.sus) { KF.sus = st.sus; send({ t: 'sus', on: st.sus }); if (!st.sus && !arpHeld.length) arpStop(); }
+    if (st.arp !== KF.arp) { KF.arp = st.arp; if (!st.arp) { arpHeld = []; arpStop(); } }
+  }
+  function kfProgLabel(it) {
+    var p = [];
+    if (it.k >= 0) p.push([T('principal', 'main'), T('esquerda', 'left'), T('camada', 'layer')][it.slot] + ' → ' + kfTimbreLabel(it.k));
+    if (it.vol != null) p.push(T('volume ', 'volume ') + Math.round(it.vol * 100) + '%');
+    if (it.oct != null) p.push(T('oitava C', 'octave C') + it.oct);
+    if (it.tr != null) p.push(T('transpor ', 'transpose ') + (it.tr > 0 ? '+' : '') + it.tr);
+    if (it.sus != null) p.push('sustain ' + (it.sus ? T('liga', 'on') : T('desliga', 'off')));
+    if (it.arp != null) p.push(T('arpejador ', 'arpeggiator ') + (it.arp ? T('liga', 'on') : T('desliga', 'off')));
+    return p.join(' · ');
+  }
   function kfProgCheck(posMs) {
     if (!KF.prog.length) return;
-    var hit = -1;
-    for (var i = 0; i < KF.prog.length; i++) if (KF.prog[i].ms <= posMs) hit = i;
+    var t = kfSongMs(posMs), hit = -1;
+    for (var i = 0; i < KF.prog.length; i++) if (KF.prog[i].ms <= t) hit = i;
     if (hit === KF.progLast) return;
+    var prev = KF.progLast;
     KF.progLast = hit;
-    if (hit < 0) return;
-    var it = KF.prog[hit];
-    if (it.slot === 0) { if (tb(it.k)) { pickTimbre(it.k, true); toast('⏱ ' + fmt(it.ms) + ' → ' + kfTimbreLabel(it.k)); } }
-    else if (it.slot === 1) { KF.splitT = it.k; kfSendExtra(1, it.k); toast('⏱ ' + fmt(it.ms) + ' → ' + T('esquerda: ', 'left: ') + kfTimbreLabel(it.k)); }
-    else { KF.layerT = it.k; kfSendExtra(2, it.k); toast('⏱ ' + fmt(it.ms) + ' → ' + T('camada: ', 'layer: ') + kfTimbreLabel(it.k)); }
+    if (!KF.progBase) {
+      if (hit < 0) return;
+      KF.progBase = kfNow(); // como estava antes da primeira marcação
+    }
+    kfProgApply(kfProgState(hit));
+    if (hit >= 0) toast('⏱ ' + fmt(KF.prog[hit].ms) + ' → ' + kfProgLabel(KF.prog[hit]));
+    else if (prev >= 0) toast('⏱ ' + T('começo: tudo como estava', 'start: back as it was'));
     if ($('kfMenu').classList.contains('on')) kfRender();
+  }
+  // marquinhas das trocas na barra de progresso (repetidas em cada volta do loop)
+  function kfMarks() {
+    var bar = $('prog'); if (!bar) return;
+    bar.querySelectorAll('.pm').forEach(function (x) { x.remove(); });
+    if (!KF.prog.length || !durMs) return;
+    var L = kfLoopInfo();
+    KF.prog.forEach(function (it) {
+      var at = [it.ms];
+      if (L && it.ms >= L.start) for (var m = it.ms + L.lp; m <= durMs; m += L.lp) at.push(m);
+      at.forEach(function (ms, j) {
+        if (ms > durMs) return;
+        var d = document.createElement('span');
+        d.className = 'pm' + (j ? ' rep' : '');
+        d.style.left = (ms / durMs * 100) + '%';
+        d.title = fmt(it.ms) + ' · ' + kfProgLabel(it);
+        bar.appendChild(d);
+      });
+    });
   }
   function parseTime(s) { var m = /^\s*(\d+)(?::(\d{1,2}))?(?:[.,](\d+))?\s*$/.exec(s || ''); if (!m) return -1; var sec = m[2] != null ? (+m[1]) * 60 + (+m[2]) : +m[1]; return sec * 1000 + (m[3] ? Math.round(+('0.' + m[3]) * 1000) : 0); }
   function kfRender() {
@@ -7176,14 +7251,27 @@ var RGMIDI = (function () {
       + ' · ' + T('duração da nota', 'note length') + ' <input type="number" id="kfArpGate" min="10" max="100" step="10" value="' + Math.round(KF.arpGate * 100) + '">%</div>'
       + '<div class="m">' + T('Segure um acorde e o arpejador toca as notas uma de cada vez. Com split, vale só para a mão direita.', 'Hold a chord and the arpeggiator plays the notes one at a time. With split, only the right hand.') + '</div></fieldset>';
     h += '<fieldset><legend>' + T('Troca de timbre programada', 'Scheduled sound changes') + '</legend>';
+    var LI = kfLoopInfo();
+    if (LI) h += '<div class="m lp">🔁 ' + T('A música volta do fim (', 'The song goes back from the end (') + fmt(LI.tot) + T(') para ', ') to ') + fmt(LI.start)
+      + T('. As marcações a partir de ', '. Marks from ') + fmt(LI.start) + T(' valem de novo em cada volta; as de antes são da introdução (só na primeira vez).', ' apply again on every loop; the ones before are the intro (first time only).') + '</div>';
     KF.prog.forEach(function (it, i) {
-      h += '<div class="pl"><b>' + fmt(it.ms) + '</b><span>' + [T('principal', 'main'), T('esquerda', 'left'), T('camada', 'layer')][it.slot] + ' → ' + esc(kfTimbreLabel(it.k)) + '</span><button class="btn sm" data-kfdel="' + i + '">✕</button></div>';
+      var rep = LI && it.ms >= LI.start;
+      h += '<div class="pl' + (i === KF.progLast ? ' cur' : '') + '"><b>' + fmt(it.ms) + '</b><span>' + esc(kfProgLabel(it)) + (rep ? ' <i title="' + T('repete na volta do loop', 'repeats on the loop') + '">🔁</i>' : '') + '</span><button class="btn sm" data-kfdel="' + i + '">✕</button></div>';
     });
+    var KEEP = '<option value="">' + T('(mantém)', '(keep)') + '</option>';
+    var VOLO = KEEP; for (var vv = 0; vv <= 12; vv++) VOLO += '<option value="' + (vv / 10) + '">' + (vv * 10) + '%</option>';
+    var OCTO = KEEP; for (var oo = 1; oo <= 7; oo++) OCTO += '<option value="' + oo + '">C' + oo + '</option>';
+    var TRO = KEEP; for (var tt = -12; tt <= 12; tt++) TRO += '<option value="' + tt + '">' + (tt > 0 ? '+' : '') + tt + '</option>';
+    var ONO = KEEP + '<option value="1">' + T('liga', 'on') + '</option><option value="0">' + T('desliga', 'off') + '</option>';
     h += '<div class="r">' + T('em', 'at') + ' <input type="text" id="kfPT" placeholder="1:30" style="width:64px;background:var(--bg);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:3px 6px">'
       + ' <button class="btn sm" id="kfPNow">' + T('agora', 'now') + '</button> '
       + '<select id="kfPSlot"><option value="0">' + T('principal', 'main') + '</option><option value="1">' + T('esquerda (split)', 'left (split)') + '</option><option value="2">' + T('camada', 'layer') + '</option></select>'
-      + ' <select id="kfPK">' + kfTimbreOptions(cur.sel) + '</select> <button class="btn sm" id="kfPAdd">＋</button></div>'
-      + '<div class="m">' + T('Com a música tocando, o timbre troca sozinho no tempo marcado. Vale só para esta música e não fica guardado.', 'While the song plays, the sound changes by itself at the marked time. Only for this song, and not stored.') + '</div></fieldset>';
+      + ' <select id="kfPK">' + kfTimbreOptions(cur.sel, T('(mantém o timbre)', '(keep the sound)')) + '</select></div>'
+      + '<div class="r">' + T('volume', 'volume') + ' <select id="kfPVol">' + VOLO + '</select> ' + T('oitava', 'octave') + ' <select id="kfPOct">' + OCTO + '</select> '
+      + T('transpor', 'transpose') + ' <select id="kfPTr">' + TRO + '</select></div>'
+      + '<div class="r">sustain <select id="kfPSus">' + ONO + '</select> ' + T('arpejador', 'arpeggiator') + ' <select id="kfPArp">' + ONO + '</select>'
+      + ' <button class="btn sm" id="kfPAdd">＋ ' + T('marcar', 'add') + '</button></div>'
+      + '<div class="m">' + T('Com a música tocando, troca sozinho no tempo marcado; o que ficar em "mantém" não muda. Voltando a música (ou no loop), tudo fica como estava naquele trecho. Vale só para esta música e não fica guardado.', 'While the song plays, it changes by itself at the marked time; "keep" leaves that part alone. Going back in the song (or on the loop) puts everything as it was at that point. Only for this song, and not stored.') + '</div></fieldset>';
     el.innerHTML = h;
     var on = function (id, ev, f) { var x = $(id); if (x) x[ev] = f; };
     on('kfSplit', 'onchange', function () { KF.split = this.checked; if (KF.split && KF.splitT < 0 && cur.sel >= 0) { KF.splitT = cur.sel; kfSendExtra(1, cur.sel); kfRender(); } });
@@ -7205,17 +7293,22 @@ var RGMIDI = (function () {
     on('kfArpBpm', 'onchange', function () { KF.arpBpm = Math.max(30, Math.min(300, +this.value || 120)); });
     on('kfArpOct', 'onchange', function () { KF.arpOct = Math.max(1, Math.min(4, +this.value || 1)); });
     on('kfArpGate', 'onchange', function () { KF.arpGate = Math.max(0.1, Math.min(1, (+this.value || 80) / 100)); });
-    on('kfPNow', 'onclick', function () { $('kfPT').value = fmt(typeof RL !== 'undefined' ? RL.pos || 0 : 0); });
+    on('kfPNow', 'onclick', function () { $('kfPT').value = fmt(kfSongMs(typeof RL !== 'undefined' ? RL.pos || 0 : 0)); });
     on('kfPAdd', 'onclick', function () {
       var ms = parseTime($('kfPT').value), k = +$('kfPK').value;
+      var opt = function (id, f) { var v = $(id).value; return v === '' ? null : f(v); };
+      var it = { ms: ms, slot: +$('kfPSlot').value, k: k, vol: opt('kfPVol', Number), oct: opt('kfPOct', Number), tr: opt('kfPTr', Number), sus: opt('kfPSus', function (v) { return v === '1'; }), arp: opt('kfPArp', function (v) { return v === '1'; }) };
       if (ms < 0) { toast(T('Escreva o tempo como 1:30', 'Type the time like 1:30')); return; }
-      if (k < 0) { toast(T('Escolha o timbre', 'Pick the sound')); return; }
-      KF.prog.push({ ms: ms, slot: +$('kfPSlot').value, k: k });
+      if (k < 0 && it.vol == null && it.oct == null && it.tr == null && it.sus == null && it.arp == null) { toast(T('Escolha o que muda (timbre, volume, oitava…)', 'Pick what changes (sound, volume, octave…)')); return; }
+      if (!KF.prog.length || KF.progPath !== cur.path) { KF.prog = []; KF.progBase = null; KF.progPath = cur.path; }
+      KF.prog.push(it);
       KF.prog.sort(function (a, b) { return a.ms - b.ms; });
       KF.progLast = -2;
       kfRender();
+      if (pPlaying) kfProgCheck(RL.pos || 0);
     });
-    el.querySelectorAll('[data-kfdel]').forEach(function (b) { b.onclick = function () { KF.prog.splice(+b.dataset.kfdel, 1); KF.progLast = -2; kfRender(); }; });
+    el.querySelectorAll('[data-kfdel]').forEach(function (b) { b.onclick = function () { KF.prog.splice(+b.dataset.kfdel, 1); KF.progLast = -2; if (!KF.prog.length) KF.progBase = null; kfRender(); }; });
+    kfMarks();
     $('bFx').classList.toggle('on', KF.split || KF.layer || !!KF.chord || !!KF.harm || KF.arp || KF.sus || KF.transp !== 0 || KF.prog.length > 0);
   }
   $('bFx').onclick = function (e) { e.stopPropagation(); var m = $('kfMenu'); m.classList.toggle('on'); if (m.classList.contains('on')) kfRender(); };
@@ -8368,8 +8461,14 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
       pSend({ type: 'volume', level: +$('mVol').value });
       renderChans(); playBtn();
       RL.pos = 0; RL.at = performance.now(); RL.manual = null; rollKick();
-    } else if (d.type === 'duration') durMs = d.durMs || durMs;
+      // outra música: a troca programada era da anterior
+      if (KF.prog.length && KF.progPath !== cur.path) { KF.prog = []; KF.progBase = null; KF.progLast = -1; if ($('kfMenu').classList.contains('on')) kfRender(); }
+      KF.progLast = -1;
+      if (KF.progBase) kfProgApply(kfProgState(-1)); // tocou de novo: começa como estava antes das marcações
+      kfMarks();
+    } else if (d.type === 'duration') { durMs = d.durMs || durMs; kfMarks(); }
     else if (d.type === 'position') {
+      if (d.durMs && d.durMs !== durMs) { durMs = d.durMs; kfMarks(); }
       durMs = d.durMs || durMs;
       $('progI').style.width = durMs ? Math.min(100, d.posMs / durMs * 100) + '%' : '0';
       $('tm').textContent = fmt(d.posMs) + ' / ' + fmt(durMs);
