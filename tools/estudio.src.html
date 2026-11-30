@@ -772,7 +772,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
 
   // ───────────────────── funções de teclado (split, camada, arpejador, acordes, harmonia) ─────────────────────
   // Cada tecla apertada vira uma ou mais notas no sintetizador; o que saiu de cada tecla fica guardado para soltar igual.
-  // Timbres: 0 = o escolhido, 1 = zona esquerda do split, 2 = camada. Nada disso fica guardado no navegador.
+  // Timbres: 0 = o escolhido, 1 = zona esquerda do split, 2 = camada. Fica salvo por música no cache (ver "funções salvas por música").
   var KF = {
     split: false, splitAt: 60, splitT: -1, splitOct: 0, learn: false,
     layer: false, layerT: -1, layerOct: 0,
@@ -942,6 +942,81 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
     else if (prev >= 0) toast('⏱ ' + T('começo: tudo como estava', 'start: back as it was'));
     if ($('kfMenu').classList.contains('on')) kfRender();
   }
+  // ── funções salvas por música (biblioteca) ──
+  // Cada música (caminho + faixa) guarda as funções do teclado, a troca programada, o timbre de partida, volume, oitava e
+  // o "silenciar canais do timbre". Fica no cache do navegador (pedido do usuário: só estas opções, nada de música) e pode
+  // ir para um arquivo .json no PC, que abre de volta (junta com o que já está no cache).
+  var LIBKEY = 'rgStudioFuncoes', LIB = { songs: {} };
+  try { var lj = JSON.parse(localStorage.getItem(LIBKEY) || 'null'); if (lj && lj.songs) LIB = lj; } catch (e) {}
+  var KFF = ['split', 'splitAt', 'splitT', 'splitOct', 'layer', 'layerT', 'layerOct', 'transp', 'sus', 'chord', 'chordLeft', 'harm', 'arp', 'arpMode', 'arpDiv', 'arpBpm', 'arpOct', 'arpGate'];
+  var KFDEF = {}; KFF.forEach(function (f) { KFDEF[f] = KF[f]; });
+  var libLoading = false;
+  function libKey() {
+    if (!cur.path || !cur.res) return null;
+    var r = cur.res, base = String(cur.path).replace(/^local:\d+:/, 'local:'); // arquivo local: o número muda a cada visita, o nome não
+    return base + (r.trackList && r.trackList.length > 1 ? '#' + r.trackSel : '');
+  }
+  function libCount() { return Object.keys(LIB.songs).length; }
+  function libStore() { try { localStorage.setItem(LIBKEY, JSON.stringify(LIB)); } catch (e) { toast(T('Não deu para salvar no cache do navegador', 'Could not save to the browser cache')); } }
+  function libTouch() {
+    if (libLoading) return;
+    var key = libKey(); if (!key) return;
+    var f = {}, any = KF.prog.length > 0 || followMine;
+    KFF.forEach(function (k) { f[k] = KF[k]; if (KF[k] !== KFDEF[k] && ['split', 'layer', 'transp', 'sus', 'chord', 'harm', 'arp'].indexOf(k) >= 0) any = true; });
+    if (!any) { if (LIB.songs[key]) { delete LIB.songs[key]; libStore(); } return; }
+    var b = KF.progBase || kfNow();
+    LIB.songs[key] = { name: $('sTitle').textContent || cur.name || '', when: new Date().toISOString().slice(0, 10), sel: b.sel, vol: b.vol, oct: b.oct, follow: followMine, f: f, prog: KF.prog.map(function (it) { var o = {}; Object.keys(it).forEach(function (x) { o[x] = it[x]; }); return o; }) };
+    libStore();
+  }
+  function libApply() {
+    var key = libKey(), e = key && LIB.songs[key];
+    if (!e) return;
+    libLoading = true;
+    try {
+      KFF.forEach(function (k) { if (e.f && e.f[k] !== undefined) KF[k] = e.f[k]; });
+      KF.prog = (e.prog || []).map(function (it) { var o = {}; Object.keys(it).forEach(function (x) { o[x] = it[x]; }); return o; });
+      KF.progPath = cur.path; KF.progBase = null; KF.progLast = -1; KF.progEdit = -1;
+      send({ t: 'transp', v: KF.transp }); send({ t: 'sus', on: KF.sus });
+      if (e.sel >= 0 && tb(e.sel)) pickTimbre(e.sel, true);
+      if (KF.splitT >= 0 && tb(KF.splitT)) kfSendExtra(1, KF.splitT);
+      if (KF.layerT >= 0 && tb(KF.layerT)) kfSendExtra(2, KF.layerT);
+      if (e.vol != null) { $('kVol').value = e.vol; send({ t: 'vol', v: e.vol }); }
+      if (e.oct != null && e.oct !== octave) setOct(e.oct);
+      followMine = !!e.follow; autoMuted = [];
+      if (voices) { followApply(true); renderChans(); }
+    } finally { libLoading = false; }
+    if ($('kfMenu').classList.contains('on')) kfRender(); else $('bFx').classList.toggle('on', true);
+    toast('🎛 ' + T('Funções salvas desta música carregadas', 'Saved functions for this song loaded'));
+  }
+  function libExport() {
+    var data = JSON.stringify({ app: 'chiptune-studio-funcoes', v: 1, songs: LIB.songs }, null, 1), name = 'chiptune-studio-funcoes.json';
+    var dl = function () {
+      var url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+      var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 3000);
+    };
+    if (window.showSaveFilePicker) {
+      window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }] })
+        .then(function (h) { return h.createWritable().then(function (w) { return w.write(data).then(function () { return w.close(); }); }); })
+        .then(function () { toast('💾 ' + T('Arquivo salvo no PC', 'File saved to your PC')); })
+        .catch(function (e) { if (e && e.name === 'AbortError') return; dl(); });
+    } else dl();
+  }
+  function libImport(file) {
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var j = JSON.parse(r.result);
+        if (!j || !j.songs) throw new Error('formato');
+        var n = 0; Object.keys(j.songs).forEach(function (k) { LIB.songs[k] = j.songs[k]; n++; });
+        libStore();
+        toast('📂 ' + n + T(' músicas carregadas do arquivo', ' songs loaded from the file'));
+        libApply();
+        kfRender();
+      } catch (e) { toast(T('Este arquivo não é de funções do Chiptune Studio', 'This is not a Chiptune Studio functions file')); }
+    };
+    r.readAsText(file);
+  }
   // marquinhas das trocas na barra de progresso (repetidas em cada volta do loop)
   function kfMarks() {
     var bar = $('prog'); if (!bar) return;
@@ -972,6 +1047,12 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
     var AD = [[1, '1/4'], [2, '1/8'], [3, T('1/8 tercina', '1/8 triplet')], [4, '1/16'], [6, T('1/16 tercina', '1/16 triplet')], [8, '1/32']];
     var sel = function (id, arr, v) { return '<select id="' + id + '">' + arr.map(function (a) { return '<option value="' + a[0] + '"' + (String(a[0]) === String(v) ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>'; };
     var h = '';
+    var lk = libKey(), has = lk && LIB.songs[lk];
+    h += '<fieldset><legend>' + T('Salvar', 'Save') + '</legend><div class="r">'
+      + '<span class="m">' + (has ? '✓ ' + T('Esta música está salva no navegador', 'This song is saved in the browser') : T('Ainda nada salvo desta música', 'Nothing saved for this song yet')) + ' · ' + libCount() + T(' música(s) salvas', ' song(s) saved') + '</span></div>'
+      + '<div class="r"><button class="btn sm" id="kfLibSave">💾 ' + T('Salvar no PC', 'Save to PC') + '</button> <button class="btn sm" id="kfLibOpen">📂 ' + T('Abrir arquivo', 'Open file') + '</button>'
+      + (has ? ' <button class="btn sm" id="kfLibDel">🗑 ' + T('Esquecer esta música', 'Forget this song') + '</button>' : '') + '<input type="file" id="kfLibFile" accept=".json,application/json" hidden></div>'
+      + '<div class="m">' + T('Tudo o que você liga aqui (e a troca programada, o timbre de partida, volume, oitava e o silenciar canais do timbre) fica salvo sozinho no navegador para cada música, e volta quando você escolhe a música de novo. "Salvar no PC" guarda a biblioteca inteira num arquivo; "Abrir arquivo" traz de volta (em outro navegador ou computador).', 'Everything you turn on here (plus scheduled changes, starting sound, volume, octave and muting the sound\'s channels) is saved automatically in the browser for each song, and comes back when you pick the song again. "Save to PC" keeps the whole library in a file; "Open file" brings it back (in another browser or computer).') + '</div></fieldset>';
     h += '<fieldset><legend>Split</legend><div class="r"><label class="tgl"><input type="checkbox" id="kfSplit"' + (KF.split ? ' checked' : '') + '>' + T('dividir o teclado', 'split the keyboard') + '</label>'
       + T('abaixo de', 'below') + ' <select id="kfSplitAt">' + NOTEO + '</select> <button class="btn sm" id="kfLearn">' + (KF.learn ? T('aperte uma tecla…', 'press a key…') : T('🎹 escolher tocando', '🎹 pick by playing')) + '</button></div>'
       + '<div class="r">' + T('mão esquerda:', 'left hand:') + ' <select id="kfSplitT">' + kfTimbreOptions(KF.splitT) + '</select> ' + T('oitava', 'octave') + ' <select id="kfSplitOct">' + OCT(KF.splitOct) + '</select></div>'
@@ -1012,7 +1093,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
       + '<div class="r">sustain <select id="kfPSus">' + ONO + '</select> ' + T('arpejador', 'arpeggiator') + ' <select id="kfPArp">' + ONO + '</select>'
       + (KF.progEdit >= 0 ? ' <button class="btn sm" id="kfPAdd">✓ ' + T('salvar', 'save') + '</button> <button class="btn sm" id="kfPCancel">' + T('cancelar', 'cancel') + '</button>'
         : ' <button class="btn sm" id="kfPAdd">＋ ' + T('marcar', 'add') + '</button>') + '</div>'
-      + '<div class="m">' + T('Com a música tocando, troca sozinho no tempo marcado; o que ficar em "mantém" não muda. Voltando a música (ou no loop), tudo fica como estava naquele trecho. Vale só para esta música e não fica guardado.', 'While the song plays, it changes by itself at the marked time; "keep" leaves that part alone. Going back in the song (or on the loop) puts everything as it was at that point. Only for this song, and not stored.') + '</div></fieldset>';
+      + '<div class="m">' + T('Com a música tocando, troca sozinho no tempo marcado; o que ficar em "mantém" não muda. Voltando a música (ou no loop), tudo fica como estava naquele trecho. Vale só para esta música e fica salvo junto com ela (veja "Salvar" no alto).', 'While the song plays, it changes by itself at the marked time; "keep" leaves that part alone. Going back in the song (or on the loop) puts everything as it was at that point. Only for this song, and saved with it (see "Save" at the top).') + '</div></fieldset>';
     el.innerHTML = h;
     // editando uma marcação: o formulário vem com os valores dela
     if (KF.progEdit >= 0 && KF.prog[KF.progEdit]) {
@@ -1056,6 +1137,10 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
       kfRender();
       if (pPlaying) kfProgCheck(RL.pos || 0);
     });
+    on('kfLibSave', 'onclick', function () { libTouch(); libExport(); });
+    on('kfLibOpen', 'onclick', function () { $('kfLibFile').click(); });
+    on('kfLibFile', 'onchange', function () { if (this.files[0]) libImport(this.files[0]); this.value = ''; });
+    on('kfLibDel', 'onclick', function () { var k = libKey(); if (k) { delete LIB.songs[k]; libStore(); toast(T('Esta música foi esquecida', 'This song was forgotten')); kfRender(); } });
     on('kfPCancel', 'onclick', function () { KF.progEdit = -1; kfRender(); });
     el.querySelectorAll('[data-kfedit]').forEach(function (b) { b.onclick = function () { var i = +b.dataset.kfedit; KF.progEdit = KF.progEdit === i ? -1 : i; kfRender(); }; });
     el.querySelectorAll('[data-kfdel]').forEach(function (b) { b.onclick = function () { KF.prog.splice(+b.dataset.kfdel, 1); KF.progEdit = -1; KF.progLast = -2; if (!KF.prog.length) KF.progBase = null; kfRender(); }; });
@@ -1063,7 +1148,8 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
     $('bFx').classList.toggle('on', KF.split || KF.layer || !!KF.chord || !!KF.harm || KF.arp || KF.sus || KF.transp !== 0 || KF.prog.length > 0);
   }
   $('bFx').onclick = function (e) { e.stopPropagation(); var m = $('kfMenu'); m.classList.toggle('on'); if (m.classList.contains('on')) kfRender(); };
-  $('kfMenu').addEventListener('click', function (e) { e.stopPropagation(); });
+  $('kfMenu').addEventListener('click', function (e) { e.stopPropagation(); if (e.target.closest('button') && !e.target.closest('#kfLibSave,#kfLibOpen,#kfLibDel')) setTimeout(libTouch, 0); });
+  $('kfMenu').addEventListener('change', function (e) { if (e.target.id !== 'kfLibFile' && !/^kfP(T|Slot|K|Vol|Oct|Tr|Sus|Arp)$/.test(e.target.id)) setTimeout(function () { libTouch(); }, 0); });
   document.addEventListener('click', function () { $('kfMenu').classList.remove('on'); kfRender(); });
 
   // ───────────────────── teclado MIDI (USB) ─────────────────────
@@ -1604,6 +1690,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
       if (cur.path !== path) return;
       cur.res = res;
       renderSong();
+      libApply();
     }).catch(function (e) {
       if (cur.path !== path) return;
       $('sMeta').textContent = '';
@@ -1618,7 +1705,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
     RL.notes = null; RL.manual = null; RL.pos = 0;
     $('timbres').innerHTML = '<div class="empty"><div><div class="big">⏳</div><p>' + T('Lendo os registros do chip…','Reading the chip registers…') + '</p></div></div>';
     resetChans();
-    loadParsed(path).then(function (res) { if (cur.path !== path) return; cur.res = res; renderSong(); })
+    loadParsed(path).then(function (res) { if (cur.path !== path) return; cur.res = res; renderSong(); libApply(); })
       .catch(function (e) { if (cur.path !== path) return; $('timbres').innerHTML = '<div class="empty"><div><div class="big">⚠️</div><p>' + esc(e.message || e) + '</p></div></div>'; });
   }
   function soundRange(t) {
@@ -2643,15 +2730,15 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
   var lastTap = { v: -1, t: 0 };
   $('chans').addEventListener('click', function (e) {
     var b = e.target.closest('.ch'); if (!b || !voices) return;
-    if (b.dataset.all) { mask = mask.map(function () { return true; }); followMine = false; autoMuted = []; applyMask(); renderChans(); return; }
+    if (b.dataset.all) { mask = mask.map(function () { return true; }); var wasF = followMine; followMine = false; autoMuted = []; applyMask(); renderChans(); if (wasF) libTouch(); return; }
     if (b.dataset.mine) {
       if (followMine) {
         // desliga: devolve o som só dos canais que ele calou
-        followMine = false; autoMuted.forEach(function (i) { if (i < mask.length) mask[i] = true; }); autoMuted = []; applyMask(); renderChans();
+        followMine = false; autoMuted.forEach(function (i) { if (i < mask.length) mask[i] = true; }); autoMuted = []; applyMask(); renderChans(); libTouch();
         toast(T('Canais do timbre de volta','Sound\'s channels back on')); return;
       }
       var m = followIdx(); if (!m.length) { toast(T('Não achei os canais deste timbre — mute manualmente','Could not find this sound\'s channels — mute them by hand')); return; }
-      followMine = true; autoMuted = []; followApply(true); renderChans();
+      followMine = true; autoMuted = []; followApply(true); renderChans(); libTouch();
       toast(T('Canais do timbre silenciados — agora é você! Se o timbre trocar, os canais acompanham.','Sound\'s channels muted — your turn! If the sound changes, the channels follow.')); return;
     }
     var v = +b.dataset.v, now = Date.now();
