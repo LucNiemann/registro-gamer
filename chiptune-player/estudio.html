@@ -163,6 +163,7 @@ input[type=range]{accent-color:var(--ac);width:90px}
 .ch.off{opacity:.35;text-decoration:line-through}
 .ch.mine::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--ac2);box-shadow:0 0 6px var(--ac2)}
 .ch.grp{background:none;border-style:dashed;color:var(--tx3);font-weight:500}
+.ch.grp.fol{border-style:solid;border-color:var(--ac);color:var(--ac2);background:#a855f722;font-weight:700}
 .timbres{flex:1;overflow:auto;padding:14px 20px 20px;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
 .chiph{font-size:12px;letter-spacing:.12em;color:var(--tx3);text-transform:uppercase;margin:6px 0 10px;display:flex;align-items:center;gap:10px}
 .chiph::after{content:"";flex:1;height:1px;background:var(--line)}
@@ -7129,6 +7130,7 @@ var RGMIDI = (function () {
     var t = k >= 0 ? tb(k) : null; if (!t) return;
     var p = plain(t); if (t.type === 'pcm') p.data = RGVGM.pcmData(t.pcmId);
     send({ t: 'patch', p: p, s: slot });
+    followApply();
   }
   function kfTimbreLabel(k) { var t = tb(k); return t ? (t.name || (t.chip + ' · ' + t.n + ' (' + ROLE(t.role) + ')')) : '—'; }
   function kfTimbreOptions(sel, none) {
@@ -7177,6 +7179,7 @@ var RGMIDI = (function () {
     if (st.tr !== KF.transp) { KF.transp = st.tr; send({ t: 'transp', v: st.tr }); }
     if (st.sus !== KF.sus) { KF.sus = st.sus; send({ t: 'sus', on: st.sus }); if (!st.sus && !arpHeld.length) arpStop(); }
     if (st.arp !== KF.arp) { KF.arp = st.arp; if (!st.arp) { arpHeld = []; arpStop(); } }
+    followApply();
   }
   function kfProgLabel(it) {
     var p = [];
@@ -7284,12 +7287,12 @@ var RGMIDI = (function () {
       sv('kfPSus', ei.sus == null ? '' : (ei.sus ? '1' : '0')); sv('kfPArp', ei.arp == null ? '' : (ei.arp ? '1' : '0'));
     } else KF.progEdit = -1;
     var on = function (id, ev, f) { var x = $(id); if (x) x[ev] = f; };
-    on('kfSplit', 'onchange', function () { KF.split = this.checked; if (KF.split && KF.splitT < 0 && cur.sel >= 0) { KF.splitT = cur.sel; kfSendExtra(1, cur.sel); kfRender(); } });
+    on('kfSplit', 'onchange', function () { KF.split = this.checked; followApply(); if (KF.split && KF.splitT < 0 && cur.sel >= 0) { KF.splitT = cur.sel; kfSendExtra(1, cur.sel); kfRender(); } });
     on('kfSplitAt', 'onchange', function () { KF.splitAt = +this.value; });
     on('kfLearn', 'onclick', function () { KF.learn = !KF.learn; kfRender(); });
     on('kfSplitT', 'onchange', function () { KF.splitT = +this.value; kfSendExtra(1, KF.splitT); });
     on('kfSplitOct', 'onchange', function () { KF.splitOct = +this.value; });
-    on('kfLayer', 'onchange', function () { KF.layer = this.checked; });
+    on('kfLayer', 'onchange', function () { KF.layer = this.checked; followApply(); });
     on('kfLayerT', 'onchange', function () { KF.layerT = +this.value; kfSendExtra(2, KF.layerT); if (KF.layerT >= 0 && !KF.layer) { KF.layer = true; kfRender(); } });
     on('kfLayerOct', 'onchange', function () { KF.layerOct = +this.value; });
     on('kfTransp', 'onchange', function () { KF.transp = Math.max(-24, Math.min(24, +this.value || 0)); send({ t: 'transp', v: KF.transp }); });
@@ -7987,7 +7990,7 @@ var RGMIDI = (function () {
     $('timbres').querySelectorAll('.card').forEach(function (c) { c.classList.toggle('on', +c.dataset.k === k); });
     $('curT').textContent = t.name || (t.chip + ' · ' + t.n + ' (' + ROLE(t.role) + ')');
     sendPatch(t);
-    buildKb(); markMine();
+    buildKb(); markMine(); followApply();
     if (typeof RL !== 'undefined') { RL.litKey = ''; RL.lastLegend = ''; rollKick(); }
     if (!silent) toast(T('Timbre ','Sound ') + (t.name || t.n + ' (' + ROLE(t.role) + ')') + T(' pronto para tocar',' ready to play'));
   }
@@ -8472,6 +8475,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
       // mesma música tocando de novo (parou e deu play): mantém o que estava mutado/solo
       if (keptMask.path === cur.path && keptMask.m.length === mask.length) { mask = keptMask.m.slice(); if (mask.some(function (x) { return !x; })) applyMask(); }
       pSend({ type: 'volume', level: +$('mVol').value });
+      autoMuted = []; followApply(true);
       renderChans(); playBtn();
       RL.pos = 0; RL.at = performance.now(); RL.manual = null; rollKick();
       // outra música: a troca programada era da anterior
@@ -8845,7 +8849,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
         html += '<button class="ch' + (mask[v.idx] ? '' : ' off') + '" data-v="' + v.idx + '" data-g="' + esc(g.name || '') + '" data-nm="' + esc(v.name) + '">' + esc(v.name) + '</button>';
       });
     });
-    html += '<button class="ch grp" data-all="1">' + T('Todos','All') + '</button><button class="ch grp" data-mine="1" title="' + T('Silenciar os canais onde este timbre toca na música, para você tocar a parte dele','Mute the channels where this sound plays in the song, so you can play its part') + '">' + T('Silenciar canais do timbre','Mute this sound\'s channels') + '</button>';
+    html += '<button class="ch grp" data-all="1">' + T('Todos','All') + '</button><button class="ch grp' + (followMine ? ' fol' : '') + '" data-mine="1" title="' + T('Silencia os canais onde o timbre que você está tocando aparece na música, para você tocar a parte dele. Fica ligado: se o timbre trocar (na mão ou pela troca programada), os canais silenciados acompanham. Clique de novo para desligar.','Mutes the channels where the sound you are playing appears in the song, so you can play its part. It stays on: when the sound changes (by hand or scheduled), the muted channels follow. Click again to turn off.') + '">' + (followMine ? T('🔇 Canais do timbre silenciados (seguindo)','🔇 Sound\'s channels muted (following)') : T('Silenciar canais do timbre','Mute this sound\'s channels')) + '</button>';
     $('chans').innerHTML = html; markMine();
   }
   // liga os nomes dos canais do player aos canais onde o timbre aparece
@@ -8863,8 +8867,8 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
     if (/psg|pulso|pulse|square|sq|tone|ch/.test(l)) return 'sq' + n;
     return l;
   }
-  function mineIdx() {
-    var t = cur.timbre; if (!t || !voices || !voices.groups) return [];
+  function mineIdx(t0) {
+    var t = t0 || cur.timbre; if (!t || !voices || !voices.groups) return [];
     var chipBase = t.chip.replace(/ #2$/, '').replace(/ SSG$/, ''), toks = CHIPTOK[chipBase] || [chipBase.toLowerCase()];
     var want = {}; t.chanList.forEach(function (c) { want[canon(c)] = 1; });
     var out = [];
@@ -8880,14 +8884,40 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
     $('chans').querySelectorAll('.ch[data-v]').forEach(function (b) { b.classList.toggle('mine', m.indexOf(+b.dataset.v) >= 0); });
   }
   var keptMask = { path: null, m: [] };
+  // "silenciar canais do timbre" fica ligado e acompanha as trocas de timbre: devolve o som dos canais que ele mesmo calou
+  // e cala os do timbre novo (o principal e, se estiverem em uso, o da mão esquerda e o da camada)
+  var followMine = false, autoMuted = [];
+  function followIdx() {
+    var out = mineIdx().slice(), add = function (k) { var t = k >= 0 ? tb(k) : null; if (t) mineIdx(t).forEach(function (i) { if (out.indexOf(i) < 0) out.push(i); }); };
+    if (KF.split) add(KF.splitT);
+    if (KF.layer) add(KF.layerT);
+    return out;
+  }
+  function followApply(quiet) {
+    if (!followMine || !voices || !mask.length) return;
+    var nx = followIdx();
+    var same = nx.length === autoMuted.length && nx.every(function (i) { return autoMuted.indexOf(i) >= 0; });
+    if (same) return;
+    autoMuted.forEach(function (i) { if (i < mask.length) mask[i] = true; });
+    autoMuted = nx;
+    autoMuted.forEach(function (i) { mask[i] = false; });
+    applyMask();
+    if (!quiet && !nx.length) toast(T('Não achei os canais deste timbre na música — mute manualmente','Could not find this sound\'s channels — mute them by hand'));
+  }
   function applyMask() { keptMask = { path: cur.path, m: mask.slice() }; pSend({ type: 'voicemask', mask: mask.slice() }); $('chans').querySelectorAll('.ch[data-v]').forEach(function (b) { b.classList.toggle('off', !mask[+b.dataset.v]); }); }
   var lastTap = { v: -1, t: 0 };
   $('chans').addEventListener('click', function (e) {
     var b = e.target.closest('.ch'); if (!b || !voices) return;
-    if (b.dataset.all) { mask = mask.map(function () { return true; }); applyMask(); return; }
+    if (b.dataset.all) { mask = mask.map(function () { return true; }); followMine = false; autoMuted = []; applyMask(); renderChans(); return; }
     if (b.dataset.mine) {
-      var m = mineIdx(); if (!m.length) { toast(T('Não achei os canais deste timbre — mute manualmente','Could not find this sound\'s channels — mute them by hand')); return; }
-      m.forEach(function (i) { mask[i] = false; }); applyMask(); toast(T('Canais do timbre silenciados — agora é você!','Sound\'s channels muted — your turn!')); return;
+      if (followMine) {
+        // desliga: devolve o som só dos canais que ele calou
+        followMine = false; autoMuted.forEach(function (i) { if (i < mask.length) mask[i] = true; }); autoMuted = []; applyMask(); renderChans();
+        toast(T('Canais do timbre de volta','Sound\'s channels back on')); return;
+      }
+      var m = followIdx(); if (!m.length) { toast(T('Não achei os canais deste timbre — mute manualmente','Could not find this sound\'s channels — mute them by hand')); return; }
+      followMine = true; autoMuted = []; followApply(true); renderChans();
+      toast(T('Canais do timbre silenciados — agora é você! Se o timbre trocar, os canais acompanham.','Sound\'s channels muted — your turn! If the sound changes, the channels follow.')); return;
     }
     var v = +b.dataset.v, now = Date.now();
     if (lastTap.v === v && now - lastTap.t < 320) { // toque duplo: solo
