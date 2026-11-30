@@ -6,8 +6,8 @@
   if (window.rgSkins) return;
   var K = 'rgSkin';
   var LIST = [
-    ['registro', 'Registro Gamer (verde)', 'Registro Gamer (green)'],
-    ['studio', 'Chiptune Studio (azul-roxo)', 'Chiptune Studio (blue-purple)'],
+    ['registro', 'Chiptune Player', 'Chiptune Player'],
+    ['studio', 'Chiptune Studio', 'Chiptune Studio'],
     ['furnace', 'Furnace (original)', 'Furnace (original)'],
     ['famitracker', 'FamiTracker', 'FamiTracker'],
     ['openmpt', 'OpenMPT', 'OpenMPT']

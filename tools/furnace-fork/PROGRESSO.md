@@ -282,8 +282,10 @@ rg-rip.js: `tools/rip-src/` (gme + aopsf + vio2sf + VBA/playgsf com ganchos).
 - Página do Blogger: `tools/blog/pagina-privacidade.html` (moldura com altura automática). Mobile: link "🔒 Aviso de privacidade" no fim da aba Blog.
 
 ## Piano roll (2026-11-29) — etapa 1
-- `src/gui/rgPianoRoll.cpp` (peça separada): janela "Piano Roll" (menu janela → música → piano roll, ou o botão 🎹 do Tracker). Mostra e edita o padrão do canal do cursor, na ordem atual; só mexe nas colunas de nota, instrumento e volume, com o desfazer normal (GUI_UNDO_PATTERN_EDIT).
-- Monofônico como o chip: nota nova corta a que tocava; clicar no começo de uma nota troca a altura; fim da nota = OFF (ou a próxima nota). Aviso para quem vem do FL Studio (some com "entendi", guardado na configuração).
+- `src/gui/rgPianoRoll.cpp` (peça separada): janela "Piano Roll" (botão no lado direito da barra do menu, menu do botão direito do padrão, ou janela → música → piano roll). O botão saiu da barra de ferramentas do alto (lá é só para ferramentas). Mostra e edita o padrão do canal do cursor, na ordem atual; só mexe nas colunas de nota, instrumento e volume, com o desfazer normal (GUI_UNDO_PATTERN_EDIT).
+- Monofônico como o chip: nota nova corta a que tocava; clicar no começo de uma nota troca a altura; fim da nota = OFF (ou a próxima nota). Aviso de que as notas não se empilham (some com "entendi", guardado na configuração). Não citar outros programas nos textos.
 - Lápis (clique cria, arrastar move, borda direita estica), borracha, botão direito apaga, grade 1/2/4/8/16 linhas, faixa de volume (arrastar; botão direito = padrão), teclado toca a nota, linha da posição tocando, zoom Ctrl+roda.
 - Ponto de volta: tag `antes-piano-roll` no fork e no repositório.
 - Próximas etapas (com imagem antes): seleção/copiar/transpor, notas fantasma, quantizar, slide (03xx) e arpejo (00xy), acordes em vários canais, escala, versão de toque (celular); depois playlist, step sequencer e automação.
+
+- 2026-11-29: skins renomeadas: "Registro Gamer (verde)" → "Chiptune Player" (onde a cor começou) e "Chiptune Studio (azul-roxo)" → "Chiptune Studio".
