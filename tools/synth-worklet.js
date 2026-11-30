@@ -101,18 +101,23 @@ class EstudioSynth extends AudioWorkletProcessor {
   constructor() {
     super();
     this.voices = []; for (var i = 0; i < 16; i++) this.voices.push(new Voice());
-    this.patch = null; this.bend = 0; this.sus = false; this.mod = 0; this.vol = 0.8; this.hold = true; this.transp = 0;
+    this.patch = null; this.patches = [null, null, null]; this.bend = 0; this.sus = false; this.mod = 0; this.vol = 0.8; this.hold = true; this.transp = 0;
     this.lfoPh = 0; this.vibPh = 0; this.age = 0; this.dc = 0; this.dcPrev = 0;
     this.port.onmessage = (e) => this.msg(e.data);
   }
   msg(d) {
-    if (d.t === 'patch') {
-      this.patch = d.p;
+    if (d.t === 'patch' && d.s) {
+      // timbres extras do teclado: 1 = zona esquerda (split), 2 = camada (layer)
+      this.patches[d.s] = d.p;
+      if (d.live) for (var j = 0; j < 16; j++) { var w = this.voices[j]; if (w.active && (w.slot | 0) === d.s && w.p.type === d.p.type && ((d.p.type !== 'opl' && d.p.type !== 'opx') || w.p.ops.length === d.p.ops.length)) this.refresh(w, d.p); }
+    }
+    else if (d.t === 'patch') {
+      this.patch = d.p; this.patches[0] = d.p;
       // editor de timbres: as notas que já estão soando passam a usar os valores novos na hora
       if (d.live) for (var i = 0; i < 16; i++) { var v = this.voices[i]; if (v.active && v.p.type === d.p.type && ((d.p.type !== 'opl' && d.p.type !== 'opx') || v.p.ops.length === d.p.ops.length)) this.refresh(v, d.p); }
     }
-    else if (d.t === 'on') this.noteOn(d.n, d.v);
-    else if (d.t === 'off') this.noteOff(d.n);
+    else if (d.t === 'on') this.noteOn(d.n, d.v, d.s | 0);
+    else if (d.t === 'off') this.noteOff(d.n, d.s);
     else if (d.t === 'bend') { this.bend = d.v; this.retune(); }
     else if (d.t === 'sus') { this.sus = d.on; if (!d.on) this.voices.forEach(v => { if (v.active && v.susHeld) { v.susHeld = false; this.release(v); } }); }
     else if (d.t === 'mod') this.mod = d.v;
@@ -147,14 +152,15 @@ class EstudioSynth extends AudioWorkletProcessor {
     }
   }
   freqOf(n) { return 440 * Math.pow(2, (n - 69 + this.bend) / 12); }
-  noteOn(n, vel) {
-    var p = this.patch; if (!p) return;
-    // mesma nota já tocando: reaproveita a voz (como o chip faria)
+  noteOn(n, vel, slot) {
+    slot = slot | 0;
+    var p = slot ? this.patches[slot] : this.patch; if (!p) return;
+    // mesma nota já tocando (no mesmo timbre): reaproveita a voz (como o chip faria)
     var v = null, i;
-    for (i = 0; i < 16; i++) if (this.voices[i].active && this.voices[i].note === n) { v = this.voices[i]; break; }
+    for (i = 0; i < 16; i++) if (this.voices[i].active && this.voices[i].note === n && (this.voices[i].slot | 0) === slot) { v = this.voices[i]; break; }
     if (!v) for (i = 0; i < 16; i++) if (!this.voices[i].active) { v = this.voices[i]; break; }
     if (!v) { v = this.voices[0]; for (i = 1; i < 16; i++) if (this.voices[i].age < v.age) v = this.voices[i]; }
-    v.active = true; v.note = n; v.held = true; v.susHeld = false; v.age = ++this.age; v.p = p;
+    v.active = true; v.slot = slot; v.note = n; v.held = true; v.susHeld = false; v.age = ++this.age; v.p = p;
     v.vel = vel; v.gain = Math.pow(vel / 127, 1.6);
     v.rel = 1; v.releasing = false;
     if (p.type === 'fm') this.initFM(v); else if (p.type === 'opx') this.initOPX(v); else if (p.type === 'opl') this.initOPL(v); else if (p.type === 'pcm') this.initPCM(v); else this.initPSG(v);
@@ -173,8 +179,8 @@ class EstudioSynth extends AudioWorkletProcessor {
     v.pos += v.inc * vib;
     return x * v.gain * v.rel * 0.5;
   }
-  noteOff(n) {
-    for (var i = 0; i < 16; i++) { var v = this.voices[i]; if (v.active && v.note === n && v.held) { v.held = false; if (this.sus) v.susHeld = true; else this.release(v); } }
+  noteOff(n, slot) {
+    for (var i = 0; i < 16; i++) { var v = this.voices[i]; if (v.active && v.note === n && v.held && (slot == null || (v.slot | 0) === slot)) { v.held = false; if (this.sus) v.susHeld = true; else this.release(v); } }
   }
   release(v) {
     v.releasing = true;

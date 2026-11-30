@@ -296,3 +296,10 @@ rg-rip.js: `tools/rip-src/` (gme + aopsf + vio2sf + VBA/playgsf com ganchos).
 - Teclado com a janela em foco: Delete/Backspace apaga, setas transpõem (Shift: oitava), Ctrl+A tudo, Ctrl+D duplica, Esc limpa.
 - Efeitos do padrão nas notas: etiqueta com o código (cor do tipo de efeito; passar o mouse mostra nome e valor), 03xx desenha o deslize da nota anterior, 04xy desenha a ondinha até o próximo 04 (atravessa as notas, como no Tracker).
 - Botões "duplicar"/"apagar" com textos próprios (duplicate##pr / delete##pr) para não pegar traduções de outras partes do Tracker.
+
+## Chiptune Studio — funções de teclado (2026-11-30)
+- Botão "🎛 Funções" na barra do teclado (estudio.src.html, bloco "funções de teclado"). Tudo fica só na memória da página.
+- Split (ponto escolhido na lista ou "escolher tocando"; timbre e oitava da mão esquerda), camada/layer (segundo timbre e oitava), transpor (−24…+24), sustain, acordes com um dedo (maior, menor, 7, m7, maj7, sus4, quinta, diminuto; opção só na mão esquerda), harmonia (terça, quinta, oitava…), arpejador (subindo, descendo, sobe e desce, na ordem, aleatório; 1/4 a 1/32 com tercinas; BPM, oitavas, duração da nota; com split só a mão direita).
+- Troca de timbre programada: lista de tempo → timbre (principal, esquerda ou camada); com a música tocando, troca sozinho ao passar do tempo (posição do player).
+- Sintetizador (tools/synth-worklet.js): até 3 timbres ao mesmo tempo (0 escolhido, 1 esquerda, 2 camada); mensagens 'patch'/'on'/'off' ganharam o campo s (timbre).
+- Testado com as mensagens enviadas ao sintetizador: acorde na esquerda no timbre 1, harmonia + camada na direita, arpejador na ordem.

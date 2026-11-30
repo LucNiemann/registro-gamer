@@ -283,6 +283,17 @@ html.mob .ed{padding:10px 12px 16px}
 html.mob .edglob{grid-template-columns:1fr}
 @media (max-width:560px){.ops{grid-template-columns:1fr}}
 .newwrap{position:relative}
+.kfmenu{display:none;position:absolute;bottom:calc(100% + 6px);left:0;z-index:30;width:min(560px,92vw);max-height:70vh;overflow:auto;border:1px solid var(--line2);background:var(--bg2);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px #0008;font-size:12.5px;color:var(--tx)}
+.kfmenu.on{display:block}
+.kfmenu fieldset{border:1px solid var(--line);border-radius:9px;padding:6px 10px 8px;margin:0 0 8px}
+.kfmenu legend{padding:0 6px;color:var(--ac2);font-weight:700;font-size:12px}
+.kfmenu .r{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
+.kfmenu select,.kfmenu input[type=number]{background:var(--bg);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:3px 6px;font:inherit;max-width:240px}
+.kfmenu input[type=number]{width:62px}
+.kfmenu .m{color:var(--tx3);font-size:11.5px}
+.kfmenu .pl{display:flex;align-items:center;gap:6px;margin:3px 0}
+.kfmenu .pl b{min-width:44px;color:var(--ac2)}
+#bFx.on{border-color:var(--ac2);color:var(--ac2)}
 .newmenu{display:none;position:absolute;bottom:calc(100% + 6px);left:0;z-index:30;min-width:210px;border:1px solid var(--line2);background:var(--bg2);border-radius:10px;padding:5px;box-shadow:0 10px 30px #0008}
 .newmenu.show{display:block}
 .newmenu button{display:block;width:100%;text-align:left;padding:7px 10px;border-radius:7px;font-size:12.5px;color:var(--tx)}
@@ -491,6 +502,8 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
           <button data-new="vsu" data-en="Wave · VSU (Virtual Boy)">Onda · VSU (Virtual Boy)</button>
           <hr><button data-new="fui" data-en="📂 Open instrument (.fui)…">📂 Abrir instrumento (.fui)…</button>
         </div></span>
+      <span class="newwrap"><button class="btn sm" id="bFx" title="Funções de teclado: split, camada, transpor, arpejador, acordes, harmonia e troca de timbre programada" data-en-title="Keyboard functions: split, layer, transpose, arpeggiator, chords, harmony and scheduled sound changes" data-en="🎛 Functions">🎛 Funções</button>
+        <div class="kfmenu" id="kfMenu"></div></span>
       <input type="file" id="fuiIn" accept=".fui" multiple hidden>
       <div class="sp"></div>
       <div class="oct"><button class="btn sm" id="octDn">−</button><b id="octV">C4</b><button class="btn sm" id="octUp">+</button></div>
@@ -626,18 +639,23 @@ class EstudioSynth extends AudioWorkletProcessor {
   constructor() {
     super();
     this.voices = []; for (var i = 0; i < 16; i++) this.voices.push(new Voice());
-    this.patch = null; this.bend = 0; this.sus = false; this.mod = 0; this.vol = 0.8; this.hold = true; this.transp = 0;
+    this.patch = null; this.patches = [null, null, null]; this.bend = 0; this.sus = false; this.mod = 0; this.vol = 0.8; this.hold = true; this.transp = 0;
     this.lfoPh = 0; this.vibPh = 0; this.age = 0; this.dc = 0; this.dcPrev = 0;
     this.port.onmessage = (e) => this.msg(e.data);
   }
   msg(d) {
-    if (d.t === 'patch') {
-      this.patch = d.p;
+    if (d.t === 'patch' && d.s) {
+      // timbres extras do teclado: 1 = zona esquerda (split), 2 = camada (layer)
+      this.patches[d.s] = d.p;
+      if (d.live) for (var j = 0; j < 16; j++) { var w = this.voices[j]; if (w.active && (w.slot | 0) === d.s && w.p.type === d.p.type && ((d.p.type !== 'opl' && d.p.type !== 'opx') || w.p.ops.length === d.p.ops.length)) this.refresh(w, d.p); }
+    }
+    else if (d.t === 'patch') {
+      this.patch = d.p; this.patches[0] = d.p;
       // editor de timbres: as notas que já estão soando passam a usar os valores novos na hora
       if (d.live) for (var i = 0; i < 16; i++) { var v = this.voices[i]; if (v.active && v.p.type === d.p.type && ((d.p.type !== 'opl' && d.p.type !== 'opx') || v.p.ops.length === d.p.ops.length)) this.refresh(v, d.p); }
     }
-    else if (d.t === 'on') this.noteOn(d.n, d.v);
-    else if (d.t === 'off') this.noteOff(d.n);
+    else if (d.t === 'on') this.noteOn(d.n, d.v, d.s | 0);
+    else if (d.t === 'off') this.noteOff(d.n, d.s);
     else if (d.t === 'bend') { this.bend = d.v; this.retune(); }
     else if (d.t === 'sus') { this.sus = d.on; if (!d.on) this.voices.forEach(v => { if (v.active && v.susHeld) { v.susHeld = false; this.release(v); } }); }
     else if (d.t === 'mod') this.mod = d.v;
@@ -672,14 +690,15 @@ class EstudioSynth extends AudioWorkletProcessor {
     }
   }
   freqOf(n) { return 440 * Math.pow(2, (n - 69 + this.bend) / 12); }
-  noteOn(n, vel) {
-    var p = this.patch; if (!p) return;
-    // mesma nota já tocando: reaproveita a voz (como o chip faria)
+  noteOn(n, vel, slot) {
+    slot = slot | 0;
+    var p = slot ? this.patches[slot] : this.patch; if (!p) return;
+    // mesma nota já tocando (no mesmo timbre): reaproveita a voz (como o chip faria)
     var v = null, i;
-    for (i = 0; i < 16; i++) if (this.voices[i].active && this.voices[i].note === n) { v = this.voices[i]; break; }
+    for (i = 0; i < 16; i++) if (this.voices[i].active && this.voices[i].note === n && (this.voices[i].slot | 0) === slot) { v = this.voices[i]; break; }
     if (!v) for (i = 0; i < 16; i++) if (!this.voices[i].active) { v = this.voices[i]; break; }
     if (!v) { v = this.voices[0]; for (i = 1; i < 16; i++) if (this.voices[i].age < v.age) v = this.voices[i]; }
-    v.active = true; v.note = n; v.held = true; v.susHeld = false; v.age = ++this.age; v.p = p;
+    v.active = true; v.slot = slot; v.note = n; v.held = true; v.susHeld = false; v.age = ++this.age; v.p = p;
     v.vel = vel; v.gain = Math.pow(vel / 127, 1.6);
     v.rel = 1; v.releasing = false;
     if (p.type === 'fm') this.initFM(v); else if (p.type === 'opx') this.initOPX(v); else if (p.type === 'opl') this.initOPL(v); else if (p.type === 'pcm') this.initPCM(v); else this.initPSG(v);
@@ -698,8 +717,8 @@ class EstudioSynth extends AudioWorkletProcessor {
     v.pos += v.inc * vib;
     return x * v.gain * v.rel * 0.5;
   }
-  noteOff(n) {
-    for (var i = 0; i < 16; i++) { var v = this.voices[i]; if (v.active && v.note === n && v.held) { v.held = false; if (this.sus) v.susHeld = true; else this.release(v); } }
+  noteOff(n, slot) {
+    for (var i = 0; i < 16; i++) { var v = this.voices[i]; if (v.active && v.note === n && v.held && (slot == null || (v.slot | 0) === slot)) { v.held = false; if (this.sus) v.susHeld = true; else this.release(v); } }
   }
   release(v) {
     v.releasing = true;
@@ -7001,14 +7020,207 @@ var RGMIDI = (function () {
     if (!cur.timbre) { if (!noteOn.warned) { toast(T('Escolha um timbre primeiro','Pick a sound first')); noteOn.warned = true; } }
     down[n] = (down[n] || 0) + 1;
     if (typeof RL !== 'undefined' && down[n] === 1) rollUserOn(n);
-    send({ t: 'on', n: n, v: v || 100 });
+    if (down[n] === 1) kfOn(n, v || 100);
     paintKey(n, true);
   }
   function noteOff(n) {
     if (!down[n]) return;
-    down[n]--; if (down[n] <= 0) { delete down[n]; send({ t: 'off', n: n }); paintKey(n, false); if (typeof RL !== 'undefined') rollUserOff(n); }
+    down[n]--; if (down[n] <= 0) { delete down[n]; kfOff(n); paintKey(n, false); if (typeof RL !== 'undefined') rollUserOff(n); }
   }
-  function allOff() { Object.keys(down).forEach(function (n) { delete down[n]; paintKey(+n, false); if (typeof RL !== 'undefined') rollUserOff(+n); }); send({ t: 'panic' }); }
+  function allOff() { Object.keys(down).forEach(function (n) { delete down[n]; paintKey(+n, false); if (typeof RL !== 'undefined') rollUserOff(+n); }); kfPanic(); send({ t: 'panic' }); }
+
+  // ───────────────────── funções de teclado (split, camada, arpejador, acordes, harmonia) ─────────────────────
+  // Cada tecla apertada vira uma ou mais notas no sintetizador; o que saiu de cada tecla fica guardado para soltar igual.
+  // Timbres: 0 = o escolhido, 1 = zona esquerda do split, 2 = camada. Nada disso fica guardado no navegador.
+  var KF = {
+    split: false, splitAt: 60, splitT: -1, splitOct: 0, learn: false,
+    layer: false, layerT: -1, layerOct: 0,
+    transp: 0, sus: false,
+    chord: '', chordLeft: true,
+    harm: 0,
+    arp: false, arpMode: 'up', arpDiv: 4, arpBpm: 120, arpOct: 1, arpGate: 0.8, arpSync: true,
+    prog: [], progLast: -1
+  };
+  var CHORDS = { maj: [0, 4, 7], min: [0, 3, 7], sev: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], pow: [0, 7, 12], dim: [0, 3, 6] };
+  var kfOut = {};          // tecla -> [[nota, timbre], …]
+  var arpHeld = [], arpTimer = null, arpIdx = 0, arpDir = 1, arpCur = null, arpVel = 100;
+  function kfZoneLeft(n) { return KF.split && n < KF.splitAt; }
+  function kfNotes(n) {
+    var left = kfZoneLeft(n), out = [];
+    var base = n + (left ? KF.splitOct * 12 : 0);
+    var ch = KF.chord && (!KF.split || !KF.chordLeft || left) ? CHORDS[KF.chord] : [0];
+    ch.forEach(function (iv) { out.push([base + iv, left ? 1 : 0]); });
+    if (KF.harm && !left) out.push([base + KF.harm, 0]);
+    if (KF.layer && !left && KF.layerT >= 0) out.slice().forEach(function (x) { if (x[1] === 0) out.push([x[0] + KF.layerOct * 12, 2]); });
+    return out.filter(function (x) { return x[0] >= 0 && x[0] <= 127; });
+  }
+  function kfSendOn(list, v) { list.forEach(function (x) { send({ t: 'on', n: x[0], v: v, s: x[1] }); }); }
+  function kfSendOff(list) { list.forEach(function (x) { send({ t: 'off', n: x[0], s: x[1] }); }); }
+  function kfOn(n, v) {
+    if (KF.learn) {
+      KF.learn = false; KF.splitAt = n; KF.split = true;
+      toast(T('Ponto do split: ', 'Split point: ') + nn(n)); kfRender();
+    }
+    if (KF.arp && !kfZoneLeft(n)) {
+      arpVel = v;
+      if (arpHeld.indexOf(n) < 0) arpHeld.push(n);
+      if (!arpTimer) arpStart();
+      return;
+    }
+    var list = kfNotes(n);
+    kfOut[n] = list;
+    kfSendOn(list, v);
+  }
+  function kfOff(n) {
+    var ai = arpHeld.indexOf(n);
+    if (ai >= 0) { arpHeld.splice(ai, 1); if (!arpHeld.length && !KF.sus) arpStop(); return; }
+    var list = kfOut[n]; if (!list) return;
+    delete kfOut[n];
+    kfSendOff(list);
+  }
+  function kfPanic() { kfOut = {}; arpHeld = []; arpStop(); }
+  // ── arpejador: toca as teclas seguradas uma de cada vez, no tempo escolhido ──
+  function arpSeq() {
+    var base = arpHeld.slice().sort(function (a, b) { return a - b; }), seq = [];
+    for (var o = 0; o < KF.arpOct; o++) base.forEach(function (n) { seq.push(n + 12 * o); });
+    if (KF.arpMode === 'order') { seq = []; for (var o2 = 0; o2 < KF.arpOct; o2++) arpHeld.forEach(function (n) { seq.push(n + 12 * o2); }); }
+    if (KF.arpMode === 'down') seq.reverse();
+    return seq;
+  }
+  function arpStepMs() { return 60000 / Math.max(30, KF.arpBpm) / KF.arpDiv; }
+  function arpTick() {
+    if (arpCur) { kfSendOff(arpCur); arpCur = null; }
+    var seq = arpSeq();
+    if (!seq.length) { arpStop(); return; }
+    var n;
+    if (KF.arpMode === 'rand') n = seq[(Math.random() * seq.length) | 0];
+    else if (KF.arpMode === 'updown') {
+      if (seq.length === 1) arpIdx = 0;
+      else { if (arpIdx >= seq.length - 1) arpDir = -1; else if (arpIdx <= 0) arpDir = 1; }
+      n = seq[Math.max(0, Math.min(seq.length - 1, arpIdx))];
+      arpIdx += arpDir;
+    } else { n = seq[arpIdx % seq.length]; arpIdx++; }
+    var list = kfNotes(n);
+    arpCur = list;
+    kfSendOn(list, arpVel);
+    var gate = arpStepMs() * KF.arpGate;
+    var esta = list;
+    setTimeout(function () { if (arpCur === esta) { kfSendOff(esta); arpCur = null; } }, gate);
+  }
+  function arpStart() {
+    arpStop(); arpIdx = 0; arpDir = 1;
+    var next = performance.now();
+    function loop() {
+      if (!arpHeld.length && !KF.sus) { arpStop(); return; }
+      arpTick();
+      next += arpStepMs();
+      arpTimer = setTimeout(loop, Math.max(0, next - performance.now()));
+    }
+    loop();
+  }
+  function arpStop() { if (arpTimer) clearTimeout(arpTimer); arpTimer = null; if (arpCur) { kfSendOff(arpCur); arpCur = null; } }
+  // timbres extras
+  function kfSendExtra(slot, k) {
+    var t = k >= 0 ? tb(k) : null; if (!t) return;
+    var p = plain(t); if (t.type === 'pcm') p.data = RGVGM.pcmData(t.pcmId);
+    send({ t: 'patch', p: p, s: slot });
+  }
+  function kfTimbreLabel(k) { var t = tb(k); return t ? (t.name || (t.chip + ' · ' + t.n + ' (' + ROLE(t.role) + ')')) : '—'; }
+  function kfTimbreOptions(sel) {
+    var h = '<option value="-1">' + T('(escolha)', '(pick one)') + '</option>', all = [];
+    if (cur.res && cur.res.timbres) cur.res.timbres.forEach(function (t, k) { all.push(k); });
+    if (typeof mine !== 'undefined') mine.forEach(function (t, i) { all.push(MINE0 + i); });
+    all.forEach(function (k) { h += '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + esc(kfTimbreLabel(k)) + '</option>'; });
+    return h;
+  }
+  // ── troca de timbre programada: em tal minuto e segundo da música, troca sozinho ──
+  function kfProgCheck(posMs) {
+    if (!KF.prog.length) return;
+    var hit = -1;
+    for (var i = 0; i < KF.prog.length; i++) if (KF.prog[i].ms <= posMs) hit = i;
+    if (hit === KF.progLast) return;
+    KF.progLast = hit;
+    if (hit < 0) return;
+    var it = KF.prog[hit];
+    if (it.slot === 0) { if (tb(it.k)) { pickTimbre(it.k, true); toast('⏱ ' + fmt(it.ms) + ' → ' + kfTimbreLabel(it.k)); } }
+    else if (it.slot === 1) { KF.splitT = it.k; kfSendExtra(1, it.k); toast('⏱ ' + fmt(it.ms) + ' → ' + T('esquerda: ', 'left: ') + kfTimbreLabel(it.k)); }
+    else { KF.layerT = it.k; kfSendExtra(2, it.k); toast('⏱ ' + fmt(it.ms) + ' → ' + T('camada: ', 'layer: ') + kfTimbreLabel(it.k)); }
+    if ($('kfMenu').classList.contains('on')) kfRender();
+  }
+  function parseTime(s) { var m = /^\s*(\d+)(?::(\d{1,2}))?(?:[.,](\d+))?\s*$/.exec(s || ''); if (!m) return -1; var sec = m[2] != null ? (+m[1]) * 60 + (+m[2]) : +m[1]; return sec * 1000 + (m[3] ? Math.round(+('0.' + m[3]) * 1000) : 0); }
+  function kfRender() {
+    var el = $('kfMenu'), NOTEO = '';
+    for (var x = 24; x <= 96; x++) NOTEO += '<option value="' + x + '"' + (x === KF.splitAt ? ' selected' : '') + '>' + nn(x) + '</option>';
+    var OCT = function (v) { var h = ''; for (var o = -3; o <= 3; o++) h += '<option value="' + o + '"' + (o === v ? ' selected' : '') + '>' + (o > 0 ? '+' : '') + o + '</option>'; return h; };
+    var CH = [['', T('desligado', 'off')], ['maj', T('maior', 'major')], ['min', T('menor', 'minor')], ['sev', T('com sétima (7)', 'seventh (7)')], ['m7', T('menor com sétima (m7)', 'minor seventh (m7)')], ['maj7', T('sétima maior (maj7)', 'major seventh (maj7)')], ['sus4', 'sus4'], ['pow', T('quinta (power chord)', 'fifth (power chord)')], ['dim', T('diminuto', 'diminished')]];
+    var HA = [[0, T('desligada', 'off')], [3, T('terça menor acima', 'minor third up')], [4, T('terça maior acima', 'major third up')], [7, T('quinta acima', 'fifth up')], [12, T('oitava acima', 'octave up')], [-5, T('quarta abaixo', 'fourth down')], [-12, T('oitava abaixo', 'octave down')]];
+    var AM = [['up', T('subindo', 'up')], ['down', T('descendo', 'down')], ['updown', T('sobe e desce', 'up and down')], ['order', T('na ordem apertada', 'as played')], ['rand', T('aleatório', 'random')]];
+    var AD = [[1, '1/4'], [2, '1/8'], [3, T('1/8 tercina', '1/8 triplet')], [4, '1/16'], [6, T('1/16 tercina', '1/16 triplet')], [8, '1/32']];
+    var sel = function (id, arr, v) { return '<select id="' + id + '">' + arr.map(function (a) { return '<option value="' + a[0] + '"' + (String(a[0]) === String(v) ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select>'; };
+    var h = '';
+    h += '<fieldset><legend>Split</legend><div class="r"><label class="tgl"><input type="checkbox" id="kfSplit"' + (KF.split ? ' checked' : '') + '>' + T('dividir o teclado', 'split the keyboard') + '</label>'
+      + T('abaixo de', 'below') + ' <select id="kfSplitAt">' + NOTEO + '</select> <button class="btn sm" id="kfLearn">' + (KF.learn ? T('aperte uma tecla…', 'press a key…') : T('🎹 escolher tocando', '🎹 pick by playing')) + '</button></div>'
+      + '<div class="r">' + T('mão esquerda:', 'left hand:') + ' <select id="kfSplitT">' + kfTimbreOptions(KF.splitT) + '</select> ' + T('oitava', 'octave') + ' <select id="kfSplitOct">' + OCT(KF.splitOct) + '</select></div>'
+      + '<div class="m">' + T('A mão direita usa o timbre escolhido na lista. Ex.: baixo na esquerda, melodia na direita.', 'The right hand uses the sound picked in the list. E.g. bass on the left, lead on the right.') + '</div></fieldset>';
+    h += '<fieldset><legend>' + T('Camada (layer)', 'Layer') + '</legend><div class="r"><label class="tgl"><input type="checkbox" id="kfLayer"' + (KF.layer ? ' checked' : '') + '>' + T('tocar dois timbres juntos', 'play two sounds together') + '</label>'
+      + '<select id="kfLayerT">' + kfTimbreOptions(KF.layerT) + '</select> ' + T('oitava', 'octave') + ' <select id="kfLayerOct">' + OCT(KF.layerOct) + '</select></div></fieldset>';
+    h += '<fieldset><legend>' + T('Tom e pedal', 'Pitch and pedal') + '</legend><div class="r">' + T('transpor', 'transpose') + ' <input type="number" id="kfTransp" min="-24" max="24" value="' + KF.transp + '"> ' + T('semitons', 'semitones')
+      + ' <label class="tgl" style="margin-left:10px"><input type="checkbox" id="kfSus"' + (KF.sus ? ' checked' : '') + '>' + T('sustain (pedal)', 'sustain (pedal)') + '</label></div>'
+      + '<div class="m">' + T('Com o sustain ligado, as notas continuam depois de soltar a tecla. Um pedal MIDI de verdade também funciona.', 'With sustain on, notes keep ringing after the key is released. A real MIDI pedal works too.') + '</div></fieldset>';
+    h += '<fieldset><legend>' + T('Acordes com um dedo', 'One-finger chords') + '</legend><div class="r">' + sel('kfChord', CH, KF.chord)
+      + ' <label class="tgl"><input type="checkbox" id="kfChordLeft"' + (KF.chordLeft ? ' checked' : '') + '>' + T('só na mão esquerda (com split)', 'left hand only (with split)') + '</label></div></fieldset>';
+    h += '<fieldset><legend>' + T('Harmonia', 'Harmony') + '</legend><div class="r">' + sel('kfHarm', HA, KF.harm) + ' <span class="m">' + T('cada nota ganha uma segunda voz', 'each note gets a second voice') + '</span></div></fieldset>';
+    h += '<fieldset><legend>' + T('Arpejador', 'Arpeggiator') + '</legend><div class="r"><label class="tgl"><input type="checkbox" id="kfArp"' + (KF.arp ? ' checked' : '') + '>' + T('ligado', 'on') + '</label>'
+      + sel('kfArpMode', AM, KF.arpMode) + ' ' + sel('kfArpDiv', AD, KF.arpDiv) + '</div><div class="r">'
+      + T('tempo', 'tempo') + ' <input type="number" id="kfArpBpm" min="30" max="300" value="' + KF.arpBpm + '"> BPM · ' + T('oitavas', 'octaves') + ' <input type="number" id="kfArpOct" min="1" max="4" value="' + KF.arpOct + '">'
+      + ' · ' + T('duração da nota', 'note length') + ' <input type="number" id="kfArpGate" min="10" max="100" step="10" value="' + Math.round(KF.arpGate * 100) + '">%</div>'
+      + '<div class="m">' + T('Segure um acorde e o arpejador toca as notas uma de cada vez. Com split, vale só para a mão direita.', 'Hold a chord and the arpeggiator plays the notes one at a time. With split, only the right hand.') + '</div></fieldset>';
+    h += '<fieldset><legend>' + T('Troca de timbre programada', 'Scheduled sound changes') + '</legend>';
+    KF.prog.forEach(function (it, i) {
+      h += '<div class="pl"><b>' + fmt(it.ms) + '</b><span>' + [T('principal', 'main'), T('esquerda', 'left'), T('camada', 'layer')][it.slot] + ' → ' + esc(kfTimbreLabel(it.k)) + '</span><button class="btn sm" data-kfdel="' + i + '">✕</button></div>';
+    });
+    h += '<div class="r">' + T('em', 'at') + ' <input type="text" id="kfPT" placeholder="1:30" style="width:64px;background:var(--bg);color:var(--tx);border:1px solid var(--line2);border-radius:6px;padding:3px 6px">'
+      + ' <button class="btn sm" id="kfPNow">' + T('agora', 'now') + '</button> '
+      + '<select id="kfPSlot"><option value="0">' + T('principal', 'main') + '</option><option value="1">' + T('esquerda (split)', 'left (split)') + '</option><option value="2">' + T('camada', 'layer') + '</option></select>'
+      + ' <select id="kfPK">' + kfTimbreOptions(cur.sel) + '</select> <button class="btn sm" id="kfPAdd">＋</button></div>'
+      + '<div class="m">' + T('Com a música tocando, o timbre troca sozinho no tempo marcado. Vale só para esta música e não fica guardado.', 'While the song plays, the sound changes by itself at the marked time. Only for this song, and not stored.') + '</div></fieldset>';
+    el.innerHTML = h;
+    var on = function (id, ev, f) { var x = $(id); if (x) x[ev] = f; };
+    on('kfSplit', 'onchange', function () { KF.split = this.checked; if (KF.split && KF.splitT < 0 && cur.sel >= 0) { KF.splitT = cur.sel; kfSendExtra(1, cur.sel); kfRender(); } });
+    on('kfSplitAt', 'onchange', function () { KF.splitAt = +this.value; });
+    on('kfLearn', 'onclick', function () { KF.learn = !KF.learn; kfRender(); });
+    on('kfSplitT', 'onchange', function () { KF.splitT = +this.value; kfSendExtra(1, KF.splitT); });
+    on('kfSplitOct', 'onchange', function () { KF.splitOct = +this.value; });
+    on('kfLayer', 'onchange', function () { KF.layer = this.checked; });
+    on('kfLayerT', 'onchange', function () { KF.layerT = +this.value; kfSendExtra(2, KF.layerT); if (KF.layerT >= 0 && !KF.layer) { KF.layer = true; kfRender(); } });
+    on('kfLayerOct', 'onchange', function () { KF.layerOct = +this.value; });
+    on('kfTransp', 'onchange', function () { KF.transp = Math.max(-24, Math.min(24, +this.value || 0)); send({ t: 'transp', v: KF.transp }); });
+    on('kfSus', 'onchange', function () { KF.sus = this.checked; send({ t: 'sus', on: KF.sus }); if (!KF.sus && !arpHeld.length) arpStop(); });
+    on('kfChord', 'onchange', function () { KF.chord = this.value; });
+    on('kfChordLeft', 'onchange', function () { KF.chordLeft = this.checked; });
+    on('kfHarm', 'onchange', function () { KF.harm = +this.value; });
+    on('kfArp', 'onchange', function () { KF.arp = this.checked; if (!KF.arp) { arpHeld = []; arpStop(); } });
+    on('kfArpMode', 'onchange', function () { KF.arpMode = this.value; });
+    on('kfArpDiv', 'onchange', function () { KF.arpDiv = +this.value; });
+    on('kfArpBpm', 'onchange', function () { KF.arpBpm = Math.max(30, Math.min(300, +this.value || 120)); });
+    on('kfArpOct', 'onchange', function () { KF.arpOct = Math.max(1, Math.min(4, +this.value || 1)); });
+    on('kfArpGate', 'onchange', function () { KF.arpGate = Math.max(0.1, Math.min(1, (+this.value || 80) / 100)); });
+    on('kfPNow', 'onclick', function () { $('kfPT').value = fmt(typeof RL !== 'undefined' ? RL.pos || 0 : 0); });
+    on('kfPAdd', 'onclick', function () {
+      var ms = parseTime($('kfPT').value), k = +$('kfPK').value;
+      if (ms < 0) { toast(T('Escreva o tempo como 1:30', 'Type the time like 1:30')); return; }
+      if (k < 0) { toast(T('Escolha o timbre', 'Pick the sound')); return; }
+      KF.prog.push({ ms: ms, slot: +$('kfPSlot').value, k: k });
+      KF.prog.sort(function (a, b) { return a.ms - b.ms; });
+      KF.progLast = -2;
+      kfRender();
+    });
+    el.querySelectorAll('[data-kfdel]').forEach(function (b) { b.onclick = function () { KF.prog.splice(+b.dataset.kfdel, 1); KF.progLast = -2; kfRender(); }; });
+    $('bFx').classList.toggle('on', KF.split || KF.layer || !!KF.chord || !!KF.harm || KF.arp || KF.sus || KF.transp !== 0 || KF.prog.length > 0);
+  }
+  $('bFx').onclick = function (e) { e.stopPropagation(); var m = $('kfMenu'); m.classList.toggle('on'); if (m.classList.contains('on')) kfRender(); };
+  $('kfMenu').addEventListener('click', function (e) { e.stopPropagation(); });
+  document.addEventListener('click', function () { $('kfMenu').classList.remove('on'); kfRender(); });
 
   // ───────────────────── teclado MIDI (USB) ─────────────────────
   var midiNames = [];
@@ -8162,6 +8374,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
       $('progI').style.width = durMs ? Math.min(100, d.posMs / durMs * 100) + '%' : '0';
       $('tm').textContent = fmt(d.posMs) + ' / ' + fmt(durMs);
       RL.pos = d.posMs; RL.at = performance.now(); if (RL.manual != null && !RL.dragging) RL.manual = null; rollKick();
+      kfProgCheck(d.posMs);
     } else if (d.type === 'ended') { pPlaying = false; pPaused = false; pLoaded = null; playBtn(); $('progI').style.width = '100%'; rollKick(); }
     else if (d.type === 'error') { pPlaying = false; pLoaded = null; playBtn(); toast(T('A música não pôde tocar: ','The song could not play: ') + d.msg); }
     else if (d.type === 'ms-action') { if (d.action === 'pause' || d.action === 'play') $('bPlay').click(); }
