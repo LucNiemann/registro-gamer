@@ -1327,6 +1327,14 @@ var RGVGM = (function () {
       } else if (op === 5) { if (gbas.on[c]) { gbas.ch[c].keyOff(); gbas.on[c] = 0; } }
     }
     function sdspInit() { sdsp = { r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; }
+    // eco do SNES (global): guarda a configuração que a música usa (volume, atraso, retorno e filtro) quando o eco está ligado
+    var snesEcho = null;
+    function sdspEchoSnap() {
+      var r = sdsp.r, sg = function (x) { return (x << 24) >> 24; };
+      if (r[0x6C] & 0x20) return;   // escrita do eco desligada
+      var vl = sg(r[0x2C]), vr = sg(r[0x3C]); if (!vl && !vr) return;
+      snesEcho = { volL: vl, volR: vr, delay: r[0x7D] & 15, fb: sg(r[0x0D]), fir: [0, 1, 2, 3, 4, 5, 6, 7].map(function (i) { return sg(r[i * 16 + 15]); }) };
+    }
     function sdspRate(v) { return 32000 * (((sdsp.r[v * 16 + 3] & 0x3F) << 8) | sdsp.r[v * 16 + 2]) / 4096; }
     function sdspVol(v) { var l = (sdsp.r[v * 16] << 24) >> 24, r = (sdsp.r[v * 16 + 1] << 24) >> 24; return { v: Math.min(1, (Math.abs(l) + Math.abs(r)) / 254 * 1.4), pan: Math.abs(l) + Math.abs(r) ? Math.round(64 + 63 * (Math.abs(r) - Math.abs(l)) / (Math.abs(l) + Math.abs(r))) : 64 }; }
     function sdspWrite(a, d) {
@@ -1338,6 +1346,7 @@ var RGVGM = (function () {
         else { var vv = sdspVol(v); sdsp.ch[v].setVol(vv.v); }
       }
       if (a === 0x5C) for (var i = 0; i < 8; i++) if ((d & (1 << i)) && sdsp.on[i]) { sdsp.ch[i].keyOff(); sdsp.on[i] = 0; }
+      if (a === 0x2C || a === 0x3C || a === 0x7D || a === 0x0D || a === 0x6C || (a & 15) === 15) sdspEchoSnap();
     }
     function sdspKon(v, idx) {
       if (!sdsp) sdspInit();
@@ -1348,7 +1357,9 @@ var RGVGM = (function () {
       var rate = sdspRate(v), vv = sdspVol(v);
       if (rate <= 0) return;
       if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
-      sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan); sdsp.on[v] = 1;
+      // envelope da voz (ADSR1, ADSR2, GAIN) e se ela vai para o eco (EON): fazem parte do timbre
+      var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1];
+      sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1;
       sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;   // sample sem loop: a voz cala no fim
     }
     function sdspFrame() { for (var v = 0; v < 8; v++) if (sdsp.on[v] && t >= sdsp.until[v]) { sdsp.ch[v].keyOff(sdsp.until[v]); sdsp.on[v] = 0; } }
@@ -2725,6 +2736,7 @@ var RGVGM = (function () {
     var RARE = ['WonderSwan', 'SAA1099', 'Pokey', 'Mikey', 'K051649', 'K052539', 'VSU', 'X1-010'];
     chips = chips.filter(function (x) { return RARE.indexOf(x) < 0 || col.list.some(function (tt) { return tt.chip === x; }); });
     var res = { info: info, chips: chips, unsupported: unsupported, timbres: list, seconds: t / 44100 };
+    if (snesEcho) res.snesEcho = snesEcho;
     if (REC) {
       // só canais que tocaram alguma nota
       var used = {}; REC.forEach(function (e) { if (e.k === 'on' || e.k === 'hit') used[e.c] = (used[e.c] || 0) + 1; });

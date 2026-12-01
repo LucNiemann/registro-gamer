@@ -416,3 +416,17 @@ com esses timbres mudos, sem aviso. Agora os dois param e listam os samples que 
 (o limite dos samples é o mesmo nos dois: o SNES só toca o que está na RAM de som). Teste: XM de 315 KB de samples -> recusado
 nos dois; IT com samples de 39 KB e música longa -> SPC recusa e sugere SNSF, SNSF exporta (88 KB).
 CLI: falha de exportação agora mostra o motivo do registro da exportação (antes mostrava um erro velho do motor).
+
+## SPC: eco, envelope e efeitos mais finos (2026-12-01, Torchkas - Introducing)
+Usuário: "importando bem estranho os efeitos". Comparado voz por voz com o game-music-emu (mudo por voz, só teste):
+- o jogo usa eco (atraso 7 = 112 ms, retorno, filtro FIR, volume do eco, quase todas as vozes no eco) e envelopes ADSR
+  diferentes por instrumento; a importação ignorava os dois.
+- `vgm-timbres.js`: no KEY ON guarda ADSR1/ADSR2/GAIN e o bit EON da voz como parte do timbre; guarda a configuração do eco
+  (`res.snesEcho`). `vgm-fur.js`: instrumento SNES com bloco SN (ADSR/ganho) e macro EX1=2 (eco) quando a voz ecoa;
+  flags do chip SNES echo/echoVol/echoDelay/echoFeedback/echoFilter0-7.
+- vibrato, slides e fades feitos tique a tique: numa linha só cabe uma mudança; a escolha do tamanho da linha agora também
+  conta quantas mudanças de altura/volume se perderiam (só canais de sample; até 20% a mais do que com 1 quadro por linha).
+  Torchkas: linha 6 -> 2 quadros.
+- Resultado: mistura 0,773 -> 0,819 (voz 1 0,76 -> 0,87, voz 7 0,50 -> 0,80); SPC exportado tocado no gme 0,756.
+- Regressão 60 VGMs: só 2 mudaram, iguais ou melhores (Game Over 0,304 -> 0,328). Tentativa de estender aos canais de FM/PSG
+  melhorou 14 mas piorou 2 (Spidey Loses no SN76489 0,925 -> 0,782; Crystal's Theme no YM2151) — ficou só para sample.

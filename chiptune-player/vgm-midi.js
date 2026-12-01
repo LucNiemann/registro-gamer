@@ -2704,6 +2704,14 @@ var RGVGM = (function () {
       } else if (op === 5) { if (gbas.on[c]) { gbas.ch[c].keyOff(); gbas.on[c] = 0; } }
     }
     function sdspInit() { sdsp = { r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; }
+    // eco do SNES (global): guarda a configuração que a música usa (volume, atraso, retorno e filtro) quando o eco está ligado
+    var snesEcho = null;
+    function sdspEchoSnap() {
+      var r = sdsp.r, sg = function (x) { return (x << 24) >> 24; };
+      if (r[0x6C] & 0x20) return;   // escrita do eco desligada
+      var vl = sg(r[0x2C]), vr = sg(r[0x3C]); if (!vl && !vr) return;
+      snesEcho = { volL: vl, volR: vr, delay: r[0x7D] & 15, fb: sg(r[0x0D]), fir: [0, 1, 2, 3, 4, 5, 6, 7].map(function (i) { return sg(r[i * 16 + 15]); }) };
+    }
     function sdspRate(v) { return 32000 * (((sdsp.r[v * 16 + 3] & 0x3F) << 8) | sdsp.r[v * 16 + 2]) / 4096; }
     function sdspVol(v) { var l = (sdsp.r[v * 16] << 24) >> 24, r = (sdsp.r[v * 16 + 1] << 24) >> 24; return { v: Math.min(1, (Math.abs(l) + Math.abs(r)) / 254 * 1.4), pan: Math.abs(l) + Math.abs(r) ? Math.round(64 + 63 * (Math.abs(r) - Math.abs(l)) / (Math.abs(l) + Math.abs(r))) : 64 }; }
     function sdspWrite(a, d) {
@@ -2715,6 +2723,7 @@ var RGVGM = (function () {
         else { var vv = sdspVol(v); sdsp.ch[v].setVol(vv.v); }
       }
       if (a === 0x5C) for (var i = 0; i < 8; i++) if ((d & (1 << i)) && sdsp.on[i]) { sdsp.ch[i].keyOff(); sdsp.on[i] = 0; }
+      if (a === 0x2C || a === 0x3C || a === 0x7D || a === 0x0D || a === 0x6C || (a & 15) === 15) sdspEchoSnap();
     }
     function sdspKon(v, idx) {
       if (!sdsp) sdspInit();
@@ -2725,7 +2734,9 @@ var RGVGM = (function () {
       var rate = sdspRate(v), vv = sdspVol(v);
       if (rate <= 0) return;
       if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
-      sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan); sdsp.on[v] = 1;
+      // envelope da voz (ADSR1, ADSR2, GAIN) e se ela vai para o eco (EON): fazem parte do timbre
+      var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1];
+      sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1;
       sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;   // sample sem loop: a voz cala no fim
     }
     function sdspFrame() { for (var v = 0; v < 8; v++) if (sdsp.on[v] && t >= sdsp.until[v]) { sdsp.ch[v].keyOff(sdsp.until[v]); sdsp.on[v] = 0; } }
@@ -4102,6 +4113,7 @@ var RGVGM = (function () {
     var RARE = ['WonderSwan', 'SAA1099', 'Pokey', 'Mikey', 'K051649', 'K052539', 'VSU', 'X1-010'];
     chips = chips.filter(function (x) { return RARE.indexOf(x) < 0 || col.list.some(function (tt) { return tt.chip === x; }); });
     var res = { info: info, chips: chips, unsupported: unsupported, timbres: list, seconds: t / 44100 };
+    if (snesEcho) res.snesEcho = snesEcho;
     if (REC) {
       // só canais que tocaram alguma nota
       var used = {}; REC.forEach(function (e) { if (e.k === 'on' || e.k === 'hit') used[e.c] = (used[e.c] || 0) + 1; });
@@ -5050,6 +5062,7 @@ var RGMIDI = (function () {
     if (x.kind === 'smp' || x.kind === 'rhythm') {
       w.s(x.it); w.tag('NA'); a = w.n; w.s(0); w.str(name); patchS(w, a);
       if (x.kind === 'smp') { w.tag('SM'); a = w.n; w.s(0); w.s(x.smp); w.c(2); w.c(0); patchS(w, a); }
+      if (x.sn) { w.tag('SN'); a = w.n; w.s(0); w.c((x.sn.d << 4) | x.sn.a); w.c((x.sn.s << 5) | x.sn.r); w.c((x.sn.useEnv ? 16 : 0) | x.sn.gm); w.c(x.sn.gain); w.c(x.sn.r & 31); patchS(w, a); }
       if (x.mac && x.mac.length) macros(w, x.mac);
       w.tag('EN'); return;
     }
@@ -5316,6 +5329,13 @@ var RGMIDI = (function () {
     EN = opts.lang === 'en';
     if (!res || !res.midi) throw new Error('VGM sem eventos (chame RGVGM.parse com {events:true, pcm:true}).');
     var L = opts.layout || layout(res);
+    // eco do SNES (vem do SPC): configuração do chip; quais vozes ecoam vai em cada instrumento
+    if (res.snesEcho) L.sys.forEach(function (sy) {
+      if (sy.id !== 0x87) return;
+      var E = res.snesEcho, f = ['echo=true', 'echoVolL=' + E.volL, 'echoVolR=' + E.volR, 'echoDelay=' + E.delay, 'echoFeedback=' + E.fb];
+      E.fir.forEach(function (v, i) { f.push('echoFilter' + i + '=' + v); });
+      sy.flags = (sy.flags ? sy.flags + '\n' : '') + f.join('\n');
+    });
     var hz = res.rateHz === 50 ? 50 : 60;
     // RG: taxa de quadros real da música. Ripados (PSF, SPC...) não informam: o sequenciador do jogo pode rodar a
     // 50 Hz, 240 Hz, ou por tempo. Procura a taxa em que os ataques das notas caem em quadros inteiros
@@ -5404,8 +5424,15 @@ var RGMIDI = (function () {
         var si2 = pcmSample(t, fam); if (si2 == null) return null;
         key = 's' + fam.it + ':' + si2 + (t.env ? ':' + t.env.join(',') : '');
         // envelope do chip (ADSR do PlayStation): macros EX1/EX2 de um valor só (16 bits), o Furnace escreve no registrador
-        var envMac = t.env ? [[5, [t.env[0] << 16 >> 16], 2], [6, [t.env[1] << 16 >> 16], 2]] : null;
-        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', it: fam.it, smp: si2, mac: envMac } }); }
+        var envMac = t.env ? [[5, [t.env[0] << 16 >> 16], 2], [6, [t.env[1] << 16 >> 16], 2]] : null, snEnv = null;
+        // SNES: o envelope vai no bloco do instrumento (ADSR ou GAIN) e o eco da voz no macro especial (EX1, bit 2)
+        if (t.env && fam.it === 29) {
+          var a1 = t.env[0], a2 = t.env[1], gn = t.env[2], gm = 0, gv = gn & 127;
+          if (gn & 0x80) { gm = [4, 5, 6, 7][(gn >> 5) & 3]; gv = gn & 31; }
+          snEnv = { a: a1 & 15, d: (a1 >> 4) & 7, s: (a2 >> 5) & 7, r: a2 & 31, useEnv: !!(a1 & 0x80), gm: gm, gain: gv };
+          envMac = t.env[3] ? [[5, [2], 0]] : null;
+        }
+        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', it: fam.it, smp: si2, mac: envMac, sn: snEnv } }); }
         return insBy[key];
       }
       if (fam.ins === 'rhythm') {
@@ -5514,12 +5541,30 @@ var RGMIDI = (function () {
       return n;
     }
     var base1 = onsets.map(function (l) { var last = -1, cc = 0; l.forEach(function (f) { if (f === last) cc++; last = f; }); return cc; });
+    // RG: mudanças contínuas (altura e volume: vibrato, slide, fade feitos pelo driver do jogo, tique a tique). numa linha
+    // só cabe uma de cada; com linha grande demais as outras se perdem e o efeito fica "estranho" (SPC do Torchkas).
+    // conta quantas se perderiam a mais do que com 1 quadro por linha (essas já caem no mesmo quadro) e só aceita linhas
+    // em que essa perda a mais fica em até 20% das mudanças
+    // (só canais de sample: altura e volume vêm direto dos registradores da voz; nos de FM/PSG o volume passa por macros
+    // e envelopes do instrumento, e testando com o libvgm linhas menores pioraram alguns)
+    var cont = per.map(function (l, ch) { var o = { pitch: [], vol: [] }; if (!L.fam[ch] || L.fam[ch].ins !== 'smp') return o; l.forEach(function (x) { if (x.e.k === 'pitch' || x.e.k === 'vol') o[x.e.k].push(x.f); }); return o; });
+    var nCont = 0; cont.forEach(function (o) { nCont += o.pitch.length + o.vol.length; });
+    var contLim = 0, cont1 = 0;
+    function contLoss(Rr, p) {
+      if (nCont < 200) return 0;
+      var ld = (Rr - p % Rr) % Rr, lost = 0;
+      cont.forEach(function (o) {
+        ['pitch', 'vol'].forEach(function (k) { var last = -1; o[k].forEach(function (f) { var r = Math.floor((f + ld) / Rr); if (r === last) lost++; last = r; }); });
+      });
+      return lost;
+    }
+    if (nCont >= 200) { cont1 = contLoss(1, 0); contLim = cont1 + Math.max(20, nCont * 0.2); } else contLim = 1e9;
     var R = opts.rowFrames || 0, phase = 0, G;
     if (!R) {
       R = 1;
       for (var cand = 16; cand >= 2; cand--) {
         var Gc = prepG([cand]), p = bestPhase(Gc);
-        if (collisions(Gc, p) <= nOn * 0.004 && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
+        if (collisions(Gc, p) <= nOn * 0.004 && contLoss(cand, p) <= contLim && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
       }
       G = prepG([R]);
       // linha fracionária: só se deixa bem menos notas fora do começo da linha
