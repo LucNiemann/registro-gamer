@@ -1,0 +1,60 @@
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Wonder Boy III - The Dragon's Trap/Wonder Boy III - 08 - Mind of Hero.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Wonder Boy III - The Dragon's Trap/Wonder Boy III - 12 - It's a Treasure Box.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Hokuto no Ken, Black Belt/Hokuto no Ken, Black Belt - 01 - Title Screen (Hokuto no Ken).vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Hokuto no Ken, Black Belt/Hokuto no Ken, Black Belt - 04 - BGM (Hokuto no Ken).vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Phantasy Star/Phantasy Star - 08 - Church.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Phantasy Star/Phantasy Star - 03 - Town.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Double Dragon/Double Dragon - 03 - Mission 2.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Double Dragon/Double Dragon - 07 - Final Boss.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Golvellius/Golvellius - 23 - Sixth Boss - Crawky.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Golvellius/Golvellius - 19 - Fourth Boss - Fosbus.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Kenseiden/Kenseiden - 03 - Map.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Kenseiden/Kenseiden - 10 - Fail in Training.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Do The Same/name_confirmed_sfx.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Do The Same/navigation_up_down_sfx.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som FM/Wonder Boy III - The Dragon's Trap/Wonder Boy III (FM) - 07 - Mind of Hero.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som FM/Wonder Boy III - The Dragon's Trap/Wonder Boy III (FM) - 02 - Vs. Dragon.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som FM/Double Dragon/Double Dragon (FM) - 03 - Mission 2.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som FM/Double Dragon/Double Dragon (FM) - 05 - Mission 4.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Spider-Man - Return of the Sinister Six/Spider-Man - Return of the Sinister Six - 05 - Spidey Loses.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Spider-Man - Return of the Sinister Six/Spider-Man - Return of the Sinister Six - 02 - Level Theme 1.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Sonic the Hedgehog/Sonic The Hedgehog - 07 - Jungle Zone.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Sonic the Hedgehog/Sonic The Hedgehog - 12 - Sky Base Zone.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Alex Kidd in Miracle World/Alex Kidd in Miracle World - 08 - Castle.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som PSG/Alex Kidd in Miracle World/Alex Kidd in Miracle World - 01 - Title Screen.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som FM/Phantasy Star/Phantasy Star (FM) - 20 - Airplane SFX.vgm
+Chiptunes/Chiptunes de Games/Master System (VGM)/Chip de Som FM/Phantasy Star/Phantasy Star (FM) - 10 - Story, Conversations.vgm
+Chiptunes/Chiptunes de Games/NEC PC 88-98 (VGM) (S98)/Ys II - Ancient Ys Vanished The Final Chapter (PC-88)/09 Noble District of Toal.vgz
+Chiptunes/Chiptunes de Games/NEC PC 88-98 (VGM) (S98)/Ys II - Ancient Ys Vanished The Final Chapter (PC-88)/12 Protecters.vgz
+Chiptunes/Chiptunes de Games/NEC PC 88-98 (VGM) (S98)/Misty Blue (PC-88)/10 Hold Me Tonight.vgm
+Chiptunes/Chiptunes de Games/NEC PC 88-98 (VGM) (S98)/Misty Blue (PC-88)/12 Catch the Step.vgm
+Chiptunes/Chiptunes de Games/DOS (XM) (IT) (S3M) (MID) (VGM)/Doom (YMF262)/06 Suspense (E1M5, E4M4).vgz
+Chiptunes/Chiptunes de Games/DOS (XM) (IT) (S3M) (MID) (VGM)/Doom (YMF262)/21 Intermission from Doom (E2M3, INTER).vgz
+Chiptunes/Chiptunes de Games/DOS (XM) (IT) (S3M) (MID) (VGM)/Wolfenstein 3-D (YM3812)/02 Wondering About My Loved Ones.vgz
+Chiptunes/Chiptunes de Games/DOS (XM) (IT) (S3M) (MID) (VGM)/Wolfenstein 3-D (YM3812)/11 Going After Hitler.vgz
+Chiptunes/Chiptunes de Games/Atari ST (SC68) (VGM)/Turrican II - The Final Fight/16 Level Complete 2 A.vgz
+Chiptunes/Chiptunes de Games/Atari ST (SC68) (VGM)/Turrican II - The Final Fight/23 Hypercycle Drive.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Out Run/09 Seashore SFX.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Out Run/07 Splash Wave (Extended).vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Super Monaco GP/Super Monaco GP - 06 - Super License.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Super Monaco GP/Super Monaco GP - 04 - The Checker Flag.vgz
+Chiptunes/Chiptunes de Games/Atari ST (SC68) (VGM)/Lethal Xcess - Wings of Death II/08 Ending.vgz
+Chiptunes/Chiptunes de Games/Atari ST (SC68) (VGM)/Lethal Xcess - Wings of Death II/05 Stage 3 - The Evil Garden.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Altered Beast/04 Crystal's Theme (Round Clear).vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Altered Beast/03 Gaum Hermer (Boss Theme).vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Teenage Mutant Hero Turtles - Turtles in Time/17 Final Shell Shock (A.D. 1991 - Technodrome) - Intro.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Teenage Mutant Hero Turtles - Turtles in Time/10 Demonstration.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Super Hang-On/04 Sprinter.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Super Hang-On/01 Opening.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Street Fighter II - The World Warrior/35 Ending (Chun Li) I.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Street Fighter II - The World Warrior/22 India (Dhalsim) I.vgz
+Chiptunes/Chiptunes de Games/Game Boy (GBS) (VGM)/Pokémon Red - Pokémon Blue/Pokémon Red - Blue Version (VGM)/15 A Trainer Appears (Girl Version).vgz
+Chiptunes/Chiptunes de Games/Game Boy (GBS) (VGM)/Pokémon Red - Pokémon Blue/Pokémon Red - Blue Version (VGM)/05 Professor Oak's Laboratory.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Mortal Kombat/13 The Bridge - Loop.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Mortal Kombat/24 Goro Lives.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Hyper Sports/09 Ranking.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Hyper Sports/07 Commendation 1.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Street Fighter/20 Credits Roll.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/Street Fighter/05 Retsu (Japan, Shaolin Temple).vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/The Tower of Druaga/30 Extend Sound.vgz
+Chiptunes/Chiptunes de Games/Arcade (VGM)/The Tower of Druaga/28 Game Over.vgz

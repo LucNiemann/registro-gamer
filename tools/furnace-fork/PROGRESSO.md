@@ -364,4 +364,4 @@ cabeçalho virava música a 60 Hz; o sequenciador do Crash roda a 50 Hz (notas a
 - Teste: Warp Room 50 Hz, atraso constante na música inteira (antes oscilava), encaixe do som 0,43 -> 0,60. Crash 2/3 todos a 50 Hz.
 - Regressão (60 VGMs do acervo, antes x depois): 55 idênticos byte a byte; 5 mudaram só pela taxa real achada (Doom 140 Hz,
   Wonder Boy III 59,99, Opening 125 Hz, Crystal's Theme 46,39, Seashore SFX 59,05).
-- Testes de regressão: /tmp/wr (list.txt + fmtfur_old/new.js comparando .fur) — a ideia de ida e volta do usuário.
+- Testes de regressão: tools/testes/ (LEIAME.md) — a ideia de ida e volta do usuário.
