@@ -3511,14 +3511,17 @@ var RGVGM = (function () {
     }
     // um canal de chip de sample: registra as notas (com o sample como timbre)
     function PCMChan(chipName, label) { this.chip = chipName; this.label = label; this.id = chipName + ' · ' + label; this.on = null; this.seen = false; this.nDrum = 0; this.nTone = 0; }
-    PCMChan.prototype.keyOn = function (s, playRate, vol, pan, at) {
+    // env: envelope do próprio chip na hora do KEY ON (ex.: ADSR do SPU do PlayStation, [adsr1, adsr2]); vira parte do timbre
+    PCMChan.prototype.keyOn = function (s, playRate, vol, pan, at, env) {
       if (!s) return;
-      if (at != null) { var tsave = t; t = at; this.keyOn(s, playRate, vol, pan); t = tsave; pcmOutOfOrder = true; return; }
+      if (at != null) { var tsave = t; t = at; this.keyOn(s, playRate, vol, pan, null, env); t = tsave; pcmOutOfOrder = true; return; }
       this.keyOff();
       var drum = s.base == null, note = drum ? 60 : s.base + 12 * Math.log2(playRate / (s.r0 || s.rate)); // r0: taxa antes de reduzir para 32 kHz
       var self = this; this.lastEv = null;
-      var tbObj = col.add(this.chip + '|pcm|' + s.id, function () {
-        return { type: 'pcm', pcmId: s.id, rate: s.rate, len: s.len, loop: s.loop, base: s.base, drum: s.drum, tune: 0 };
+      var tbObj = col.add(this.chip + '|pcm|' + s.id + (env ? '|env' + env.join(',') : ''), function () {
+        var o = { type: 'pcm', pcmId: s.id, rate: s.rate, len: s.len, loop: s.loop, base: s.base, drum: s.drum, tune: 0 };
+        if (env) o.env = env.slice();
+        return o;
       }, this.label, drum ? 0 : note, this.chip);
       if (drum) this.nDrum++; else this.nTone++;
       if (!REC) return;
@@ -3618,10 +3621,12 @@ var RGVGM = (function () {
     }
     function psxInit() { psxs = { r: new Uint16Array(256), ch: pcmChanSet('SPU', 24, 'Voz'), on: new Uint8Array(24), until: new Float64Array(24), kt: new Float64Array(24).fill(-1e9) }; }
     function psxRate(v) { return 44100 * Math.min(0x3FFF, psxs.r[v * 8 + 2]) / 4096; }
+    // volume da voz; 0,8: com o envelope (ADSR) original a nota fica no nível cheio (o padrão do Furnace caía à metade
+    // no decaimento, por isso era 1,4); medido contra o aopsf: volume ~1,0
     function psxVol(v) {
       var f = function (x) { return x & 0x8000 ? 0x3FFF : Math.abs((x << 17) >> 17); };
       var l = f(psxs.r[v * 8]), r = f(psxs.r[v * 8 + 1]);
-      return { v: Math.min(1, (l + r) / 0x7FFE * 1.4), pan: l + r ? Math.round(64 + 63 * (r - l) / (l + r)) : 64 };
+      return { v: Math.min(1, (l + r) / 0x7FFE * 0.8), pan: l + r ? Math.round(64 + 63 * (r - l) / (l + r)) : 64 };
     }
     function psxWrite(a, d) {
       if (!psxs) psxInit();
@@ -3649,7 +3654,8 @@ var RGVGM = (function () {
       if (!s) return;
       var rate = psxRate(v), vv = psxVol(v); if (rate <= 0) return;
       if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
-      psxs.ch[v].keyOn(s, rate, vv.v, vv.pan); psxs.on[v] = 1; psxs.kt[v] = t;
+      // ADSR da voz (registradores +8 e +A): ataque, decaimento, sustentação e o tempo que a nota leva para sumir depois de soltar
+      psxs.ch[v].keyOn(s, rate, vv.v, vv.pan, null, [psxs.r[v * 8 + 4], psxs.r[v * 8 + 5]]); psxs.on[v] = 1; psxs.kt[v] = t;
       psxs.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
     }
     function psxFrame() { for (var v = 0; v < 24; v++) if (psxs.on[v] && t >= psxs.until[v]) { psxs.ch[v].keyOff(psxs.until[v]); psxs.on[v] = 0; } }
@@ -6404,8 +6410,10 @@ var RGMIDI = (function () {
       if (fam.ins === 'smp') {
         if (t.type !== 'pcm') return null;
         var si2 = pcmSample(t, fam); if (si2 == null) return null;
-        key = 's' + fam.it + ':' + si2;
-        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', it: fam.it, smp: si2 } }); }
+        key = 's' + fam.it + ':' + si2 + (t.env ? ':' + t.env.join(',') : '');
+        // envelope do chip (ADSR do PlayStation): macros EX1/EX2 de um valor só (16 bits), o Furnace escreve no registrador
+        var envMac = t.env ? [[5, [t.env[0] << 16 >> 16], 2], [6, [t.env[1] << 16 >> 16], 2]] : null;
+        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', it: fam.it, smp: si2, mac: envMac } }); }
         return insBy[key];
       }
       if (fam.ins === 'rhythm') {

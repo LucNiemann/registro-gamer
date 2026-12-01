@@ -368,3 +368,10 @@ cabeçalho virava música a 60 Hz; o sequenciador do Crash roda a 50 Hz (notas a
 - 2026-12-01: build web interrompido por tempo publicou .wasm incompleto com .js velho ("O Tracker parou com um erro").
   Voltado o motor anterior e depois publicado o build completo testado no navegador. Daqui em diante copiar o motor só com
   `sh tools/furnace-fork/publicar-web.sh` (confere se js e wasm são do mesmo build e se o wasm está inteiro).
+- Envelope ADSR do PlayStation (mesmo dia, depois do usuário dizer que o Warp Room ainda soava igual): o chip PlayStation do
+  Furnace usava um ADSR fixo (soltura de ~12 ms) e o conversor ignorava o ADSR do jogo (soltura de 90–370 ms no Warp Room):
+  notas cortadas secas, frases picotadas. Agora `psx.cpp` usa os macros EX1/EX2 do instrumento como ADSR1/ADSR2 (sem macro =
+  o padrão de antes, músicas antigas iguais); o import (`vgm-timbres.js`) guarda o ADSR da voz no KEY ON como parte do timbre e
+  `vgm-fur.js` grava os dois macros (16 bits). Volume das vozes 1,4 -> 0,8 (o ADSR padrão caía à metade no decaimento).
+  Warp Room contra o aopsf: ritmo (envelope) 0,16 (60 Hz) -> 0,50 (50 Hz) -> 0,51; espectro 0,61 -> 0,81; volume 1,06.
+  60 VGMs da regressão: idênticos.

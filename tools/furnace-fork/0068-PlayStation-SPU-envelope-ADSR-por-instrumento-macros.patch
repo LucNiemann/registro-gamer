@@ -1,0 +1,78 @@
+From 9c51906f58e2ae1f81b5d88f2056d80db1b0c46a Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 17:41:23 -0300
+Subject: [PATCH 68/68] PlayStation SPU: envelope ADSR por instrumento (macros
+ EX1/EX2)
+
+---
+ src/engine/platform/psx.cpp | 16 +++++++++++++---
+ src/engine/platform/psx.h   |  7 ++++++-
+ 2 files changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/src/engine/platform/psx.cpp b/src/engine/platform/psx.cpp
+index bd965ad..68bea25 100644
+--- a/src/engine/platform/psx.cpp
++++ b/src/engine/platform/psx.cpp
+@@ -323,6 +323,14 @@ void DivPlatformPSX::tick(bool sysTick) {
+       chan[i].panL=chan[i].std.panL.val&255;
+       writeOutVol(i);
+     }
++    if (chan[i].std.ex1.had) {
++      chan[i].adsr1=chan[i].std.ex1.val&0xffff;
++      if (!chan[i].keyOn) vWrite(i,8,chan[i].adsr1);
++    }
++    if (chan[i].std.ex2.had) {
++      chan[i].adsr2=chan[i].std.ex2.val&0xffff;
++      if (!chan[i].keyOn) vWrite(i,10,chan[i].adsr2);
++    }
+     if (chan[i].std.panR.had) {
+       chan[i].panR=chan[i].std.panR.val&255;
+       writeOutVol(i);
+@@ -337,9 +345,9 @@ void DivPlatformPSX::tick(bool sysTick) {
+           start=sampleOff[chan[i].sample];
+         }
+         vWrite(i,6,start>>3);
+-        // instant attack, full sustain, short release (Furnace's macros shape the volume)
+-        vWrite(i,8,0x000f);
+-        vWrite(i,10,0x1fc8);
++        // envelope: o do instrumento (macros EX1/EX2) ou o padrão (ataque instantâneo, sustentação cheia, soltura curta)
++        vWrite(i,8,chan[i].adsr1);
++        vWrite(i,10,chan[i].adsr2);
+         writeOutVol(i);
+         konMask|=1<<i;
+         chan[i].keyOn=false;
+@@ -382,6 +390,8 @@ int DivPlatformPSX::dispatch(DivCommand c) {
+       }
+       chan[c.chan].active=true;
+       chan[c.chan].keyOn=true;
++      if (!ins->std.ex1Macro.len) chan[c.chan].adsr1=0x000f;
++      if (!ins->std.ex2Macro.len) chan[c.chan].adsr2=0x1fc8;
+       chan[c.chan].macroInit(ins);
+       if (!parent->song.compatFlags.brokenOutVol && !chan[c.chan].std.vol.will) {
+         chan[c.chan].outVol=chan[c.chan].vol;
+diff --git a/src/engine/platform/psx.h b/src/engine/platform/psx.h
+index a71292f..e9d52b3 100644
+--- a/src/engine/platform/psx.h
++++ b/src/engine/platform/psx.h
+@@ -58,12 +58,17 @@ class DivPlatformPSX: public DivDispatch {
+     int sample;
+     int panL, panR;
+     int macroVolMul;
++    // envelope ADSR da voz (registradores +8/+A); macros EX1/EX2 do instrumento trocam (padrão: ataque instantâneo,
++    // sustentação cheia, soltura curta). veio do PSF: cada nota com o envelope original do jogo
++    unsigned short adsr1, adsr2;
+     Channel(bool linear=true):
+       SharedChannel(127,linear),
+       sample(-1),
+       panL(255),
+       panR(255),
+-      macroVolMul(64) {}
++      macroVolMul(64),
++      adsr1(0x000f),
++      adsr2(0x1fc8) {}
+   };
+   Channel chan[24];
+   DivDispatchOscBuffer* oscBuf[24];
+-- 
+2.43.0
+

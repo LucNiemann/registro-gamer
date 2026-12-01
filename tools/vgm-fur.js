@@ -596,8 +596,10 @@
       if (fam.ins === 'smp') {
         if (t.type !== 'pcm') return null;
         var si2 = pcmSample(t, fam); if (si2 == null) return null;
-        key = 's' + fam.it + ':' + si2;
-        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', it: fam.it, smp: si2 } }); }
+        key = 's' + fam.it + ':' + si2 + (t.env ? ':' + t.env.join(',') : '');
+        // envelope do chip (ADSR do PlayStation): macros EX1/EX2 de um valor só (16 bits), o Furnace escreve no registrador
+        var envMac = t.env ? [[5, [t.env[0] << 16 >> 16], 2], [6, [t.env[1] << 16 >> 16], 2]] : null;
+        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', it: fam.it, smp: si2, mac: envMac } }); }
         return insBy[key];
       }
       if (fam.ins === 'rhythm') {
