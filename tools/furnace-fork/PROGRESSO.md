@@ -408,3 +408,11 @@ length + fade nas tags); a importação gravava a duração inteira e terminava 
   linha ganha 0Fxx com os quadros que faltam (0F com a velocidade normal na linha do loop) para o ciclo ter o tamanho exato.
 - Warp Room: loop 0–78,14 s; com 1 volta dá 156,3 s = a duração da tag do original (2:36.3); o PSF exportado sai com
   length = 2 voltas e fade=10 como o original. Crash 3 título 6,64–42,68 s; SPC e NSF também (< 1 s de cálculo).
+
+## SPC/SNSF: samples acima de 64 KB (2026-12-01)
+Pergunta do usuário: o Tracker avisa quando passa de 64 KB? Conferido: a música grande demais já era recusada no SPC (com a
+dica do SNSF), mas samples que não cabem eram deixados de fora pelo Furnace ao carregar (só um logW) e o SPC e o SNSF saíam
+com esses timbres mudos, sem aviso. Agora os dois param e listam os samples que faltam, quanto precisam e quanto há livre
+(o limite dos samples é o mesmo nos dois: o SNES só toca o que está na RAM de som). Teste: XM de 315 KB de samples -> recusado
+nos dois; IT com samples de 39 KB e música longa -> SPC recusa e sugere SNSF, SNSF exporta (88 KB).
+CLI: falha de exportação agora mostra o motivo do registro da exportação (antes mostrava um erro velho do motor).
