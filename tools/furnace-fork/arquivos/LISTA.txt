@@ -220,6 +220,8 @@ A	src/engine/export/kss.cpp
 A	src/engine/export/kss.h
 A	src/engine/export/kssdrv.asm
 A	src/engine/export/kssdrv.inc
+A	src/engine/export/midiexp.cpp
+A	src/engine/export/midiexp.h
 A	src/engine/export/module.cpp
 A	src/engine/export/module.h
 A	src/engine/export/nds2sf.cpp
