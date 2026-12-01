@@ -381,3 +381,18 @@ cabeçalho virava música a 60 Hz; o sequenciador do Crash roda a 50 Hz (notas a
   Agora o import guarda o desvio em semitons (`ev.dn`) e o conversor escreve a nota certa (C-4 = altura natural).
   Warp Room: espectro 0,81 -> 0,95, graves iguais ao original; voz 1 0,47 -> 0,93. Regressão: 9 de 60 VGMs mudaram
   (os que tocam samples de bateria fora da altura natural); comparados com o libvgm: iguais ou melhores (ex.: Super Monaco GP 0,585 -> 0,611).
+
+## Exportar: aba única "Chip" (2026-12-01)
+Pedido: VGM, S98 e ROM eram redundantes (são todos formatos de chip/plataforma). Agora uma aba "Chip" (e "exportar chip..."
+nos outros modos de menu) com uma lista "formato" que só mostra o que aceita os chips da música: VGM se algum chip existe no
+VGM, S98 idem, e as exportações de ROM/formato viáveis (PSF, NSF, SPC, MOD/S3M/XM/IT/MPTM, MIDI...). Abre no primeiro da lista
+(o do próprio chip). `drawExportChip` em exportOptions.cpp reaproveita drawExportVGM/S98/ROM (ROM ganhou `showTarget`);
+textos em pt_BR.po. Mega Drive: VGM, S98, MIDI.
+
+## PSF com som mais nítido (2026-12-01)
+Usuário notou no Winamp: o PSF original (precisa do .psflib) soa mais limpo que o convertido (toca sozinho). Resposta: o
+original é o programa de som do próprio jogo + os samples na biblioteca; o exportado pelo Tracker traz um tocador próprio e
+os samples dentro do arquivo, por isso dispensa o psflib. A perda de nitidez vinha da importação: samples acima de 32 kHz
+(o SPU é 44,1 kHz) caíam para 22 kHz pegando uma amostra a cada duas, sem filtro. Agora o teto é 48 kHz e a redução faz média.
+Warp Room: 10–16 kHz 0,055% -> 0,366% (original 0,464%); 5–10 kHz 1,26% -> 2,05% (2,54%); espectro 0,952 -> 0,957.
+Regressão: 4 de 60 VGMs mudaram, iguais ou melhores contra o libvgm (Extend Sound 0,152 -> 0,306).

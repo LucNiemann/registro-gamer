@@ -1022,8 +1022,10 @@ var RGVGM = (function () {
     // guarda um sample decodificado (Float32 de -1 a 1) e descobre a nota (ou a peça de bateria)
     function storeSmp(d, rate) {
       var data = d.data, srate = rate;
-      // no máximo 4 s (e no máximo 32 kHz) para não pesar o navegador
-      if (srate > 32000) { var f = Math.ceil(srate / 32000), nd = new Float32Array(Math.floor(data.length / f)); for (var i = 0; i < nd.length; i++) nd[i] = data[i * f]; data = nd; srate /= f; d.loop = d.loop >= 0 ? Math.floor(d.loop / f) : -1; }
+      // no máximo 4 s (e no máximo 48 kHz) para não pesar o navegador. antes o teto era 32 kHz: samples de 44,1 kHz
+      // (PlayStation, DS...) caíam para 22 kHz pegando uma amostra a cada duas, sem filtro — som abafado e chiado de
+      // serrilhado. agora só reduz acima de 48 kHz, e com média das amostras (filtro simples) em vez de pular
+      if (srate > 48000) { var f = Math.ceil(srate / 48000), nd = new Float32Array(Math.floor(data.length / f)); for (var i = 0; i < nd.length; i++) { var acc = 0; for (var q = 0; q < f; q++) acc += data[i * f + q]; nd[i] = acc / f; } data = nd; srate /= f; d.loop = d.loop >= 0 ? Math.floor(d.loop / f) : -1; }
       var maxSec = d.long ? 180 : 4;   // áudio em fluxo (gravado do jeito que tocou) pode ser longo
       if (data.length > srate * maxSec) data = data.subarray(0, Math.floor(srate * maxSec));
       var id = 's' + (PCMSTORE.n++);
