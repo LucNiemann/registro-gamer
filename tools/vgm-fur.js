@@ -477,12 +477,48 @@
   var ROLE_EN = { 'Percussão': 'Drums', 'Baixo': 'Bass', 'Melodia': 'Lead', 'Acompanhamento': 'Backing' };
   function role(r) { return EN ? ROLE_EN[r] || r : r; }
   var WAVE_SPEC = { pce: [32, 31], scc: [32, 255], vsu: [32, 63], ws: [32, 15], gb: [32, 15], fds: [64, 63], x1: [128, 255] };
+  // força do encaixe dos ataques numa grade de 'h' quadros por segundo (1 = todos exatamente em quadros inteiros)
+  function hzFit(ts, h) {
+    var cs = 0, sn = 0;
+    for (var i = 0; i < ts.length; i++) { var a = 2 * Math.PI * ts[i] * h; cs += Math.cos(a); sn += Math.sin(a); }
+    return { fit: Math.sqrt(cs * cs + sn * sn) / ts.length, phase: ((Math.atan2(sn, cs) / (2 * Math.PI)) % 1 + 1) % 1 };
+  }
+  function detectHz(events, hzDefault) {
+    var ts = [], last = -1;
+    events.forEach(function (e) { if (e.k !== 'on' && e.k !== 'hit') return; var t = e.t / 44100; if (Math.abs(t - last) > 0.0005) ts.push(t); last = t; });
+    ts.sort(function (a, b) { return a - b; });
+    if (ts.length < 24) return null;
+    var cur = hzFit(ts, hzDefault);
+    if (cur.fit > 0.9) return null;   // a taxa padrão já encaixa: não mexe
+    // busca grossa com o começo da música, depois fina com tudo
+    var head = ts.filter(function (t) { return t < ts[0] + 12; }).slice(0, 400), best = null;
+    for (var h = 40; h <= 260; h += 0.01) {
+      var f = hzFit(head, h).fit;
+      if (f > 0.9 && (!best || f > best.f + 0.02)) best = { h: h, f: f };
+      if (best && h > best.h * 1.6) break;   // a mais baixa que encaixa (múltiplos também encaixariam)
+    }
+    if (!best) return null;
+    var lo = best.h - 0.02, hi = best.h + 0.02, top = null;
+    for (h = lo; h <= hi; h += 0.0002) { var r = hzFit(ts, h); if (!top || r.fit > top.fit) top = { hz: h, fit: r.fit, phase: r.phase }; }
+    if (!top || top.fit < 0.85 || top.fit < cur.fit + 0.1) return null;
+    var hr = Math.round(top.hz * 100) / 100;
+    var rr = hzFit(ts, hr); if (rr.fit > top.fit - 0.01) top = { hz: hr, fit: rr.fit, phase: rr.phase };
+    return top;
+  }
   function build(res, opts) {
     opts = opts || {};
     EN = opts.lang === 'en';
     if (!res || !res.midi) throw new Error('VGM sem eventos (chame RGVGM.parse com {events:true, pcm:true}).');
     var L = opts.layout || layout(res);
     var hz = res.rateHz === 50 ? 50 : 60;
+    // RG: taxa de quadros real da música. Ripados (PSF, SPC...) não informam: o sequenciador do jogo pode rodar a
+    // 50 Hz, 240 Hz, ou por tempo. Procura a taxa em que os ataques das notas caem em quadros inteiros
+    // (ex.: Warp Room do Crash 3 roda a 50 Hz; a 60 Hz as notas tremiam até 8 ms).
+    var hzPhase = 0;
+    if (!opts.hz && res.midi && res.midi.events) {
+      var det = detectHz(res.midi.events, hz);
+      if (det) { hz = det.hz; hzPhase = det.phase; }
+    } else if (opts.hz) hz = opts.hz;
     var spt = 44100 / hz;
     var pcmData = (typeof RGVGM !== 'undefined' && RGVGM.pcmData) ? RGVGM.pcmData : function () { return null; };
 
@@ -507,7 +543,7 @@
         else if (ow !== e.sub) return;
         else if (e.k === 'off') delete extOwner[e.c];
       }
-      per[ch].push({ f: Math.round(e.t / spt), e: e });
+      per[ch].push({ f: Math.max(0, Math.round(e.t / spt - hzPhase)), e: e });
     });
     per.forEach(function (l) { l.sort(function (a, b) { return a.f - b.f; }); });
 
@@ -626,50 +662,89 @@
     // quadros por linha: o maior R em que quase não há duas notas na mesma linha do mesmo canal
     var onsets = per.map(function (l, ch) { var sh = L.fam[ch].early || 0; return l.filter(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; }).map(function (x) { return Math.max(0, x.f - sh); }); });
     var nOn = onsets.reduce(function (s, l) { return s + l.length; }, 0) || 1;
-    function bestPhase(R) {
-      var h = new Array(R).fill(0);
-      onsets.forEach(function (l) { l.forEach(function (f) { h[f % R]++; }); });
-      var p = 0; for (var k = 1; k < R; k++) if (h[k] > h[p]) p = k;
+    // RG: a linha pode ter um número fracionário de quadros (velocidades alternadas, "groove"): sequenciadores de
+    // jogo com tempo fracionário. Ex.: Crash 3 a 50 Hz, semicolcheia = 5,25 quadros = velocidades 5 6 5 5.
+    // G = lista de velocidades; a linha k começa na soma das anteriores (repete a cada P = soma de G quadros).
+    function mkGroove(P, n) { var g = [], prev = 0; for (var k = 1; k <= n; k++) { var x = Math.floor(k * P / n + 0.5); g.push(x - prev); prev = x; } return g; }
+    function rowOf(gf, G) {
+      var P = G.P, q = Math.floor(gf / P), m = gf - q * P, k = 0;
+      while (k + 1 < G.length && m >= G.st[k + 1]) k++;
+      return { r: q * G.length + k, d: m - G.st[k] };
+    }
+    function prepG(G) { var st = [0]; for (var k = 0; k < G.length - 1; k++) st.push(st[k] + G[k]); G.st = st; G.P = st[G.length - 1] + G[G.length - 1]; return G; }
+    function bestPhase(G) {
+      var P = G.P, h = new Array(P).fill(0);
+      onsets.forEach(function (l) { l.forEach(function (f) { h[f % P]++; }); });
+      var p = 0, bs = -1;
+      for (var k = 0; k < P; k++) { var sc = 0; G.st.forEach(function (o) { sc += h[(k + o) % P]; }); if (sc > bs) { bs = sc; p = k; } }
       return p;
     }
-    function collisions(R, p) {
+    function collisions(G, p) {
       // devolve o total de notas que cairiam na mesma linha; um canal com muitas colisões desqualifica o R
       // conta só as colisões a mais do que já existem com 1 quadro por linha (essas não têm como evitar)
-      var col = 0, worst = 0;
+      var col = 0, worst = 0, ld = (G.P - p) % G.P;
       onsets.forEach(function (l, ci) {
         var last = -1, cc = 0;
-        l.forEach(function (f) { var r = Math.floor((f + (R - p) % R) / R); if (r === last) cc++; last = r; });
+        l.forEach(function (f) { var r = rowOf(f + ld, G).r; if (r === last) cc++; last = r; });
         cc -= base1[ci]; if (cc < 0) cc = 0;
         col += cc; if (l.length >= 20) worst = Math.max(worst, cc / l.length);
       });
       return worst > 0.01 ? 1e9 : col;
     }
+    // notas fora do começo da linha (precisam de atraso EDxx)
+    function offGrid(G, p) {
+      var ld = (G.P - p) % G.P, n = 0;
+      onsets.forEach(function (l) { l.forEach(function (f) { if (rowOf(f + ld, G).d) n++; }); });
+      return n;
+    }
     var base1 = onsets.map(function (l) { var last = -1, cc = 0; l.forEach(function (f) { if (f === last) cc++; last = f; }); return cc; });
-    var R = opts.rowFrames || 0, phase = 0;
+    var R = opts.rowFrames || 0, phase = 0, G;
     if (!R) {
       R = 1;
       for (var cand = 16; cand >= 2; cand--) {
-        var p = bestPhase(cand);
-        if (collisions(cand, p) <= nOn * 0.004 && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
+        var Gc = prepG([cand]), p = bestPhase(Gc);
+        if (collisions(Gc, p) <= nOn * 0.004 && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
       }
-    }
-    phase = R > 1 ? bestPhase(R) : 0;
+      G = prepG([R]);
+      // linha fracionária: só se deixa bem menos notas fora do começo da linha
+      if (R >= 2 && !opts.noGroove) {
+        var bestOff = offGrid(G, bestPhase(G)), bestRf = R, limOff = Math.min(bestOff * 0.3, nOn * 0.05);
+        [2, 4, 8].forEach(function (n) {
+          for (var P = 2 * n + 1; P <= 16 * n; P++) {
+            if (P % n === 0) continue;
+            var Rf2 = P / n; if (Rf2 > R + 1 || Rf2 < Math.max(3, R / 2) || Math.ceil(totalF / Rf2) > 256 * 256) continue;
+            var Gf = prepG(mkGroove(P, n)), pp = bestPhase(Gf);
+            var og = offGrid(Gf, pp);
+            // só vale se a grade fracionária for de fato a da música (quase todas as notas no começo da linha)
+            if (og < limOff && (og < bestOff || (og === bestOff && Rf2 > bestRf))) {
+              if (collisions(Gf, pp) > nOn * 0.004) continue;
+              bestOff = og; bestRf = Rf2; G = Gf;
+            }
+          }
+        });
+      }
+    } else { G = prepG([R]); }
+    phase = G.P > 1 ? bestPhase(G) : 0;
     if (opts.rowFrames && opts.phase != null) phase = opts.phase;
+    var Rf = G.P / G.length;   // quadros por linha (média)
+    var S1 = G[0], S2 = G.length > 1 ? G[1] : G[0];
 
-    // em vez de cortar o começo, adianta a grade com um pouco de silêncio no início (o tempo relativo fica exato)
-    var lead = (R - phase) % R;
-    var lastRow = Math.max(0, Math.ceil((totalF + lead) / R) - 1);
-    var rowsPerSec = hz / R;
+        // em vez de cortar o começo, adianta a grade com um pouco de silêncio no início (o tempo relativo fica exato)
+    var lead = (G.P - phase % G.P) % G.P;
+    var lastRow = Math.max(0, rowOf(totalF + lead - 1, G).r);
+    var rowsPerSec = hz / Rf;
     var patLen = opts.patLen || Math.max(32, Math.min(256, Math.round(rowsPerSec * 6 / 16) * 16));
     var nOrd = Math.ceil((lastRow + 1) / patLen);
     while (nOrd > 256 && patLen < 256) { patLen = Math.min(256, patLen * 2); nOrd = Math.ceil((lastRow + 1) / patLen); }
     if (nOrd > 256) { lastRow = 256 * patLen - 1; nOrd = 256; }
+    // com velocidades alternadas, cada padrão começa na 1ª velocidade: tamanho múltiplo da lista
+    if (G.length > 1) { patLen = Math.ceil(patLen / G.length) * G.length; if (patLen > 256) patLen = Math.floor(256 / G.length) * G.length; nOrd = Math.ceil((lastRow + 1) / patLen); }
 
     // células: grid[canal][linha] = {note, ins, vol, fx:{código:valor}, d (atraso da nota)}
     var grid = [];
     for (c = 0; c < L.chans; c++) grid.push(new Map());
     function cell(ch, r) { var m = grid[ch], x = m.get(r); if (!x) { x = { fx: {} }; m.set(r, x); } return x; }
-    function pos(f) { var g = Math.max(0, f + lead); return { r: Math.floor(g / R), d: g % R }; }
+    function pos(f) { return rowOf(Math.max(0, f + lead), G); }
 
     var lfoNow = null, noteMax = 179;
     function clampNote(x) { return Math.max(0, Math.min(noteMax, x)); }
@@ -814,8 +889,14 @@
     var loopRow = -1;
     if (res.loopSamples > 0 && res.totalSamples > res.loopSamples) {
       var lf = Math.round((res.totalSamples - res.loopSamples) / spt);
-      loopRow = Math.max(0, Math.floor((lf + lead) / R));
+      loopRow = Math.max(0, rowOf(lf + lead, G).r);
       if (loopRow > lastRow) loopRow = -1;
+    }
+    // velocidades alternadas não voltam ao começo no pulo: o trecho repetido precisa ter número par de linhas
+    if (G.length > 1 && loopRow >= 0 && (lastRow + 1 - loopRow) % G.length) {
+      lastRow += G.length - (lastRow + 1 - loopRow) % G.length;
+      nOrd = Math.ceil((lastRow + 1) / patLen);
+      if (nOrd > 256) { lastRow -= G.length; nOrd = 256; }
     }
     var endCell = cell(0, lastRow);
     if (loopRow >= 0) { endCell.fx[0x0B] = Math.floor(loopRow / patLen); endCell.fx[0x0D] = loopRow % patLen; }
@@ -885,7 +966,7 @@
     w.tag('-Furnace module-'); w.s(228); w.s(0); var infoPtrAt = w.n; w.i(0); w.i(0); w.i(0);
     var infoAt = w.n; w.patchI(infoPtrAt, infoAt);
     var ib = w.block('INFO');
-    w.c(0); w.c(R); w.c(R); w.c(1);
+    w.c(0); w.c(S1); w.c(S2); w.c(1);
     w.f(hz);
     w.s(patLen); w.s(nOrd);
     w.c(4); w.c(16);
@@ -910,7 +991,7 @@
     for (c = 0; c < L.chans; c++) w.str(L.names[c]);
     for (c = 0; c < L.chans; c++) w.str(L.shorts[c]);
     w.str(tr('Convertido de VGM pelo Chiptune Studio (Registro Gamer).', 'Converted from VGM by Chiptune Studio (Registro Gamer).') + (info.game ? tr('\nJogo: ', '\nGame: ') + info.game : '') +
-      tr('\nLinha = ', '\nRow = ') + R + tr(' quadro(s) a ', ' frame(s) at ') + hz + ' Hz.' +
+      tr('\nLinha = ', '\nRow = ') + (G.length === 1 ? R : G.join(' ')) + tr(' quadro(s) a ', ' frame(s) at ') + hz + ' Hz.' +
       (L.fallback.length ? tr('\nSem equivalente no Furnace (viraram samples no ES5506): ', '\nNo Furnace equivalent (turned into samples on the ES5506): ') + L.fallback.join(', ') + '.' : ''));
     w.f(1);
     [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 4, 0, 0, 1, 1, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0].forEach(function (v) { w.c(v); });
@@ -920,7 +1001,7 @@
     L.sys.forEach(function (s) { w.f(s.vol); w.f(s.pan); w.f(s.fr); });
     w.i(0); w.c(1);
     for (k = 0; k < 8; k++) w.c(0);
-    w.c(1); w.c(R); for (k = 1; k < 16; k++) w.c(0);
+    w.c(G.length); for (k = 0; k < 16; k++) w.c(k < G.length ? G[k] : 0);
     w.c(0);
     var adirPtr = w.n; w.i(0); w.i(0); w.i(0);
     w.end(ib);
@@ -946,7 +1027,7 @@
       w.end(pb);
     });
 
-    return { bytes: w.out(), rowFrames: R, hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
+    return { bytes: w.out(), rowFrames: R, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
       fxStats: opts.debug ? fxStats : undefined, grid: opts.debug ? grid : undefined, lead: lead, missing: [], sampled: (L.fallback || []).filter(function (v, k, a) { return a.indexOf(v) === k; }), instruments: insList.length, merged: 0, samples: smpList.length, patterns: pats.length, system: L.system, waves: waves.length };
   }
 

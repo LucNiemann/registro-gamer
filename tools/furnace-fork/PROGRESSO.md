@@ -350,3 +350,18 @@ Causa: o IT entra como ES5506; ao trocar de chip os instrumentos continuavam tip
 - Volumes não são reescalados (testado: 0-64 -> 0-127 deixava o SNES 4x mais alto e estourando).
 - Teste (CLI, IT do SNESMod): parecido com o original 0,52 -> 0,93; volume igual (RMS 3625 x 3512), sem estouro.
 - 2ª rodada (rumo aos 100%): pan do ES5506 de módulo (lei linear: centro = metade de cada lado) convertido de 80xx para 81xx+82xx com os níveis do chip antigo; volumes da coluna e do macro reescalados 64 -> 127 (nota sem volume já era o máximo); SNES vindo de ES5506 com volume geral pela metade (volScaleL/R=64, fica nas vozes, vale no SPC); loops de sample fora dos blocos de 16 do BRR (ex.: ciclo de serra de 21 amostras) desenrolados até múltiplo de 16 (altura exata) ou reamostrados com taxa corrigida; pingue-pongue/reverso viram loop normal. Teste: 0,93 -> 0,95, mesmo volume, largura do estéreo 0,12 -> 0,24 (orig 0,30). O que sobra é do próprio SNES (32 kHz corta agudos acima de ~12 kHz, BRR com perdas).
+
+## Ritmo dos ripados: taxa de quadros detectada (2026-12-01)
+Problema: Warp Room (Crash 3, PSF) importado com ritmo errado. Causa: todo ripado (PSF, SPC, GSF...) e todo VGM sem taxa no
+cabeçalho virava música a 60 Hz; o sequenciador do Crash roda a 50 Hz (notas a 100/120/200/220 ms = 5/6/10/11 quadros) e a
+60 Hz cada nota tremia até 8 ms (o balanço/swing virava bagunça).
+- `vgm-fur.js` (build): `detectHz` procura a taxa em que os ataques das notas caem em quadros inteiros (força do encaixe pela
+  média circular da fase; busca grossa 40–260 Hz com o começo, fina com tudo; a mais baixa que encaixa; arredonda a 0,01 se não
+  piorar). Só troca se 60 (ou 50 do cabeçalho) não encaixa (< 0,9) e a nova encaixa ≥ 0,85 e 0,1 melhor; a fase de sub-quadro
+  é descontada de todos os eventos.
+- Linha fracionária (velocidades alternadas/groove, `mkGroove`): só entra se deixar quase todas as notas no começo da linha
+  (< 30% das que precisavam de atraso e < 5% do total); no Warp Room não compensa (o tempo do jogo oscila meio quadro), fica 10.
+- Teste: Warp Room 50 Hz, atraso constante na música inteira (antes oscilava), encaixe do som 0,43 -> 0,60. Crash 2/3 todos a 50 Hz.
+- Regressão (60 VGMs do acervo, antes x depois): 55 idênticos byte a byte; 5 mudaram só pela taxa real achada (Doom 140 Hz,
+  Wonder Boy III 59,99, Opening 125 Hz, Crystal's Theme 46,39, Seashore SFX 59,05).
+- Testes de regressão: /tmp/wr (list.txt + fmtfur_old/new.js comparando .fur) — a ideia de ida e volta do usuário.
