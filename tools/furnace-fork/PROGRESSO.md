@@ -365,3 +365,6 @@ cabeçalho virava música a 60 Hz; o sequenciador do Crash roda a 50 Hz (notas a
 - Regressão (60 VGMs do acervo, antes x depois): 55 idênticos byte a byte; 5 mudaram só pela taxa real achada (Doom 140 Hz,
   Wonder Boy III 59,99, Opening 125 Hz, Crystal's Theme 46,39, Seashore SFX 59,05).
 - Testes de regressão: tools/testes/ (LEIAME.md) — a ideia de ida e volta do usuário.
+- 2026-12-01: build web interrompido por tempo publicou .wasm incompleto com .js velho ("O Tracker parou com um erro").
+  Voltado o motor anterior e depois publicado o build completo testado no navegador. Daqui em diante copiar o motor só com
+  `sh tools/furnace-fork/publicar-web.sh` (confere se js e wasm são do mesmo build e se o wasm está inteiro).
