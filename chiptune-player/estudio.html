@@ -3527,7 +3527,9 @@ var RGVGM = (function () {
       if (!REC) return;
       if (!this.seen) { this.seen = true; mchan(this.id, this.chip, this.label, 'pcm'); }
       var ev = { c: this.id, t: t, k: 'on', n: drum ? s.drum : note, v: vol, pan: pan == null ? 64 : pan, tb: tbObj };
-      if (drum) ev.noise = { ck: 'drum', d: s.drum };
+      // sample sem altura reconhecida ("bateria") tocado mais grave ou agudo que o natural: guarda quantos semitons
+      // (o PlayStation do Crash toca o bumbo/baixo uma oitava abaixo; tocar sempre na taxa natural deixava tudo uma oitava acima)
+      if (drum) { ev.noise = { ck: 'drum', d: s.drum }; ev.dn = 12 * Math.log2(playRate / (s.r0 || s.rate)); }
       REC.push(ev);
       this.lastEv = ev; this.lastTb = tbObj;
       this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum };
@@ -6614,6 +6616,8 @@ var RGMIDI = (function () {
               if (isPCM || G !== F) {
                 drum = !tb || tb.base == null || G.fixed || G.ins === 'rhythm';
                 n = drum ? 60 : e.n;
+                // sample "bateria" tocado fora da altura natural: vira nota com a altura certa (C-4 = altura natural)
+                if (drum && tb && tb.type === 'pcm' && !G.fixed && G.ins !== 'rhythm' && e.dn != null && Math.abs(e.dn) > 0.25) { drum = false; n = 60 + e.dn; }
                 vol = G.vol(e.v);
               } else if (e.noise && isSN) {
                 var nm = (e.noise.r === 3 ? 0x10 : 0) | (e.noise.m === 'white' ? 1 : 0);

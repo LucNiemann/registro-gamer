@@ -800,6 +800,8 @@
               if (isPCM || G !== F) {
                 drum = !tb || tb.base == null || G.fixed || G.ins === 'rhythm';
                 n = drum ? 60 : e.n;
+                // sample "bateria" tocado fora da altura natural: vira nota com a altura certa (C-4 = altura natural)
+                if (drum && tb && tb.type === 'pcm' && !G.fixed && G.ins !== 'rhythm' && e.dn != null && Math.abs(e.dn) > 0.25) { drum = false; n = 60 + e.dn; }
                 vol = G.vol(e.v);
               } else if (e.noise && isSN) {
                 var nm = (e.noise.r === 3 ? 0x10 : 0) | (e.noise.m === 'white' ? 1 : 0);

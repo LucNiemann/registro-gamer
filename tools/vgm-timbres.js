@@ -1085,7 +1085,9 @@ var RGVGM = (function () {
       if (!REC) return;
       if (!this.seen) { this.seen = true; mchan(this.id, this.chip, this.label, 'pcm'); }
       var ev = { c: this.id, t: t, k: 'on', n: drum ? s.drum : note, v: vol, pan: pan == null ? 64 : pan, tb: tbObj };
-      if (drum) ev.noise = { ck: 'drum', d: s.drum };
+      // sample sem altura reconhecida ("bateria") tocado mais grave ou agudo que o natural: guarda quantos semitons
+      // (o PlayStation do Crash toca o bumbo/baixo uma oitava abaixo; tocar sempre na taxa natural deixava tudo uma oitava acima)
+      if (drum) { ev.noise = { ck: 'drum', d: s.drum }; ev.dn = 12 * Math.log2(playRate / (s.r0 || s.rate)); }
       REC.push(ev);
       this.lastEv = ev; this.lastTb = tbObj;
       this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum };

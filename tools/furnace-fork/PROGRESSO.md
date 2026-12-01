@@ -375,3 +375,9 @@ cabeçalho virava música a 60 Hz; o sequenciador do Crash roda a 50 Hz (notas a
   `vgm-fur.js` grava os dois macros (16 bits). Volume das vozes 1,4 -> 0,8 (o ADSR padrão caía à metade no decaimento).
   Warp Room contra o aopsf: ritmo (envelope) 0,16 (60 Hz) -> 0,50 (50 Hz) -> 0,51; espectro 0,61 -> 0,81; volume 1,06.
   60 VGMs da regressão: idênticos.
+- O usuário ouviu: "o original é extremamente diferente". Causa real (achada comparando voz por voz com o aopsf, que ganhou
+  máscara de vozes só para teste em /tmp/ripm): samples sem altura reconhecida ("bateria") eram sempre tocados na taxa natural,
+  mas o jogo toca o bumbo/baixo e outros em outras alturas (uma oitava abaixo, etc.) — saíam uma oitava ou mais acima.
+  Agora o import guarda o desvio em semitons (`ev.dn`) e o conversor escreve a nota certa (C-4 = altura natural).
+  Warp Room: espectro 0,81 -> 0,95, graves iguais ao original; voz 1 0,47 -> 0,93. Regressão: 9 de 60 VGMs mudaram
+  (os que tocam samples de bateria fora da altura natural); comparados com o libvgm: iguais ou melhores (ex.: Super Monaco GP 0,585 -> 0,611).
