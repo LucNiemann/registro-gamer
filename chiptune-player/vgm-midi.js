@@ -5258,6 +5258,59 @@ var RGMIDI = (function () {
     var rr = hzFit(ts, hr); if (rr.fit > top.fit - 0.01) top = { hz: hr, fit: rr.fit, phase: rr.phase };
     return top;
   }
+  // RG: loop de música ripada (PSF, NSF, SPC...): esses formatos não marcam o loop, só a duração (o player apaga no fim).
+  // procura onde a música passa a se repetir: o período P (em quadros) e o começo T0 em que, dali até o fim da gravação,
+  // os ataques das notas (canal + instrumento + nota) em f e f+P são os mesmos (até 1% de diferença).
+  // devolve { start: T0, end: T0 + P } em quadros, ou null.
+  function detectLoop(per, nF, hz) {
+    // eventos: quadro + chave (canal.instrumento.nota)
+    var evs = [], sig = new Map();
+    per.forEach(function (l, ch) {
+      l.forEach(function (x) {
+        if (x.e.k !== 'on' && x.e.k !== 'hit') return;
+        if (x.f < 0 || x.f > nF) return;
+        // sem o canal: o driver do jogo escolhe a voz livre na hora, a mesma nota pode cair noutra voz na volta seguinte
+        var k = (x.ins == null ? 'c' + ch : x.ins) + '.' + (x.e.n == null ? '' : Math.round(x.e.n * 4));
+        evs.push({ f: x.f, k: k });
+        var o = sig.get(x.f); if (o) o.push(k); else sig.set(x.f, [k]);
+      });
+    });
+    if (evs.length < 40) return null;
+    var F = nF, H = new Int32Array(F + 2), ids = {}, nid = 1;
+    sig.forEach(function (ks, f) { var key = ks.sort().join('|'); H[f] = ids[key] || (ids[key] = nid++); });
+    var minP = Math.round(hz * 4), maxP = F - Math.round(hz * 4);
+    // 1ª passada (rápida): quadros com o mesmo conjunto de ataques em f e f+P, tolerando 1 quadro de diferença
+    var cand = [];
+    for (var P = minP; P <= maxP; P++) {
+      var m = 0, tot = 0;
+      for (var f = 0; f + P <= F; f++) {
+        var a1 = H[f]; if (!a1) continue; tot++;
+        if (H[f + P] === a1 || H[f + P - 1] === a1 || H[f + P + 1] === a1) m++;
+      }
+      if (tot >= 20) cand.push({ P: P, r: m / tot });
+    }
+    cand.sort(function (a, b) { return b.r - a.r; });
+    cand = cand.slice(0, 12);
+    // 2ª passada (exata): evento por evento, de trás para frente; T0 = o começo mais cedo com quase tudo igual
+    var has = new Set(); evs.forEach(function (e) { has.add(e.f + '|' + e.k); });
+    evs.sort(function (a, b) { return b.f - a.f; });
+    var best = null;
+    cand.forEach(function (c) {
+      var P = c.P, mis = 0, mat = 0, T0 = -1, okMat = 0;
+      for (var q = 0; q < evs.length; q++) {
+        var e = evs[q]; if (e.f + P > F) continue;
+        if (has.has((e.f + P) + '|' + e.k) || has.has((e.f + P - 1) + '|' + e.k) || has.has((e.f + P + 1) + '|' + e.k)) mat++; else mis++;
+        if (mis <= mat * 0.02 + 2) { T0 = e.f; okMat = mat; }
+        else if (mis > mat * 0.1 + 10) break;
+      }
+      if (T0 < 0 || okMat < 30) return;
+      var covered = F - P - T0;
+      if (covered < P * 0.5) return;
+      var end = T0 + P;
+      if (!best || end < best.end - 2 || (Math.abs(end - best.end) <= 2 && P < best.P)) best = { start: T0, end: end, P: P, covered: covered };
+    });
+    return best;
+  }
   function build(res, opts) {
     opts = opts || {};
     EN = opts.lang === 'en';
@@ -5411,6 +5464,14 @@ var RGMIDI = (function () {
       insList = kept;
     }
 
+    // RG: loop de música ripada (o formato não marca): acha onde a música se repete e grava o loop no lugar certo,
+    // em vez de tocar a gravação inteira e parar seco (era o que cortava o PSF exportado no fim)
+    var autoLoop = null;
+    if (!(res.loopSamples > 0) && res.format && res.format !== 'S98' && res.format !== 'VGM' && !opts.noAutoLoop) {
+      var nF0 = 0; per.forEach(function (l) { if (l.length) nF0 = Math.max(nF0, l[l.length - 1].f + 1); });
+      nF0 = Math.max(nF0, Math.ceil((res.totalSamples || 0) / spt));
+      autoLoop = detectLoop(per, nF0, hz);
+    }
     var totalF = Math.ceil((res.totalSamples || 0) / spt);
     per.forEach(function (l) { if (l.length) totalF = Math.max(totalF, l[l.length - 1].f + 1); });
 
@@ -5487,6 +5548,18 @@ var RGMIDI = (function () {
         // em vez de cortar o começo, adianta a grade com um pouco de silêncio no início (o tempo relativo fica exato)
     var lead = (G.P - phase % G.P) % G.P;
     var lastRow = Math.max(0, rowOf(totalF + lead - 1, G).r);
+    // loop achado: começa num começo de grupo de linhas (o trecho é periódico, adiantar não muda nada) e a música termina
+    // no fim do primeiro ciclo; a última linha ganha a velocidade que falta para o ciclo ter o tamanho exato
+    var loopFix = null;
+    if (autoLoop) {
+      var sh = (G.P - (autoLoop.start + lead) % G.P) % G.P;
+      var ls0 = autoLoop.start + sh, le0 = autoLoop.end + sh;
+      if (le0 <= totalF + G.P) {
+        var lr0 = rowOf(ls0 + lead, G).r, lrEnd = rowOf(le0 + lead - 1, G);
+        lastRow = lrEnd.r;
+        loopFix = { row: lr0, frame: ls0, endFrame: le0, rem: lrEnd.d + 1 };
+      }
+    }
     var rowsPerSec = hz / Rf;
     var patLen = opts.patLen || Math.max(32, Math.min(256, Math.round(rowsPerSec * 6 / 16) * 16));
     var nOrd = Math.ceil((lastRow + 1) / patLen);
@@ -5644,7 +5717,11 @@ var RGMIDI = (function () {
 
     // repetição: na última linha, pula para o ponto de loop (ou para a música)
     var loopRow = -1;
-    if (res.loopSamples > 0 && res.totalSamples > res.loopSamples) {
+    if (loopFix) {
+      loopRow = loopFix.row;
+      // último ciclo de linhas mais curto: velocidade da última linha = quadros que faltam; no começo do loop volta a velocidade
+      if (G.length === 1 && loopFix.rem !== G[0]) { cell(0, lastRow).fx[0x0F] = loopFix.rem; cell(0, loopRow).fx[0x0F] = G[0]; }
+    } else if (res.loopSamples > 0 && res.totalSamples > res.loopSamples) {
       var lf = Math.round((res.totalSamples - res.loopSamples) / spt);
       loopRow = Math.max(0, rowOf(lf + lead, G).r);
       if (loopRow > lastRow) loopRow = -1;
@@ -5784,7 +5861,7 @@ var RGMIDI = (function () {
       w.end(pb);
     });
 
-    return { bytes: w.out(), rowFrames: R, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
+    return { bytes: w.out(), autoLoop: autoLoop ? { start: autoLoop.start / hz, end: autoLoop.end / hz } : null, rowFrames: R, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
       fxStats: opts.debug ? fxStats : undefined, grid: opts.debug ? grid : undefined, lead: lead, missing: [], sampled: (L.fallback || []).filter(function (v, k, a) { return a.indexOf(v) === k; }), instruments: insList.length, merged: 0, samples: smpList.length, patterns: pats.length, system: L.system, waves: waves.length };
   }
 

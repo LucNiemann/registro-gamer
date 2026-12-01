@@ -396,3 +396,15 @@ os samples dentro do arquivo, por isso dispensa o psflib. A perda de nitidez vin
 (o SPU é 44,1 kHz) caíam para 22 kHz pegando uma amostra a cada duas, sem filtro. Agora o teto é 48 kHz e a redução faz média.
 Warp Room: 10–16 kHz 0,055% -> 0,366% (original 0,464%); 5–10 kHz 1,26% -> 2,05% (2,54%); espectro 0,952 -> 0,957.
 Regressão: 4 de 60 VGMs mudaram, iguais ou melhores contra o libvgm (Extend Sound 0,152 -> 0,306).
+
+## Loop das músicas ripadas (2026-12-01)
+Usuário: PSF convertido "cortado" no fim; o original tem loop e apaga (fade). PSF/NSF/SPC/GSF não marcam o loop (só
+length + fade nas tags); a importação gravava a duração inteira e terminava com FFxx (para seco).
+- `vgm-fur.js` `detectLoop`: 1ª passada rápida (conjuntos de ataques por quadro iguais em f e f+P, ±1 quadro) escolhe 12
+  candidatos; 2ª passada evento por evento de trás para frente acha o começo T0 mais cedo com ≤2% de diferença. Chave do
+  evento = instrumento + nota, SEM o canal (o driver do jogo escolhe a voz livre: a mesma nota cai noutra voz na volta).
+  Exige ≥ metade do ciclo confirmada e ≥30 notas; escolhe o fim de ciclo mais cedo.
+- Só para ripados sem loop (formato ≠ VGM/S98); o começo do loop vai para um começo de linha (trecho periódico) e a última
+  linha ganha 0Fxx com os quadros que faltam (0F com a velocidade normal na linha do loop) para o ciclo ter o tamanho exato.
+- Warp Room: loop 0–78,14 s; com 1 volta dá 156,3 s = a duração da tag do original (2:36.3); o PSF exportado sai com
+  length = 2 voltas e fade=10 como o original. Crash 3 título 6,64–42,68 s; SPC e NSF também (< 1 s de cálculo).
