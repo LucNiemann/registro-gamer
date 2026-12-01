@@ -1,0 +1,612 @@
+From c424f759b3a9af50f40cf145f910c548e263bb7c Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 12:59:55 -0300
+Subject: [PATCH 62/62] =?UTF-8?q?Skins=20FamiTracker/OpenMPT=20ajustadas?=
+ =?UTF-8?q?=20pelos=20prints:=20janelas=20do=20Windows=207,=20cabe=C3=A7al?=
+ =?UTF-8?q?ho=20com=20seta=20e=20fx2/fx3,=20corte=20de=20nota=20em=20barra?=
+ =?UTF-8?q?,=20lista=20de=20frames=20e=20de=20instrumentos=20pretas,=20LED?=
+ =?UTF-8?q?s=20e=20n=C3=BAmeros=20de=20linha=20do=20OpenMPT?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ extern/imgui_patched/imgui.cpp         | 80 +++++++++++++++------
+ extern/imgui_patched/imgui_widgets.cpp | 77 +++++++++++++++-----
+ src/gui/dataList.cpp                   |  5 ++
+ src/gui/orders.cpp                     |  6 +-
+ src/gui/pattern.cpp                    | 99 +++++++++++++++++---------
+ src/gui/rgSkins.cpp                    | 69 ++++++++++--------
+ src/gui/settings.cpp                   |  2 +-
+ 7 files changed, 228 insertions(+), 110 deletions(-)
+
+diff --git a/extern/imgui_patched/imgui.cpp b/extern/imgui_patched/imgui.cpp
+index 2964fc9..614c4cf 100644
+--- a/extern/imgui_patched/imgui.cpp
++++ b/extern/imgui_patched/imgui.cpp
+@@ -4182,6 +4182,14 @@ static inline ImU32 RgCol(int r, int gg, int b)
+     return IM_COL32(r, gg, b, (int)(255.0f * g.Style.Alpha));
+ }
+ 
++// RG: degradê de botão do Windows 7 (duas metades: em cima clarinho, embaixo mais escuro)
++static void RgWin7Fill(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 t1, ImU32 t2, ImU32 b1, ImU32 b2)
++{
++    float ym = ImFloor((a.y + b.y) * 0.5f);
++    dl->AddRectFilledMultiColor(a, ImVec2(b.x, ym), t1, t1, t2, t2);
++    dl->AddRectFilledMultiColor(ImVec2(a.x, ym), b, b1, b1, b2, b2);
++}
++
+ void ImGui::RgBevel(ImDrawList* dl, ImVec2 a, ImVec2 b, int kind)
+ {
+     a.x = ImFloor(a.x); a.y = ImFloor(a.y); b.x = ImFloor(b.x); b.y = ImFloor(b.y);
+@@ -4191,20 +4199,31 @@ void ImGui::RgBevel(ImDrawList* dl, ImVec2 a, ImVec2 b, int kind)
+     auto V = [&](float x, float y0, float y1, ImU32 c) { if (y1 > y0) dl->AddRectFilled(ImVec2(x, y0), ImVec2(x + 1.0f, y1), c); };
+     if (GImRgLook == 1)
+     {
+-        // Windows clássico: duas linhas de cada lado (realce/luz em cima e à esquerda, sombra/sombra escura embaixo e à direita)
+-        const ImU32 W = RgCol(255, 255, 255), L = RgCol(0xd4, 0xd0, 0xc8), S = RgCol(0x80, 0x80, 0x80), D = RgCol(0x40, 0x40, 0x40);
+-        ImU32 otl, obr, itl, ibr;
++        // Windows 7: botão com cantinho arredondado e degradê; campo branco com borda cinza-azulada
+         switch (kind)
+         {
+-        case 1:  otl = S; obr = W; itl = D; ibr = L; break;   // campo (afundado)
+-        case 2:  otl = D; obr = W; itl = S; ibr = L; break;   // botão apertado
+-        case 5:  otl = S; obr = W; itl = W; ibr = S; break;   // sulco (moldura de grupo)
+-        default: otl = W; obr = D; itl = L; ibr = S; break;   // alto
++        case 1: // campo
++            H(a.x, b.x, a.y, RgCol(0xab, 0xad, 0xb3));
++            H(a.x, b.x, b.y - 1, RgCol(0xe3, 0xe9, 0xef));
++            V(a.x, a.y + 1, b.y - 1, RgCol(0xe2, 0xe3, 0xea));
++            V(b.x - 1, a.y + 1, b.y - 1, RgCol(0xdb, 0xdf, 0xe6));
++            break;
++        case 5: // sulco (moldura de grupo)
++            dl->AddRect(a + ImVec2(0.5f, 0.5f), b - ImVec2(0.5f, 0.5f), RgCol(0xd5, 0xdf, 0xe5), 3.0f);
++            break;
++        default:
++        {
++            // 0 normal, 2 apertado, 3 com o mouse em cima
++            ImU32 t1, t2, b1, b2, bd;
++            if (kind == 2)      { t1 = RgCol(0xe5,0xf4,0xfc); t2 = RgCol(0xc4,0xe5,0xf6); b1 = RgCol(0x98,0xd1,0xef); b2 = RgCol(0x68,0xb3,0xdb); bd = RgCol(0x2c,0x62,0x8b); }
++            else if (kind == 3) { t1 = RgCol(0xea,0xf6,0xfd); t2 = RgCol(0xd9,0xf0,0xfc); b1 = RgCol(0xbe,0xe6,0xfd); b2 = RgCol(0xa7,0xd9,0xf5); bd = RgCol(0x3c,0x7f,0xb1); }
++            else                { t1 = RgCol(0xf2,0xf2,0xf2); t2 = RgCol(0xeb,0xeb,0xeb); b1 = RgCol(0xdd,0xdd,0xdd); b2 = RgCol(0xcf,0xcf,0xcf); bd = RgCol(0x70,0x70,0x70); }
++            RgWin7Fill(dl, a + ImVec2(1, 1), b - ImVec2(1, 1), t1, t2, b1, b2);
++            if (kind != 2) dl->AddRect(a + ImVec2(1.5f, 1.5f), b - ImVec2(1.5f, 1.5f), RgCol(0xff, 0xff, 0xff), 2.0f, 0, 1.0f); // brilho de dentro
++            dl->AddRect(a + ImVec2(0.5f, 0.5f), b - ImVec2(0.5f, 0.5f), bd, 3.0f, 0, 1.0f);
++            break;
++        }
+         }
+-        H(a.x, b.x - 1, a.y, otl); V(a.x, a.y, b.y - 1, otl);
+-        H(a.x, b.x, b.y - 1, obr); V(b.x - 1, a.y, b.y, obr);
+-        H(a.x + 1, b.x - 2, a.y + 1, itl); V(a.x + 1, a.y + 1, b.y - 2, itl);
+-        H(a.x + 1, b.x - 1, b.y - 2, ibr); V(b.x - 2, a.y + 1, b.y - 1, ibr);
+     }
+     else
+     {
+@@ -4230,7 +4249,9 @@ int ImGui::RgFrameKind(ImU32 fill_col)
+         return 2;
+     if (fill_col == GetColorU32(ImGuiCol_ButtonHovered) || fill_col == GetColorU32(ImGuiCol_HeaderHovered))
+         return 3;
+-    return 0;
++    if (fill_col == GetColorU32(ImGuiCol_Button))
++        return 0;
++    return 4; // botão com cor própria (vermelho, verde...): mantém a cor, só ganha a borda
+ }
+ 
+ // Render a rectangle shaped with optional rounding and borders
+@@ -4240,8 +4261,15 @@ void ImGui::RenderFrame(ImVec2 p_min, ImVec2 p_max, ImU32 fill_col, bool borders
+     ImGuiWindow* window = g.CurrentWindow;
+     if (GImRgLook && borders && g.Style.FrameBorderSize > 0.0f)
+     {
++        int k = RgFrameKind(fill_col);
++        if (GImRgLook == 1 && k == 4)
++        {
++            window->DrawList->AddRectFilled(p_min, p_max, fill_col, 3.0f);
++            window->DrawList->AddRect(p_min + ImVec2(0.5f, 0.5f), p_max - ImVec2(0.5f, 0.5f), RgCol(0x70, 0x70, 0x70), 3.0f);
++            return;
++        }
+         window->DrawList->AddRectFilled(p_min, p_max, fill_col, 0.0f);
+-        RgBevel(window->DrawList, p_min, p_max, RgFrameKind(fill_col));
++        RgBevel(window->DrawList, p_min, p_max, k == 4 ? 0 : k);
+         return;
+     }
+     if (g.Style.FrameShading>0.0f) {
+@@ -4266,8 +4294,15 @@ void ImGui::RenderFrameDrawList(ImDrawList* dl, ImVec2 p_min, ImVec2 p_max, ImU3
+     ImGuiContext& g = *GImGui;
+     if (GImRgLook && border && g.Style.FrameBorderSize > 0.0f)
+     {
++        int k = RgFrameKind(fill_col);
++        if (GImRgLook == 1 && k == 4)
++        {
++            dl->AddRectFilled(p_min, p_max, fill_col, 3.0f);
++            dl->AddRect(p_min + ImVec2(0.5f, 0.5f), p_max - ImVec2(0.5f, 0.5f), RgCol(0x70, 0x70, 0x70), 3.0f);
++            return;
++        }
+         dl->AddRectFilled(p_min, p_max, fill_col, 0.0f);
+-        RgBevel(dl, p_min, p_max, RgFrameKind(fill_col));
++        RgBevel(dl, p_min, p_max, k == 4 ? 0 : k);
+         return;
+     }
+     if (g.Style.FrameShading>0.0f) {
+@@ -7780,7 +7815,12 @@ static void ImGui::RenderWindowOuterBorders(ImGuiWindow* window)
+     const float border_size = window->WindowBorderSize;
+     const ImU32 border_col = GetColorU32(ImGuiCol_Border);
+     if (GImRgLook && border_size > 0.0f && (window->Flags & ImGuiWindowFlags_NoBackground) == 0)
+-        RgBevel(window->DrawList, window->Pos, window->Pos + window->Size, (window->Flags & ImGuiWindowFlags_ChildWindow) && !(window->Flags & ImGuiWindowFlags_Popup) ? 1 : 0); // RG: janela alta, painel filho afundado
++    {
++        // RG: borda fina do Windows 7 (menu/janela cinza, painel de lista cinza-azulado)
++        const bool child = (window->Flags & ImGuiWindowFlags_ChildWindow) && !(window->Flags & ImGuiWindowFlags_Popup);
++        ImU32 bc = child ? RgCol(0x82, 0x87, 0x90) : RgCol(0x97, 0x97, 0x97);
++        window->DrawList->AddRect(window->Pos + ImVec2(0.5f, 0.5f), window->Pos + window->Size - ImVec2(0.5f, 0.5f), bc, 0.0f, 0, 1.0f);
++    }
+     else if (border_size > 0.0f && (window->Flags & ImGuiWindowFlags_NoBackground) == 0)
+         window->DrawList->AddRect(window->Pos, window->Pos + window->Size, border_col, window->WindowRounding, window->WindowBorderSize);
+     else if (border_size > 0.0f)
+@@ -7902,10 +7942,10 @@ void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar
+             if (GImRgLook == 1)
+             {
+                 // RG: legenda do Windows clássico (degradê azul-marinho; cinza quando a janela não está ativa)
+-                ImU32 c1 = title_bar_is_highlight ? IM_COL32(0x0a, 0x24, 0x6a, 255) : IM_COL32(0x80, 0x80, 0x80, 255);
+-                ImU32 c2 = title_bar_is_highlight ? IM_COL32(0xa6, 0xca, 0xf0, 255) : IM_COL32(0xc0, 0xc0, 0xc0, 255);
+-                window->DrawList->AddRectFilled(title_bar_rect.Min, title_bar_rect.Max, GetColorU32(ImGuiCol_WindowBg));
+-                window->DrawList->AddRectFilledMultiColor(title_bar_rect.Min + ImVec2(3, 3), ImVec2(title_bar_rect.Max.x - 3, title_bar_rect.Max.y - 1), c1, c2, c2, c1);
++                // Windows 7 (tema básico): legenda azul-clara, mais apagada quando a janela não está ativa
++                ImU32 c1 = title_bar_is_highlight ? IM_COL32(0xd9, 0xe6, 0xf5, 255) : IM_COL32(0xeb, 0xf0, 0xf6, 255);
++                ImU32 c2 = title_bar_is_highlight ? IM_COL32(0xbf, 0xd2, 0xea, 255) : IM_COL32(0xdc, 0xe3, 0xec, 255);
++                window->DrawList->AddRectFilledMultiColor(title_bar_rect.Min, title_bar_rect.Max, c1, c1, c2, c2);
+             }
+             else
+                 window->DrawList->AddRectFilled(title_bar_rect.Min, title_bar_rect.Max, title_bar_col, window_rounding, ImDrawFlags_RoundCornersTop);
+@@ -8066,9 +8106,7 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
+     }
+     //if (g.IO.KeyShift) window->DrawList->AddRect(layout_r.Min, layout_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
+     //if (g.IO.KeyCtrl) window->DrawList->AddRect(clip_r.Min, clip_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
+-    if (GImRgLook == 1) PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255)); // RG: texto branco na legenda
+     RenderTextClipped(layout_r.Min, layout_r.Max, name, NULL, &text_size, style.WindowTitleAlign, &clip_r);
+-    if (GImRgLook == 1) PopStyleColor();
+ }
+ 
+ void ImGui::UpdateWindowParentAndRootLinks(ImGuiWindow* window, ImGuiWindowFlags flags, ImGuiWindow* parent_window)
+diff --git a/extern/imgui_patched/imgui_widgets.cpp b/extern/imgui_patched/imgui_widgets.cpp
+index 918707e..0b78523 100644
+--- a/extern/imgui_patched/imgui_widgets.cpp
++++ b/extern/imgui_patched/imgui_widgets.cpp
+@@ -1349,9 +1349,35 @@ bool ImGui::ScrollbarEx(const ImRect& bb_frame, ImGuiID id, ImGuiAxis axis, ImS6
+         grab_rect = ImRect(bb.Min.x, ImLerp(bb.Min.y, bb.Max.y, grab_v_norm), bb.Max.x, ImLerp(bb.Min.y, bb.Max.y, grab_v_norm) + grab_h_pixels);
+     if (GImRgLook)
+     {
+-        // RG: polegar e setas com moldura de botão
+-        window->DrawList->AddRectFilled(grab_rect.Min, grab_rect.Max, GImRgLook == 1 ? GetColorU32(ImGuiCol_Button) : grab_col);
+-        if (GImRgLook == 1) RgBevel(window->DrawList, grab_rect.Min, grab_rect.Max, 0);
++        // RG: polegar do Windows 7 (degradê no sentido da largura, cantinho redondo, risquinhos no meio) e setas
++        const float a_ = g.Style.Alpha;
++        auto C = [&](int r, int gg, int b) { return IM_COL32(r, gg, b, (int)(255.0f * a_)); };
++        auto Thumb = [&](ImRect r, int state) // 0 normal, 1 mouse, 2 apertado
++        {
++            r.Min = ImFloor(r.Min); r.Max = ImFloor(r.Max);
++            r.Expand(axis == ImGuiAxis_Y ? ImVec2(-1.0f, 0.0f) : ImVec2(0.0f, -1.0f));
++            ImU32 c1 = state == 2 ? C(0xcf, 0xea, 0xf9) : state == 1 ? C(0xe3, 0xf4, 0xfc) : C(0xf3, 0xf3, 0xf3);
++            ImU32 c2 = state == 2 ? C(0x8b, 0xc6, 0xe6) : state == 1 ? C(0xb6, 0xe0, 0xf6) : C(0xd6, 0xd6, 0xd6);
++            ImU32 bd = state ? C(0x3c, 0x7f, 0xb1) : C(0x95, 0x95, 0x95);
++            if (axis == ImGuiAxis_Y) window->DrawList->AddRectFilledMultiColor(r.Min, r.Max, c1, c2, c2, c1);
++            else window->DrawList->AddRectFilledMultiColor(r.Min, r.Max, c1, c1, c2, c2);
++            window->DrawList->AddRect(r.Min + ImVec2(0.5f, 0.5f), r.Max - ImVec2(0.5f, 0.5f), bd, 2.0f);
++            return r;
++        };
++        if (GImRgLook == 1)
++        {
++            ImRect tr = Thumb(grab_rect, held ? 2 : hovered ? 1 : 0);
++            // risquinhos (pegador) no meio do polegar
++            ImVec2 c = ImFloor((tr.Min + tr.Max) * 0.5f);
++            if (tr.GetSize()[axis] > 14.0f)
++                for (int q = -2; q <= 2; q += 2)
++                {
++                    if (axis == ImGuiAxis_Y) { window->DrawList->AddRectFilled(ImVec2(c.x - 3, c.y + q), ImVec2(c.x + 4, c.y + q + 1), C(0x9c, 0x9c, 0x9c)); window->DrawList->AddRectFilled(ImVec2(c.x - 3, c.y + q + 1), ImVec2(c.x + 4, c.y + q + 2), C(0xf8, 0xf8, 0xf8)); }
++                    else { window->DrawList->AddRectFilled(ImVec2(c.x + q, c.y - 3), ImVec2(c.x + q + 1, c.y + 4), C(0x9c, 0x9c, 0x9c)); window->DrawList->AddRectFilled(ImVec2(c.x + q + 1, c.y - 3), ImVec2(c.x + q + 2, c.y + 4), C(0xf8, 0xf8, 0xf8)); }
++                }
++        }
++        else
++            window->DrawList->AddRectFilled(grab_rect.Min, grab_rect.Max, grab_col);
+         if (rg_arrows)
+         {
+             const ImRect* ar[2] = { &rg_arrow_a, &rg_arrow_b };
+@@ -1360,13 +1386,18 @@ bool ImGui::ScrollbarEx(const ImRect& bb_frame, ImGuiID id, ImGuiAxis axis, ImS6
+             for (int k = 0; k < 2; k++)
+             {
+                 const ImRect& r = *ar[k];
+-                ImU32 fc = GetColorU32(ah[k] ? ImGuiCol_ButtonActive : (ahv[k] && GImRgLook == 2) ? ImGuiCol_ButtonHovered : (GImRgLook == 1 ? ImGuiCol_Button : ImGuiCol_ScrollbarBg));
+-                window->DrawList->AddRectFilled(r.Min, r.Max, fc);
+-                if (GImRgLook == 1) RgBevel(window->DrawList, r.Min, r.Max, ah[k] ? 2 : 0);
+-                const float sz = ImFloor(r.GetWidth() * 0.22f) + 1.0f;
+-                const float push = (ah[k] && GImRgLook == 1) ? 1.0f : 0.0f;
+-                const ImVec2 c = ImVec2(ImFloor((r.Min.x + r.Max.x) * 0.5f) + push, ImFloor((r.Min.y + r.Max.y) * 0.5f) + push);
+-                const ImU32 tc = GetColorU32(GImRgLook == 1 ? ImGuiCol_Text : ImGuiCol_ScrollbarGrabActive);
++                if (GImRgLook == 1)
++                {
++                    if (ah[k] || ahv[k]) Thumb(r, ah[k] ? 2 : 1);
++                }
++                else
++                {
++                    ImU32 fc = GetColorU32(ah[k] ? ImGuiCol_ButtonActive : ahv[k] ? ImGuiCol_ButtonHovered : ImGuiCol_ScrollbarBg);
++                    window->DrawList->AddRectFilled(r.Min, r.Max, fc);
++                }
++                const float sz = ImFloor(r.GetWidth() * 0.18f) + 1.0f;
++                const ImVec2 c = ImVec2(ImFloor((r.Min.x + r.Max.x) * 0.5f), ImFloor((r.Min.y + r.Max.y) * 0.5f));
++                const ImU32 tc = GImRgLook == 1 ? C(0x4d, 0x61, 0x85) : GetColorU32(ImGuiCol_ScrollbarGrabActive);
+                 if (axis == ImGuiAxis_Y)
+                 {
+                     if (k == 0) window->DrawList->AddTriangleFilled(ImVec2(c.x, c.y - sz * 0.5f), ImVec2(c.x + sz, c.y + sz * 0.5f), ImVec2(c.x - sz, c.y + sz * 0.5f), tc);
+@@ -7461,7 +7492,7 @@ bool ImGui::TreeNodeBehavior(ImGuiID id, ImGuiTreeNodeFlags flags, const char* l
+             TreeNodeDrawLineToChildNode(ImVec2(text_pos.x - text_offset_x + padding.x, text_pos.y + g.FontSize * 0.5f));
+ 
+         // Label
+-        const bool rg_inv_t = GImRgLook == 1 && !display_frame && (hovered || selected);
++        const bool rg_inv_t = GImRgLook == 1 && !display_frame && selected && !hovered;
+         if (rg_inv_t) PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
+         if (display_frame)
+             RenderTextClipped(text_pos, frame_bb.Max, label, label_end, &label_size);
+@@ -7867,7 +7898,7 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
+ 
+     // Text stays at the submission position. Alignment/clipping extents ignore SpanAllColumns.
+     // RG: no Windows clássico, item destacado tem fundo azul-marinho e texto branco
+-    const bool rg_inv = GImRgLook == 1 && is_visible && (selected || (hovered && !(g.IO.ConfigFlags&ImGuiConfigFlags_NoHoverColors)));
++    const bool rg_inv = GImRgLook == 1 && is_visible && selected && !hovered && !(flags & ImGuiSelectableFlags_NoAutoClosePopups) && g.CurrentWindow && !(g.CurrentWindow->Flags & ImGuiWindowFlags_MenuBar);
+     if (rg_inv) PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
+     if (is_visible) {
+       if(flags & ImGuiSelectableFlags_NoHashTextHide)
+@@ -9791,7 +9822,7 @@ bool ImGui::BeginMenuEx(const char* label, const char* icon, bool enabled)
+         float extra_w = ImMax(0.0f, GetContentRegionAvail().x - min_w);
+         ImVec2 text_pos(window->DC.CursorPos.x, pos.y + window->DC.CurrLineTextBaseOffset);
+         pressed = Selectable("", menu_is_open, selectable_flags | ImGuiSelectableFlags_SpanAvailWidth, ImVec2(min_w, label_size.y));
+-        const bool rg_inv_m = GImRgLook == 1 && (menu_is_open || (g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HoveredRect));
++        const bool rg_inv_m = false; // Windows 7: menu destacado continua com letra preta
+         if (rg_inv_m) PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
+         LogSetNextTextDecoration("", ">");
+         RenderText(ImVec2(text_pos.x + offsets->OffsetLabel, text_pos.y), label, label_end, false);
+@@ -10015,7 +10046,7 @@ bool ImGui::MenuItemEx(const char* label, const char* icon, const char* shortcut
+         float stretch_w = ImMax(0.0f, GetContentRegionAvail().x - min_w);
+         ImVec2 text_pos(pos.x, pos.y + window->DC.CurrLineTextBaseOffset);
+         pressed = Selectable("", false, selectable_flags | ImGuiSelectableFlags_SpanAvailWidth, ImVec2(min_w, label_size.y));
+-        const bool rg_inv_m = GImRgLook == 1 && (g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HoveredRect) && enabled;
++        const bool rg_inv_m = false; // Windows 7: menu destacado continua com letra preta
+         if (rg_inv_m) PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
+         if (g.LastItemData.StatusFlags & ImGuiItemStatusFlags_Visible)
+         {
+@@ -11377,11 +11408,19 @@ void ImGui::TabItemBackground(ImDrawList* draw_list, const ImRect& bb, ImGuiTabI
+         auto C = [&](int r, int gg, int b) { return IM_COL32(r, gg, b, (int)(255.0f * a)); };
+         if (GImRgLook == 1)
+         {
+-            draw_list->AddRectFilled(ImVec2(x0, top + 2), ImVec2(x0 + 1, bot), C(255, 255, 255));
+-            draw_list->AddRectFilled(ImVec2(x0 + 1, top + 1), ImVec2(x0 + 2, top + 2), C(255, 255, 255));
+-            draw_list->AddRectFilled(ImVec2(x0 + 2, top), ImVec2(x1 - 2, top + 1), C(255, 255, 255));
+-            draw_list->AddRectFilled(ImVec2(x1 - 2, top + 1), ImVec2(x1 - 1, bot), C(0x80, 0x80, 0x80));
+-            draw_list->AddRectFilled(ImVec2(x1 - 1, top + 2), ImVec2(x1, bot), C(0x40, 0x40, 0x40));
++            // Windows 7: aba de cima em degradê cinza (azul com o mouse), a escolhida branca e mais alta
++            const bool hov = (col == GetColorU32(ImGuiCol_TabHovered));
++            if (!sel)
++            {
++                ImU32 t1 = hov ? C(0xea, 0xf6, 0xfd) : C(0xf3, 0xf3, 0xf3), t2 = hov ? C(0xa7, 0xd9, 0xf5) : C(0xe1, 0xe1, 0xe1);
++                draw_list->AddRectFilledMultiColor(ImVec2(x0 + 1, top + 1), ImVec2(x1 - 1, bot), t1, t1, t2, t2);
++            }
++            const ImU32 bc = hov && !sel ? C(0x3c, 0x7f, 0xb1) : C(0x89, 0x8c, 0x95);
++            draw_list->AddRectFilled(ImVec2(x0 + 2, top), ImVec2(x1 - 2, top + 1), bc);
++            draw_list->AddRectFilled(ImVec2(x0 + 1, top + 1), ImVec2(x0 + 2, top + 2), bc);
++            draw_list->AddRectFilled(ImVec2(x1 - 2, top + 1), ImVec2(x1 - 1, top + 2), bc);
++            draw_list->AddRectFilled(ImVec2(x0, top + 2), ImVec2(x0 + 1, bot), bc);
++            draw_list->AddRectFilled(ImVec2(x1 - 1, top + 2), ImVec2(x1, bot), bc);
+         }
+         else
+         {
+diff --git a/src/gui/dataList.cpp b/src/gui/dataList.cpp
+index 29e7da3..cff0b4d 100644
+--- a/src/gui/dataList.cpp
++++ b/src/gui/dataList.cpp
+@@ -694,6 +694,11 @@ void FurnaceGUI::drawInsList(bool asChild) {
+     if (columns<1) columns=1;
+     if (columns>64) columns=64;
+     if (insListDir) columns=1;
++    if (rgLook==1) {
++      // RG: FamiTracker: lista de instrumentos preta (os nomes ficam verdes pela skin)
++      ImVec2 lp=ImGui::GetCursorScreenPos();
++      ImGui::GetWindowDrawList()->AddRectFilled(lp,lp+ImGui::GetContentRegionAvail(),IM_COL32(0,0,0,255));
++    }
+     if (ImGui::BeginTable("InsListScroll",columns,(settings.horizontalDataView?ImGuiTableFlags_ScrollX:0)|ImGuiTableFlags_ScrollY)) {
+       if (settings.unifiedDataView) {
+         ImGui::TableNextRow();
+diff --git a/src/gui/orders.cpp b/src/gui/orders.cpp
+index 9ae29ff..60f6f5d 100644
+--- a/src/gui/orders.cpp
++++ b/src/gui/orders.cpp
+@@ -368,10 +368,8 @@ void FurnaceGUI::drawOrders() {
+             rBegin.y-=ImGui::GetStyle().CellPadding.y;
+             ImVec2 rEnd=ImVec2(clipEnd.x,rBegin.y+lineHeight);
+             if (rgLook==1) {
+-              // RG: frame atual com a barra azul em degradê do FamiTracker
+-              ImU32 cTop=IM_COL32(0x30,0x20,0xa0,255), cBot=IM_COL32(0x1d,0x13,0x60,255);
+-              dl->AddRectFilledMultiColor(ImVec2(rBegin.x,rBegin.y+1),rEnd,cTop,cTop,cBot,cBot);
+-              dl->AddRectFilled(rBegin,ImVec2(rEnd.x,rBegin.y+1),IM_COL32(0x3d,0x2e,0xa8,255));
++              // RG: FamiTracker: o frame atual fica numa barra cinza (atrás do texto)
++              ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1,IM_COL32(0x60,0x60,0x60,255));
+             } else {
+             dl->AddRect(rBegin,rEnd,ImGui::GetColorU32(uiColors[GUI_COLOR_ORDER_SELECTED]),2.0f*dpiScale);
+             }
+diff --git a/src/gui/pattern.cpp b/src/gui/pattern.cpp
+index 0ad3c2f..f814ca0 100644
+--- a/src/gui/pattern.cpp
++++ b/src/gui/pattern.cpp
+@@ -644,8 +644,8 @@ void FurnaceGUI::drawPattern() {
+               bool hovered=ImGui::ItemHoverable(rectHeader,ImGui::GetID(chanID),0);
+               float x0=floorf(rectHeader.Min.x), y0=floorf(rectHeader.Min.y), x1=floorf(rectHeader.Max.x), y1=floorf(rectHeader.Max.y);
+               // fundo: face -> branco (1/3) -> cinza da área de trabalho (avermelhado no modo de edição)
+-              ImU32 c1=IM_COL32(0xd4,0xd0,0xc8,255), c2=IM_COL32(0xff,0xff,0xff,255);
+-              ImU32 c3=edit?IM_COL32(0x9a,0x73,0x73,255):IM_COL32(0x80,0x80,0x80,255);
++              ImU32 c1=IM_COL32(0xf0,0xf0,0xf0,255), c2=IM_COL32(0xff,0xff,0xff,255);
++              ImU32 c3=edit?IM_COL32(0xd2,0x8c,0x8c,255):IM_COL32(0xcd,0xcd,0xcd,255);
+               float ym=y0+(y1-y0)/3.0f;
+               if (muted) {
+                 dl->AddRectFilledMultiColor(ImVec2(x0,y0),ImVec2(x1,ym),c1,c1,c1,c1);
+@@ -654,7 +654,7 @@ void FurnaceGUI::drawPattern() {
+               }
+               dl->AddRectFilledMultiColor(ImVec2(x0,ym),ImVec2(x1,y1),muted?c1:c2,muted?c1:c2,c3,c3);
+               // moldura 3D (afundada quando o canal está mudo, como botão apertado)
+-              ImU32 lt=IM_COL32(255,255,255,255), dk=IM_COL32(0x80,0x80,0x80,255);
++              ImU32 lt=IM_COL32(255,255,255,255), dk=IM_COL32(0xa0,0xa0,0xa0,255);
+               if (muted) { lt=IM_COL32(0xc0,0xc0,0xc0,255); }
+               dl->AddRectFilled(ImVec2(x0,y0),ImVec2(x1-1,y0+1),lt);
+               dl->AddRectFilled(ImVec2(x0,y0),ImVec2(x0+1,y1-1),lt);
+@@ -666,17 +666,46 @@ void FurnaceGUI::drawPattern() {
+               ImGui::PushFont(mainFont);
+               dl->AddTextNoHashHide(tp+ImVec2(1,1),IM_COL32(0xff,0xff,0xff,200),chanID);
+               dl->AddTextNoHashHide(tp,tc,chanID);
++              // seta para mostrar/esconder colunas de efeito (◄ tira uma, ► põe uma) e os nomes fx2, fx3...
++              {
++                int efc=e->curPat[i].effectCols;
++                float ax=floorf(x1-14.0f*dpiScale);
++                if (efc>1) {
++                  // fica em cima da primeira coluna de efeito, como no FamiTracker
++                  ax=floorf(top.x+PAT_CHAN_X(i,3))+2.0f*dpiScale;
++                  if (ax<tp.x+ImGui::CalcTextSize(chanID).x+6.0f*dpiScale) ax=floorf(x1-14.0f*dpiScale);
++                }
++                float ay=floorf(tp.y+ImGui::GetFontSize()*0.5f);
++                float as=floorf(4.0f*dpiScale);
++                ImU32 acol=IM_COL32(0x20,0x20,0x20,255);
++                bool canLess=efc>1, canMore=efc<DIV_MAX_EFFECTS;
++                if (canLess) dl->AddTriangleFilled(ImVec2(ax,ay),ImVec2(ax+as,ay-as),ImVec2(ax+as,ay+as),acol);
++                else if (canMore) dl->AddTriangleFilled(ImVec2(ax+as,ay),ImVec2(ax,ay-as),ImVec2(ax,ay+as),acol);
++                ImRect arect(ImVec2(ax-3.0f*dpiScale,y0),ImVec2(ax+as+4.0f*dpiScale,ay+as+3.0f*dpiScale));
++                if (ImGui::IsMouseHoveringRect(arect.Min,arect.Max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
++                  if (canLess) e->curPat[i].effectCols--; else if (canMore) e->curPat[i].effectCols++;
++                  MARK_MODIFIED;
++                }
++                for (int k=1; k<efc; k++) {
++                  char fxl[8];
++                  snprintf(fxl,8,"fx%d",k+1);
++                  float fxx=floorf(top.x+PAT_CHAN_X(i,3+2*k));
++                  dl->AddTextNoHashHide(ImVec2(fxx,floorf(y1-9.0f*dpiScale-ImGui::GetFontSize())),IM_COL32(0x60,0x60,0x60,255),fxl);
++                }
++              }
+               ImGui::PopFont();
+-              // medidor: 15 quadradinhos do verde ao amarelo
+-              int level=0;
+-              if (e->isRunning()) level=(int)(chanOscVol[i]*15.0f+0.5f);
+-              if (level>15) level=15;
+-              float barTop=floorf(y1-9.0f*dpiScale);
+-              float barH=floorf(5.0f*dpiScale);
+-              float barSize=floorf((x1-x0-6.0f*dpiScale)/16.0f);
++              // medidor: quadradinhos do verde ao amarelo (os apagados em cinza)
++              float barTop=floorf(y1-8.0f*dpiScale);
++              float barH=floorf(4.0f*dpiScale);
++              float barSize=floorf(5.0f*dpiScale);
+               float bx=x0+7.0f*dpiScale;
+-              for (int j=0; j<15 && barSize>=2.0f; j++) {
+-                float t=(float)(j*j)/300.0f;
++              int nSeg=(int)((x1-x0-14.0f*dpiScale)/barSize);
++              if (nSeg>40) nSeg=40;
++              int level=0;
++              if (e->isRunning()) level=(int)(chanOscVol[i]*(float)nSeg+0.5f);
++              if (level>nSeg) level=nSeg;
++              for (int j=0; j<nSeg && barSize>=2.0f; j++) {
++                float t=(float)(j*j)/(float)(nSeg*nSeg)*0.7f;
+                 ImVec4 lc=ImVec4(ImLerp(0x40/255.0f,0xf0/255.0f,t),ImLerp(0xf0/255.0f,0xf0/255.0f,t),ImLerp(0x20/255.0f,0x00/255.0f,t),1.0f);
+                 ImVec4 dkc=ImVec4(0x98/255.0f,0x9c/255.0f,0x98/255.0f,1.0f);
+                 ImVec4 cc=(j<level)?lc:dkc;
+@@ -708,20 +737,22 @@ void FurnaceGUI::drawPattern() {
+               ImVec2 tp=ImVec2(floorf((x0+x1-ts.x)*0.5f)+(held?1.0f:0.0f),floorf(y0+(yb-y0-ts.y)*0.5f)+(held?1.0f:0.0f));
+               dl->AddTextNoHashHide(tp,muted?IM_COL32(0x6d,0x6d,0x6d,255):IM_COL32(0,0,0,255),chanID);
+               ImGui::PopFont();
+-              // LEDs: metade esquerda acende para a esquerda, a direita para a direita (verde, amarelo, vermelho)
+-              float ledH=floorf(4.0f*dpiScale), ledW=floorf(3.0f*dpiScale);
++              // LEDs (como no OpenMPT): só os acesos aparecem, da esquerda para a direita, verde, depois amarelo e vermelho
++              float ledH=floorf(5.0f*dpiScale), ledW=floorf(3.0f*dpiScale);
+               float ly=floorf(yb+(y1-yb-ledH)*0.5f);
+-              float cx=floorf((x0+x1)*0.5f);
++              int nLed=(int)((x1-x0-12.0f*dpiScale)/(ledW+1.0f));
++              if (nLed>16) nLed=16;
++              float lx=floorf((x0+x1)*0.5f-(float)nLed*(ledW+1.0f)*0.5f);
+               int lit=0;
+-              if (e->isRunning()) lit=(int)(chanOscVol[i]*8.0f+0.5f);
+-              if (lit>8) lit=8;
+-              for (int side=0; side<2; side++) {
+-                for (int j=0; j<8; j++) {
+-                  ImU32 c=IM_COL32(0x30,0x30,0x30,255);
+-                  if (j<lit) c=(j<5)?IM_COL32(0x00,0xc8,0x00,255):(j<7)?IM_COL32(0xff,0xc8,0x00,255):IM_COL32(0xe1,0x00,0x00,255);
+-                  float x=side?(cx+2.0f+j*(ledW+1.0f)):(cx-2.0f-(j+1)*(ledW+1.0f)+1.0f);
+-                  dl->AddRectFilled(ImVec2(x,ly),ImVec2(x+ledW,ly+ledH),c);
+-                }
++              if (e->isRunning()) lit=(int)(chanOscVol[i]*(float)nLed+0.5f);
++              if (lit>nLed) lit=nLed;
++              for (int j=0; j<lit; j++) {
++                float t=(float)j/(float)MAX(1,nLed);
++                ImU32 c=(t<0.69f)?IM_COL32(0x00,0xc0,0x00,255):(t<0.88f)?IM_COL32(0xf0,0xd0,0x00,255):IM_COL32(0xe8,0x10,0x00,255);
++                ImU32 d=(t<0.69f)?IM_COL32(0x00,0x60,0x00,255):(t<0.88f)?IM_COL32(0x80,0x70,0x00,255):IM_COL32(0x70,0x08,0x00,255);
++                float x=lx+j*(ledW+1.0f);
++                dl->AddRectFilled(ImVec2(x,ly),ImVec2(x+ledW+1.0f,ly+ledH),d);
++                dl->AddRectFilled(ImVec2(x,ly),ImVec2(x+ledW,ly+ledH-1.0f),c);
+               }
+             }
+             break;
+@@ -1521,7 +1552,7 @@ void FurnaceGUI::drawPattern() {
+ 
+         if (rgLook==1) {
+           // RG: FamiTracker: 1 pixel cinza-escuro entre os canais
+-          dl->AddRectFilled(ImVec2(floorf(top.x+PAT_COARSE_X(i+1))-1.0f,thisTop.y),ImVec2(floorf(top.x+PAT_COARSE_X(i+1)),maxArea.y),IM_COL32(0x40,0x40,0x40,255));
++          dl->AddRectFilled(ImVec2(floorf(top.x+PAT_COARSE_X(i+1))-1.0f,thisTop.y),ImVec2(floorf(top.x+PAT_COARSE_X(i+1)),maxArea.y),IM_COL32(0x70,0x70,0x70,255));
+         } else if (rgLook==2) {
+           // RG: OpenMPT: separador de 4 pixels (realce, face, face, sombra) no fim do canal
+           float xs=floorf(top.x+PAT_COARSE_X(i+1))-4.0f*dpiScale;
+@@ -1627,7 +1658,12 @@ void FurnaceGUI::drawPattern() {
+               dl->AddText(pos,activeColor,id);
+             }
+           } else {
+-            if (pat->newData[row][DIV_PAT_NOTE]==-1) {
++            if (rgLook==1 && (pat->newData[row][DIV_PAT_NOTE]==DIV_NOTE_OFF)) {
++              // FamiTracker: corte de nota é uma barra grossa
++              float bw=floorf(oneCharSize*2.0f), bh=MAX(2.0f,floorf(patLineHeight/5.0f));
++              float bx2=floorf(pos.x+oneCharSize*1.5f-bw*0.5f), by=floorf(pos.y+patLineHeight*0.5f-bh*0.5f);
++              dl->AddRectFilled(ImVec2(bx2,by),ImVec2(bx2+bw,by+bh),activeColor);
++            } else if (pat->newData[row][DIV_PAT_NOTE]==-1) {
+               if (rgLook==1) rgBars(pos,3,inactiveColor);
+               else dl->AddText(pos,rgSel(i,0,ord,row)?rgWhite:inactiveColor,idN,idN+3);
+             } else {
+@@ -1849,16 +1885,11 @@ void FurnaceGUI::drawPattern() {
+ 
+         if (rgLook==2) {
+           // RG: OpenMPT: cada número de linha é um botãozinho
+-          ImVec2 ra=ImVec2(floorf(pos.x),floorf(pos.y)), rb=ImVec2(floorf(pos.x+sizeRows.x)-1.0f,floorf(pos.y+patLineHeight));
+-          dl->AddRectFilled(ra,rb,IM_COL32(0xf0,0xf0,0xf0,255));
+-          dl->AddRectFilled(ra,ImVec2(rb.x-1,ra.y+1),IM_COL32(255,255,255,255));
+-          dl->AddRectFilled(ra,ImVec2(ra.x+1,rb.y-1),IM_COL32(255,255,255,255));
+-          dl->AddRectFilled(ImVec2(ra.x,rb.y-1),rb,IM_COL32(0xa0,0xa0,0xa0,255));
+-          dl->AddRectFilled(ImVec2(rb.x-1,ra.y),rb,IM_COL32(0xa0,0xa0,0xa0,255));
++          // RG: OpenMPT: número da linha encostado à esquerda, em preto (cinza nas linhas do padrão vizinho)
++          ImVec2 ra=ImVec2(floorf(pos.x),floorf(pos.y));
+           char rid[8];
+           snprintf(rid,7,settings.patRowsBase?"%.2X":"%d",row);
+-          float tw=ImGui::CalcTextSize(rid).x;
+-          dl->AddText(ImVec2(floorf(ra.x+(rb.x-ra.x-tw)*0.5f),ra.y+1.0f),IM_COL32(0,0,0,255),rid);
++          dl->AddText(ImVec2(ra.x+3.0f*dpiScale,ra.y+1.0f),(ord!=curOrder)?IM_COL32(0x90,0x90,0x90,255):IM_COL32(0,0,0,255),rid);
+         } else if (e->curSubSong->hilightB>0 && !(row%e->curSubSong->hilightB)) {
+           dl->AddText(pos,ImGui::GetColorU32(uiColors[GUI_COLOR_PATTERN_ROW_INDEX_HI2]),id,id+3);
+         } else if (e->curSubSong->hilightA>0 && !(row%e->curSubSong->hilightA)) {
+diff --git a/src/gui/rgSkins.cpp b/src/gui/rgSkins.cpp
+index 637f53f..e0b363c 100644
+--- a/src/gui/rgSkins.cpp
++++ b/src/gui/rgSkins.cpp
+@@ -62,38 +62,38 @@ static const RGSkinColor skinStudio[]={
+   {-1,0,0}
+ };
+ 
+-// ---------- Windows clássico (FamiTracker): face cinza D4D0C8, campos brancos, seleção azul-marinho ----------
+-static const RGSkinColor skinClassicChrome[]={
+-  C(BACKGROUND,0x808080,255), C(FRAME_BACKGROUND,0xd4d0c8,255), C(FRAME_BACKGROUND_CHILD,0xd4d0c8,0),
+-  C(FRAME_BACKGROUND_POPUP,0xd4d0c8,255), C(MODAL_BACKDROP,0x000000,60), C(HEADER,0xd4d0c8,255),
+-  C(TEXT,0x000000,255), C(TEXT_DISABLED,0x808080,255), C(ACCENT_PRIMARY,0x0a246a,255), C(ACCENT_SECONDARY,0x0a246a,255),
+-  C(TITLE_INACTIVE,0xd4d0c8,255), C(TITLE_COLLAPSED,0xd4d0c8,255), C(TITLE_BACKGROUND_ACTIVE,0xd4d0c8,255), C(MENU_BAR,0xd4d0c8,255),
+-  C(BORDER,0x808080,255), C(BORDER_SHADOW,0xffffff,0),
+-  C(SCROLL_BACKGROUND,0xe9e7e3,255), C(SCROLL,0xd4d0c8,255), C(SCROLL_HOVER,0xd4d0c8,255), C(SCROLL_ACTIVE,0xd4d0c8,255),
+-  C(SEPARATOR,0x808080,255), C(SEPARATOR_HOVER,0x0a246a,200), C(SEPARATOR_ACTIVE,0x0a246a,255),
+-  C(DOCKING_PREVIEW,0x0a246a,110), C(DOCKING_EMPTY,0x808080,255),
+-  C(TABLE_HEADER,0xd4d0c8,255), C(TABLE_BORDER_HARD,0x808080,255), C(TABLE_BORDER_SOFT,0xa8a59f,255),
++// ---------- Windows 7 (como nos prints do FamiTracker e do OpenMPT): face F0F0F0, botões em degradê, seleção azul ----------
++static const RGSkinColor skinWin7Chrome[]={
++  C(BACKGROUND,0xababab,255), C(FRAME_BACKGROUND,0xf0f0f0,255), C(FRAME_BACKGROUND_CHILD,0xf0f0f0,0),
++  C(FRAME_BACKGROUND_POPUP,0xf0f0f0,255), C(MODAL_BACKDROP,0x000000,60), C(HEADER,0xf0f0f0,255),
++  C(TEXT,0x000000,255), C(TEXT_DISABLED,0x6d6d6d,255), C(ACCENT_PRIMARY,0x3399ff,255), C(ACCENT_SECONDARY,0x3399ff,255),
++  C(TITLE_INACTIVE,0xf0f0f0,255), C(TITLE_COLLAPSED,0xf0f0f0,255), C(TITLE_BACKGROUND_ACTIVE,0xf0f0f0,255), C(MENU_BAR,0xf0f0f0,255),
++  C(BORDER,0xa0a0a0,255), C(BORDER_SHADOW,0xffffff,0),
++  C(SCROLL_BACKGROUND,0xf0f0f0,255), C(SCROLL,0xd6d6d6,255), C(SCROLL_HOVER,0xb6e0f6,255), C(SCROLL_ACTIVE,0x8bc6e6,255),
++  C(SEPARATOR,0xa0a0a0,255), C(SEPARATOR_HOVER,0x3399ff,200), C(SEPARATOR_ACTIVE,0x3399ff,255),
++  C(DOCKING_PREVIEW,0x3399ff,110), C(DOCKING_EMPTY,0xababab,255),
++  C(TABLE_HEADER,0xf0f0f0,255), C(TABLE_BORDER_HARD,0xa0a0a0,255), C(TABLE_BORDER_SOFT,0xd5dfe5,255),
+   C(TABLE_ROW_EVEN,0xffffff,0), C(TABLE_ROW_ODD,0x000000,0),
+-  C(DRAG_DROP_TARGET,0x0a246a,255), C(NAV_HIGHLIGHT,0x000000,255), C(NAV_WIN_HIGHLIGHT,0x0a246a,200), C(NAV_WIN_BACKDROP,0x000000,40),
+-  C(PLOT_LINES,0x0a246a,255), C(PLOT_LINES_HOVER,0x000080,255), C(PLOT_HISTOGRAM,0x0a246a,255), C(PLOT_HISTOGRAM_HOVER,0x000080,255),
+-  C(BUTTON,0xd4d0c8,255), C(BUTTON_HOVER,0xd4d0c8,255), C(BUTTON_ACTIVE,0xd4d0c8,255),
+-  C(TAB,0xd4d0c8,255), C(TAB_HOVER,0xdcd9d2,255), C(TAB_ACTIVE,0xd4d0c8,255), C(TAB_UNFOCUSED,0xd4d0c8,255), C(TAB_UNFOCUSED_ACTIVE,0xd4d0c8,255),
+-  C(TAB_SELECTED_OVERLINE,0xd4d0c8,0), C(TAB_DIMMED_SELECTED_OVERLINE,0xd4d0c8,0),
+-  C(IMGUI_HEADER,0x0a246a,255), C(IMGUI_HEADER_HOVER,0x0a246a,255), C(IMGUI_HEADER_ACTIVE,0x0a246a,255),
+-  C(RESIZE_GRIP,0x808080,0), C(RESIZE_GRIP_HOVER,0x0a246a,170), C(RESIZE_GRIP_ACTIVE,0x0a246a,240),
+-  C(WIDGET_BACKGROUND,0xffffff,255), C(WIDGET_BACKGROUND_HOVER,0xffffff,255), C(WIDGET_BACKGROUND_ACTIVE,0xffffff,255),
+-  C(SLIDER_GRAB,0xd4d0c8,255), C(SLIDER_GRAB_ACTIVE,0xbab6ae,255),
+-  C(CHECK_MARK,0x000000,255), C(CHECKBOX_BACKGROUND_ACTIVE,0xffffff,255),
+-  C(TEXT_SELECTION,0x0a246a,140), C(INPUT_TEXT_CURSOR,0x000000,255), C(TEXT_LINK,0x0000ff,255), C(TREE_LINES,0x808080,255),
+-  C(TOGGLE_OFF,0xd4d0c8,255), C(TOGGLE_ON,0x0a246a,255),
++  C(DRAG_DROP_TARGET,0x3399ff,255), C(NAV_HIGHLIGHT,0x000000,255), C(NAV_WIN_HIGHLIGHT,0x3399ff,200), C(NAV_WIN_BACKDROP,0x000000,40),
++  C(PLOT_LINES,0x3399ff,255), C(PLOT_LINES_HOVER,0x0066cc,255), C(PLOT_HISTOGRAM,0x3399ff,255), C(PLOT_HISTOGRAM_HOVER,0x0066cc,255),
++  // os 3 tons de botão precisam ser diferentes: o desenho do Windows 7 reconhece pelo tom
++  C(BUTTON,0xebebeb,255), C(BUTTON_HOVER,0xbee6fd,255), C(BUTTON_ACTIVE,0x98d1ef,255),
++  C(TAB,0xe8e8e8,255), C(TAB_HOVER,0xd8eaf9,255), C(TAB_ACTIVE,0xffffff,255), C(TAB_UNFOCUSED,0xe8e8e8,255), C(TAB_UNFOCUSED_ACTIVE,0xffffff,255),
++  C(TAB_SELECTED_OVERLINE,0xffffff,0), C(TAB_DIMMED_SELECTED_OVERLINE,0xffffff,0),
++  C(IMGUI_HEADER,0x3399ff,255), C(IMGUI_HEADER_HOVER,0xd5e5f8,255), C(IMGUI_HEADER_ACTIVE,0xbcd6f4,255),
++  C(RESIZE_GRIP,0xa0a0a0,0), C(RESIZE_GRIP_HOVER,0x3399ff,170), C(RESIZE_GRIP_ACTIVE,0x3399ff,240),
++  C(WIDGET_BACKGROUND,0xffffff,255), C(WIDGET_BACKGROUND_HOVER,0xfefefe,255), C(WIDGET_BACKGROUND_ACTIVE,0xfdfdfd,255),
++  C(SLIDER_GRAB,0x6d9dd3,255), C(SLIDER_GRAB_ACTIVE,0x3c7fb1,255),
++  C(CHECK_MARK,0x2b3a55,255), C(CHECKBOX_BACKGROUND_ACTIVE,0xffffff,255),
++  C(TEXT_SELECTION,0x3399ff,120), C(INPUT_TEXT_CURSOR,0x000000,255), C(TEXT_LINK,0x0066cc,255), C(TREE_LINES,0xa0a0a0,255),
++  C(TOGGLE_OFF,0xebebeb,255), C(TOGGLE_ON,0x3399ff,255),
+   C(FILE_DIR,0x000080,255), C(FILE_SONG_NATIVE,0x006000,255), C(FILE_SONG_IMPORT,0x004080,255), C(FILE_INSTR,0x804000,255),
+   C(FILE_AUDIO,0x800000,255), C(FILE_AUDIO_COMPRESSED,0x800040,255), C(FILE_WAVE,0x600080,255), C(FILE_VGM,0x606000,255),
+   C(FILE_ZSM,0x606000,255), C(FILE_FONT,0x404040,255), C(FILE_OTHER,0x000000,255),
+-  // lista de frames do FamiTracker: fundo preto, texto verde (a janela de ordens fica preta neste visual)
+-  C(ORDER_ROW_INDEX,0x00ff00,255), C(ORDER_ACTIVE,0x500040,255), C(ORDER_SELECTED,0xffff60,255), C(ORDER_SIMILAR,0x00ff00,255), C(ORDER_INACTIVE,0x00b000,255),
+-  C(CHANNEL_BG,0xd4d0c8,255), C(CHANNEL_FG,0x000000,255), C(CHANNEL_MUTED,0xe02020,255),
++  C(ORDER_ROW_INDEX,0x000000,255), C(ORDER_ACTIVE,0xffff80,255), C(ORDER_SELECTED,0x3399ff,255), C(ORDER_SIMILAR,0x000000,255), C(ORDER_INACTIVE,0x6d6d6d,255),
++  C(CHANNEL_BG,0xf0f0f0,255), C(CHANNEL_FG,0x000000,255), C(CHANNEL_MUTED,0xe02020,255),
+   C(EDITING,0x802030,255), C(EDITING_CLONE,0x806020,255), C(SONG_LOOP,0x008000,255),
+-  C(PIANO_BACKGROUND,0xd4d0c8,255),
++  C(PIANO_BACKGROUND,0xf0f0f0,255),
+   C(CLOCK_TEXT,0x000000,255),
+   C(LOGLEVEL_INFO,0x000000,255), C(LOGLEVEL_DEBUG,0x000080,255), C(LOGLEVEL_TRACE,0x606060,255),
+   C(PLAYBACK_STAT,0x000000,255),
+@@ -142,6 +142,8 @@ static const RGSkinColor skinWindowsChrome[]={
+ // (no código do FamiTracker as cores são COLORREF 0x00BBGGRR; aqui já estão em RGB)
+ static const RGSkinColor skinFamiTracker[]={
+   C(PATTERN_BG,0x000000,255),
++  // lista de frames do FamiTracker: preta, número da linha amarelo, padrões em verde
++  C(ORDER_ROW_INDEX,0xffff00,255), C(ORDER_ACTIVE,0x500040,255), C(ORDER_SELECTED,0xffff60,255), C(ORDER_SIMILAR,0x00ff00,255), C(ORDER_INACTIVE,0x00ff00,255),
+   C(PATTERN_HI_1,0x101000,255), C(PATTERN_HI_2,0x202000,255),
+   C(PATTERN_ACTIVE,0x00ff00,255), C(PATTERN_ACTIVE_HI1,0xf0f000,255), C(PATTERN_ACTIVE_HI2,0xffff60,255),
+   // casa vazia: 30% da cor do texto sobre o fundo (SHADE_LEVEL.UNUSED)
+@@ -209,11 +211,11 @@ static const RGSkin rgSkins[]={
+   {"registro","Chiptune Player",1,{NULL,NULL,NULL},false,true,false,6,"/fonts/Oxanium-Medium.ttf",16,0,"",18,0,"/fonts/Oxanium-Bold.ttf"},
+   {"studio","Chiptune Studio",0,{skinStudio,NULL,NULL},false,true,false,6,"/fonts/Oxanium-Medium.ttf",16,0,"",18,0,"/fonts/Oxanium-Bold.ttf"},
+   {"furnace","Furnace (original)",0,{NULL,NULL,NULL},false,true,false,0,"",18,0,"",18,0,""},
+-  // FamiTracker: Windows clássico; texto em Tahoma (aqui DejaVu Sans Condensed, do mesmo desenho) e padrão em Verdana
++  // FamiTracker e OpenMPT: janelas do Windows 7, como nos prints deles. FamiTracker: texto em Tahoma (aqui DejaVu Sans Condensed, do mesmo desenho) e padrão em Verdana
+   // (DejaVu Sans, que veio da mesma família de desenho; deixada monoespaçada como o FamiTracker desenha, letra por letra)
+-  {"famitracker","FamiTracker",0,{skinClassicChrome,skinFamiTracker,NULL},true,false,true,6,"/fonts/RGUIClassic.ttf",12,6,"/fonts/RGPatternFT.ttf",13,1,"/fonts/RGUIClassic-Bold.ttf"},
+-  // OpenMPT: Windows 10; texto em Segoe UI (aqui Selawik, a substituta aberta da Microsoft) e a fonte de bitmap do padrão do OpenMPT
+-  {"openmpt","OpenMPT",0,{skinWindowsChrome,skinOpenMPT,NULL},true,false,true,6,"/fonts/RGUIWin10.ttf",13,6,"/fonts/RGPatternMPT.ttf",13,2,"/fonts/RGUIWin10-Bold.ttf"},
++  {"famitracker","FamiTracker",0,{skinWin7Chrome,skinFamiTracker,NULL},true,false,true,6,"/fonts/RGUIClassic.ttf",12,6,"/fonts/RGPatternFT.ttf",13,1,"/fonts/RGUIClassic-Bold.ttf"},
++  // OpenMPT: texto também em Tahoma (as janelas dele usam a fonte de diálogo do Windows) e a fonte de bitmap do padrão do próprio OpenMPT
++  {"openmpt","OpenMPT",0,{skinWin7Chrome,skinOpenMPT,NULL},true,false,true,6,"/fonts/RGUIClassic.ttf",12,6,"/fonts/RGPatternMPT.ttf",13,2,"/fonts/RGUIClassic-Bold.ttf"},
+   {NULL,NULL,0,{NULL,NULL,NULL},false,false,false,0,NULL,0,0,NULL,0,0,NULL}
+ };
+ 
+@@ -300,6 +302,11 @@ bool FurnaceGUI::rgApplySkin(const String& id) {
+   settings.patFontSize=sk->patSize;
+   settings.headFontSize=MAX(16,sk->mainSize*27/16);
+ 
++  // FamiTracker: lista de instrumentos preta com nomes verdes
++  if (sk->look==1) {
++    for (int i=GUI_COLOR_INSTR_STD; i<=GUI_COLOR_INSTR_UNKNOWN; i++) uiColors[i]=ImVec4(0.0f,1.0f,0.0f,1.0f);
++  }
++
+   // padrão: cabeçalho, espaços entre colunas e números das linhas de cada programa
+   // (a fileira de botões extras embaixo do cabeçalho não existe nesses programas; volta pelo menu "++" do padrão)
+   if (sk->look!=0) { patExtraButtons=false; patChannelHints=0; }
+diff --git a/src/gui/settings.cpp b/src/gui/settings.cpp
+index 4d328c5..c761e2c 100644
+--- a/src/gui/settings.cpp
++++ b/src/gui/settings.cpp
+@@ -926,7 +926,7 @@ void FurnaceGUI::applyUISettings(bool updateFonts) {
+ 
+   // RG: skins com visual de programa do Windows (FamiTracker = clássico, OpenMPT = Windows 10)
+   rgLook=rgLookOf(rgCurrentSkin());
+-  GImRgLook=rgLook;
++  GImRgLook=rgLook?1:0; // as duas skins usam as janelas do Windows 7 (como nos prints); rgLook escolhe o padrão
+   rgChanGap=(rgLook==2)?3.0f:0.0f;
+   if (rgLook) {
+     sty.WindowRounding=0.0f;
+-- 
+2.43.0
+

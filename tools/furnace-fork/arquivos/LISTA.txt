@@ -319,6 +319,7 @@ M	src/engine/wavOps.cpp
 M	src/fileutils/cfile.cpp
 M	src/gui/compatFlags.cpp
 M	src/gui/cursor.cpp
+M	src/gui/dataList.cpp
 M	src/gui/debugWindow.cpp
 M	src/gui/editControls.cpp
 M	src/gui/editing.cpp
