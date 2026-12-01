@@ -153,6 +153,8 @@ A	extern/dnft-apu/rgdn_unity.cpp
 M	extern/imgui_patched/backends/imgui_impl_sdl2.cpp
 M	extern/imgui_patched/imgui.cpp
 M	extern/imgui_patched/imgui.h
+M	extern/imgui_patched/imgui_internal.h
+M	extern/imgui_patched/imgui_widgets.cpp
 A	extern/vgmmm/README.md
 A	extern/vgmmm/instrument.cpp
 A	extern/vgmmm/pack.cpp
@@ -170,8 +172,16 @@ M	po/pt_BR.po
 A	res/web/fonts/DejaVu-LICENSE.txt
 A	res/web/fonts/DejaVuSansMono-Bold.ttf
 A	res/web/fonts/OFL.txt
+A	res/web/fonts/OpenMPT-LICENSE.txt
 A	res/web/fonts/Oxanium-Bold.ttf
 A	res/web/fonts/Oxanium-Medium.ttf
+A	res/web/fonts/RGPatternFT.ttf
+A	res/web/fonts/RGPatternMPT.ttf
+A	res/web/fonts/RGUIClassic-Bold.ttf
+A	res/web/fonts/RGUIClassic.ttf
+A	res/web/fonts/RGUIWin10-Bold.ttf
+A	res/web/fonts/RGUIWin10.ttf
+A	res/web/fonts/Selawik-LICENSE.txt
 A	scripts/rg-asm6502.py
 A	scripts/rg-asmgb.py
 A	scripts/rg-asmspc.py
