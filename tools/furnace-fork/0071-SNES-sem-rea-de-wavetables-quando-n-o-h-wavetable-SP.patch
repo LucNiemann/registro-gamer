@@ -1,0 +1,72 @@
+From 5d136b44ee8f6cea477f8fe7917d23f93069f2fa Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 20:51:44 -0300
+Subject: [PATCH 71/71] =?UTF-8?q?SNES:=20sem=20=C3=A1rea=20de=20wavetables?=
+ =?UTF-8?q?=20quando=20n=C3=A3o=20h=C3=A1=20wavetable;=20SPC=20comprime=20?=
+ =?UTF-8?q?mais=20(cabe=20m=C3=BAsica=20maior)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/engine/export/spc.cpp    |  6 ++++--
+ src/engine/platform/snes.cpp | 10 ++++++++--
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/src/engine/export/spc.cpp b/src/engine/export/spc.cpp
+index 2a92d0d..4974269 100644
+--- a/src/engine/export/spc.cpp
++++ b/src/engine/export/spc.cpp
+@@ -46,6 +46,8 @@
+ 
+ #define SPC_DRV 0x200
+ #define SPC_TAB 0x400
++// RG: mais tentativas na compressão do registro (32 -> 128: ~2% menor; a música do Torchkas passou a caber)
++#define SPC_PACK_TRIES 128
+ 
+ typedef std::vector<unsigned char> Tok;
+ 
+@@ -297,7 +299,7 @@ void DivExportSPC::run() {
+   size_t nCmds=0, total=0;
+   for (int k=0; k<SPC_STREAMS; k++) {
+     int lo=-1;
+-    sSize[k]=pack(tok[k],loopTok[k],0,3,lo).size();
++    sSize[k]=pack(tok[k],loopTok[k],0,3,lo,2,false,NULL,SPC_PACK_TRIES).size();
+     nCmds+=tok[k].size();
+     total+=sSize[k];
+   }
+@@ -324,7 +326,7 @@ void DivExportSPC::run() {
+   }
+   for (int k=0; k<SPC_STREAMS; k++) {
+     int lo=-1;
+-    std::vector<unsigned char> o=pack(tok[k],loopTok[k],sStart[k],3,lo);
++    std::vector<unsigned char> o=pack(tok[k],loopTok[k],sStart[k],3,lo,2,false,NULL,SPC_PACK_TRIES);
+     if (lo>=0 && loopTick>=0) sLoop[k]=sStart[k]+lo;
+     memcpy(&ram[sStart[k]],o.data(),o.size());
+   }
+diff --git a/src/engine/platform/snes.cpp b/src/engine/platform/snes.cpp
+index 1be3eff..f458012 100644
+--- a/src/engine/platform/snes.cpp
++++ b/src/engine/platform/snes.cpp
+@@ -1026,10 +1026,16 @@ void DivPlatformSNES::renderSamples(int sysID) {
+ 
+   memCompo.entries.push_back(DivMemoryEntry(DIV_MEMORY_RESERVED,"State",-1,0,sampleTableBase));
+   memCompo.entries.push_back(DivMemoryEntry(DIV_MEMORY_RESERVED,"Channel Sample Pointers",-1,sampleTableBase,sampleTableBase+8*4));
+-  memCompo.entries.push_back(DivMemoryEntry(DIV_MEMORY_WAVE_RAM,"Wave RAM",-1,sampleTableBase+8*4,sampleTableBase+8*4+8*9*16));
++  // RG: a área das wavetables (1152 bytes) só é reservada se algum instrumento usa wavetable; música só de samples
++  // (ex.: importada de SPC) ganha esse espaço para os samples e, no SPC exportado, para a música
++  bool rgUsesWave=false;
++  for (int i=0; i<parent->song.insLen; i++) {
++    if (parent->song.ins[i]!=NULL && parent->song.ins[i]->amiga.useWave) rgUsesWave=true;
++  }
++  if (rgUsesWave) memCompo.entries.push_back(DivMemoryEntry(DIV_MEMORY_WAVE_RAM,"Wave RAM",-1,sampleTableBase+8*4,sampleTableBase+8*4+8*9*16));
+ 
+   // skip past sample table and wavetable buffer
+-  size_t memPos=sampleTableBase+8*4+8*9*16;
++  size_t memPos=sampleTableBase+8*4+(rgUsesWave?8*9*16:0);
+   size_t sampleTablePos=memPos;
+   
+   // allocate sample table
+-- 
+2.43.0
+

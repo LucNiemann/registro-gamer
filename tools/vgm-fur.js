@@ -580,6 +580,9 @@
       var det = detectHz(res.midi.events, hz);
       if (det) { hz = det.hz; hzPhase = det.phase; }
     } else if (opts.hz) hz = opts.hz;
+    // RG: música de SNES (SPC): o relógio do SNES só dá 8000/n Hz; com 60,00 Hz o SPC exportado tocava a 60,15
+    // (8000/133) e ia se adiantando 0,25% (um quarto de segundo em 2 min). usa a taxa que o SNES consegue de verdade
+    if (res.format === 'SPC' && !opts.hz) hz = 8000 / Math.max(1, Math.round(8000 / hz));
     var spt = 44100 / hz;
     var pcmData = (typeof RGVGM !== 'undefined' && RGVGM.pcmData) ? RGVGM.pcmData : function () { return null; };
 

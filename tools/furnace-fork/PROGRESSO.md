@@ -430,3 +430,13 @@ Usuário: "importando bem estranho os efeitos". Comparado voz por voz com o game
 - Resultado: mistura 0,773 -> 0,819 (voz 1 0,76 -> 0,87, voz 7 0,50 -> 0,80); SPC exportado tocado no gme 0,756.
 - Regressão 60 VGMs: só 2 mudaram, iguais ou melhores (Game Over 0,304 -> 0,328). Tentativa de estender aos canais de FM/PSG
   melhorou 14 mas piorou 2 (Spidey Loses no SN76489 0,925 -> 0,782; Crystal's Theme no YM2151) — ficou só para sample.
+
+## SPC importado volta a ser SPC (2026-12-01, Torchkas - Introducing)
+Usuário: o original é SPC, o exportado só saía como SNSF ("a música não cabe"). Faltavam 1,3 KB (32.436 de 31.143 livres).
+- O SNES do Furnace reservava 1152 bytes para wavetables mesmo sem nenhum instrumento de wavetable: agora só reserva se
+  algum instrumento usa wavetable (`snes.cpp` renderSamples).
+- Compressão do registro do SPC com mais tentativas (`SPC_PACK_TRIES` 32 -> 128): ~2% menor.
+- Taxa: o relógio do SNES só dá 8000/n Hz; importado a 60,00 Hz, o SPC exportado tocava a 60,15 e se adiantava 0,25%.
+  SPC importado agora usa 8000/round(8000/hz) (60,15 Hz). Atraso original x SPC exportado constante (~30 ms) na música toda.
+- Resultado: Introducing inteiro (2:18) exporta em SPC (66.048 bytes, igual ao original); espectro 0,83 contra o original,
+  estável do começo ao fim. A música não se repete exatamente (o tempo do driver oscila), então não há loop para economizar.
