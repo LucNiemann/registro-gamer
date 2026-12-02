@@ -448,3 +448,10 @@ Usuário: o original é SPC, o exportado só saía como SNSF ("a música não ca
   canais de notas e a linha tocando em ciano (família do ícone do Studio). Usado no logo e na tela de carregamento do
   Tracker, na aba do navegador do Tracker e no botão "Acessar Tracker" do Studio.
 - Studio: o logo do cabeçalho (era o emoji 🎹) agora é o ícone do Studio (chip DIP + onda + teclas).
+- Desafinação (usuário: "parece vibrato o tempo todo, desafinando"): comparando a altura (registrador de pitch) de cada voz
+  do SPC original e do exportado, tique a tique: as vozes saíam ±5 cents. Causas: `splitPitch` zerava afinação fina abaixo
+  de 8/128 de semitom (vozes em uníssono a 10 cents uma da outra batiam); samples de bateria tocados até 25 cents fora da
+  altura natural viravam altura natural; e o E5 de uma nota melódica continuava valendo nas baterias seguintes do canal.
+  Agora: afinação fina exata, limiar 0,01 semitom, E580 antes de bateria. Vozes com 0 cents: 78–98% (antes 16–64%).
+  O vibrato contínuo da voz 6 (22 mil mudanças por minuto no original) fica com degraus de 2 tiques: com 1 tique por
+  linha ficaria perfeito, mas o SPC não cabe (39,5 KB de 32 KB) — fica para estudar.

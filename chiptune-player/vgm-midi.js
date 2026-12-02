@@ -5626,7 +5626,9 @@ var RGMIDI = (function () {
     function clampNote(x) { return Math.max(0, Math.min(noteMax, x)); }
     function panOf(p) { return p < 32 ? 0x10 : p > 96 ? 0x01 : 0x11; }
     function panPcm(p) { var l = Math.round(Math.min(1, (127 - p) / 64) * 15), r = Math.round(Math.min(1, p / 63) * 15); return (l << 4) | r; }
-    function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); if (Math.abs(f) < 8) f = 0; return { b: b, f: f }; }
+    // RG: afinação fina exata (antes: abaixo de 8/128 de semitom = 6 cents virava zero; vozes em uníssono ficavam até 10 cents
+    // uma da outra e batiam, parecendo vibrato/desafinado no SPC do Torchkas)
+    function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); return { b: b, f: f }; }
     for (c = 0; c < L.chans; c++) {
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
       var isAY = F === FAM.ay || F === FAM.ay8930;
@@ -5675,7 +5677,7 @@ var RGMIDI = (function () {
                 drum = !tb || tb.base == null || G.fixed || G.ins === 'rhythm';
                 n = drum ? 60 : e.n;
                 // sample "bateria" tocado fora da altura natural: vira nota com a altura certa (C-4 = altura natural)
-                if (drum && tb && tb.type === 'pcm' && !G.fixed && G.ins !== 'rhythm' && e.dn != null && Math.abs(e.dn) > 0.25) { drum = false; n = 60 + e.dn; }
+                if (drum && tb && tb.type === 'pcm' && !G.fixed && G.ins !== 'rhythm' && e.dn != null && Math.abs(e.dn) > 0.01) { drum = false; n = 60 + e.dn; }
                 vol = G.vol(e.v);
               } else if (e.noise && isSN) {
                 var nm = (e.noise.r === 3 ? 0x10 : 0) | (e.noise.m === 'white' ? 1 : 0);
@@ -5715,6 +5717,8 @@ var RGMIDI = (function () {
             if (d) cl.fx[0xED] = d; else delete cl.fx[0xED];
             delete cl.fx[0xEC];
             if (!drum && p.f !== st.fine) { cl.fx[0xE5] = 0x80 + p.f; st.fine = p.f; }
+            // bateria não escreve afinação, mas a do canal fica valendo (E5 é permanente): volta ao zero
+            else if (drum && st.fine !== 0 && isPCM) { cl.fx[0xE5] = 0x80; st.fine = 0; }
             if (st.leg) { cl.fx[0xEA] = 0; st.leg = false; }
             if (F.pan && e.pan != null && e.k !== 'hit') {
               var pv = F.pan === 'fm' ? panOf(e.pan) : panPcm(e.pan); if (pv !== st.pan) { cl.fx[0x08] = pv; st.pan = pv; }
