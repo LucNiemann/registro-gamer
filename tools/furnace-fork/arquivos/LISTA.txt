@@ -299,6 +299,7 @@ A	src/engine/platform/rgFT.h
 M	src/engine/platform/sms.cpp
 M	src/engine/platform/sms.h
 M	src/engine/platform/snes.cpp
+M	src/engine/platform/snes.h
 M	src/engine/platform/vrc6.cpp
 M	src/engine/platform/vrc6.h
 M	src/engine/platform/ym2608.cpp

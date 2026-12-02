@@ -599,7 +599,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
   var ripP = null, subsP = null;
   function loadRip() {
     if (!ripP) ripP = new Promise(function (ok, no) {
-      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=4';
+      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=5';
       sc.onload = function () { RGRIP().then(ok, no); }; sc.onerror = function () { ripP = null; no(new Error(T('não consegui carregar o leitor','could not load the reader'))); };
       document.head.appendChild(sc);
     });
@@ -673,11 +673,13 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
       var list = subs && subs.length ? subs.map(function (x) { return { i: x[0], name: x[1] || '', ms: x[2] || 0 }; }) : [];
       if (!list.length) for (var k = 0; k < n; k++) list.push({ i: k, name: '', ms: 0 });
       var sel = cur.path === path && cur.trackPicked ? Math.max(0, Math.min(list.length - 1, cur.trackSel || 0)) : 0, tr = list[sel];
-      var ms = tr.ms > 0 ? tr.ms : M._rip_len(tr.i), secs = Math.min(300, ms > 0 ? ms / 1000 + 1 : 150);
+      // grava 2,5 vezes a duração (até 6 min) para achar o loop (introdução + 2 voltas); sem loop, o conversor corta na duração original
+      var ms = tr.ms > 0 ? tr.ms : M._rip_len(tr.i), len0 = ms > 0 ? ms / 1000 + 1 : 150, secs = Math.min(360, Math.max(len0, len0 * 2.5));
       var cnt = M._rip_run(tr.i, secs);
       var R = { log: new Float64Array(M.HEAPF64.buffer, M._rip_log(), cnt * 4).slice(), blob: M.HEAPU8.slice(M._rip_blob(), M._rip_blob() + M._rip_blob_size()), info: {}, seconds: secs };
       ['song', 'game', 'author', 'system'].forEach(function (k2, i) { R.info[k2] = M.UTF8ToString(M._rip_str(tr.i, i)); });
       var res = RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: R });
+      res.cutSeconds = len0;
       res.trackList = list; res.trackSel = sel; res.trackSub = tr.i;
       if (tr.name && list.length > 1) res.info.title = tr.name;
       return res;

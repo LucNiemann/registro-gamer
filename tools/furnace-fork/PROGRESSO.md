@@ -573,3 +573,22 @@ Pedido do usuário: tirar as limitações "vibrato da voz 6" e "resolução de t
    escritas não caem numa grade). Importando a 500 Hz: o som melhora ~1% e o registro vai de 23 para 41 KB (não cabe no
    SPC). Mantido 60,15 Hz; a importação já aceita velocidade de vibrato < 1 (tique rápido).
 Regressão: ida e volta 34/34, 60 VGMs e Warp Room idênticos.
+
+## SNES: troca de sample sem ataque, envelope no meio da nota e loop (2026-12-02)
+- Troca de sample sem KEY ON (o jogo escreve o SRCN com a voz soando; o chip passa para o sample novo no fim do loop):
+  - extrator (`tools/rip-src/rgrip.cpp`): registra a troca e captura o sample novo (chip 13: voz, sample);
+    `fmt-import` vira o comando 0xF1; `vgm-timbres` `sdspSwap` -> evento 'swap' (timbre novo, nota soando);
+  - `vgm-fur`: 'swap' = legato (EAFF) + instrumento novo;
+  - Furnace `snes.cpp`: legato com outro instrumento troca o sample reescrevendo só o diretório (sem KEY ON), como o chip.
+  Torchkas: voz 4 0,972 -> 0,984 (9 trocas nas vozes 1, 4 e 7, que eram os piores trechos).
+- ADSR/GAIN mudados no meio da nota: viram efeitos 15/16 e 20-23 (20 vezes na Torchkas). Escritas de sample/envelope até
+  12 ms antes de um KEY ON são da nota nova (não viram troca na nota velha).
+- Loop: a Torchkas tem introdução de ~95 s e loop de 124,6 s; nunca era achado porque (1) o site gravava só a duração do
+  rótulo (137 s) e (2) o tempo dela escorrega até 2 quadros entre as voltas. Agora:
+  - Tracker/Studio gravam 2,5x a duração (até 6 min; `res.cutSeconds` = duração original) e, sem loop achado, o conversor
+    corta na duração original (como antes);
+  - `detectLoop` roda com ±1 e ±2 quadros; a de ±2 só vale se termina pelo menos 1 s antes (Warp Room igual).
+  Torchkas: loop 109,8 -> 234,5 s.
+- SPC com loop que não cabe nos 64 KB: o exportador corta (sem loop) no maior trecho que cabe e põe fade de 10 s no
+  rótulo, como os SPC ripados; avisa que o SNSF leva a música inteira com loop. Torchkas: SPC de 150 s (140 + fade).
+Regressão: ida e volta 34/34, 60 VGMs e Warp Room idênticos; Torchkas 0,97–0,99 por voz.

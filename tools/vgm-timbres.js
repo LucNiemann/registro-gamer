@@ -1096,6 +1096,19 @@ var RGVGM = (function () {
       this.lastEv = ev; this.lastTb = tbObj;
       this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum, dn: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : null };
     };
+    // RG: troca de sample sem novo ataque (o jogo muda o SRCN do S-DSP no meio da nota): timbre novo, mesma nota soando
+    PCMChan.prototype.swap = function (s, playRate, env) {
+      var o = this.on; if (!o || !s || !REC) return;
+      var drum = s.base == null, note = drum ? 60 : s.base + 12 * Math.log2(playRate / (s.r0 || s.rate));
+      var tbObj = col.add(this.chip + '|pcm|' + s.id + (env ? '|env' + env.join(',') : ''), function () {
+        var x = { type: 'pcm', pcmId: s.id, rate: s.rate, len: s.len, loop: s.loop, base: s.base, drum: s.drum, tune: 0 };
+        if (env) x.env = env.slice();
+        return x;
+      }, this.label, drum ? 0 : note, this.chip);
+      var ev = { c: this.id, t: t, k: 'swap', n: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : note, tb: tbObj };
+      REC.push(ev);
+      o.s = s; o.n = note; o.drum = drum; if (drum) o.dn = ev.n;
+    };
     PCMChan.prototype.keyOff = function (at, auto) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off', auto: !!auto }); this.on = null; };
     var pcmOutOfOrder = false;
     PCMChan.prototype.setRate = function (r) {
@@ -1391,6 +1404,17 @@ var RGVGM = (function () {
         }
         return;
       }
+      if ((a >> 4) < 8 && (a & 15) >= 4 && (a & 15) <= 7) {
+        var vv2 = a >> 4;
+        if (!sdsp.on[vv2] || old === d || t - (sdsp.kt ? sdsp.kt[vv2] : -1e9) < 0.003 * 44100) return;
+        if ((a & 15) === 4) return;   // a troca de sample vem pelo comando 0xF1 (com o sample capturado)
+        // envelope no meio da nota: ADSR (15 00 + 20-23) ou GAIN (15 modo + 16 valor)
+        var r5 = sdsp.r[vv2 * 16 + 5], r6 = sdsp.r[vv2 * 16 + 6], r7 = sdsp.r[vv2 * 16 + 7];
+        if (r5 & 0x80) { sdspFx(vv2, 0x15, 0); sdspFx(vv2, 0x20, r5 & 15); sdspFx(vv2, 0x21, (r5 >> 4) & 7); sdspFx(vv2, 0x22, r6 >> 5); sdspFx(vv2, 0x23, r6 & 31); }
+        else if (r7 & 0x80) { sdspFx(vv2, 0x15, [2, 3, 4, 5][(r7 >> 5) & 3]); sdspFx(vv2, 0x16, r7 & 31); }
+        else { sdspFx(vv2, 0x15, 1); sdspFx(vv2, 0x16, r7 & 127); }
+        return;
+      }
       if (old === d) return;
       if (a === 0x6C) { if ((old ^ d) & 0x20) sdspGfx(0x18, d & 0x20 ? 0 : 1); if ((old ^ d) & 31) sdspGfx(0x1D, d & 31); return; }
       if (a === 0x7D) { sdspGfx(0x19, d & 15); return; }
@@ -1425,13 +1449,24 @@ var RGVGM = (function () {
       }
       if (a === 0x2C || a === 0x3C || a === 0x7D || a === 0x0D || a === 0x6C || (a & 15) === 15) sdspEchoSnap();
     }
+    function sdspSwap(v, idx) {
+      if (!SPCB || !SPCB.smp[idx]) return;
+      var S = SPCB.smp[idx];
+      var s = pcmSample('S-DSP', 'brr' + idx, function () { return brrDecode(SPCB.blob, S.off, S.len, S.loop); }, 32000);
+      if (!s) return;
+      var rate = sdspRate(v); if (rate <= 0) return;
+      if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
+      var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1, (er[0x3D] >> v) & 1, er[0x6C] & 31, (er[0x2D] >> v) & 1, (er[v * 16] & 0x80 ? 16 : 0) | (er[v * 16 + 1] & 0x80 ? 8 : 0)];
+      sdsp.ch[v].swap(s, rate, env);
+      sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
+    }
     function sdspKon(v, idx) {
       if (!sdsp) sdspInit();
       // altura/volume escritos logo antes do KEY ON são da nota nova, não uma mudança da nota que está acabando
       // (virava um blip de altura no fim da nota anterior; teste de ida e volta do SNES, slides)
       if (sdsp.pend) { sdsp.pend.p &= ~(1 << v); sdsp.pend.v &= ~(1 << v); }
       sdspFlush();
-      if (REC) { var cid = sdsp.ch[v].id, lim = t - 0.012 * 44100; for (var q = REC.length - 1; q >= 0 && REC[q].t >= lim; q--) if (REC[q].c === cid && (REC[q].k === 'pitch' || REC[q].k === 'vol' || REC[q].k === 'pan')) REC.splice(q, 1); }
+      if (REC) { var cid = sdsp.ch[v].id, lim = t - 0.012 * 44100; for (var q = REC.length - 1; q >= 0 && REC[q].t >= lim; q--) if (REC[q].c === cid && (REC[q].k === 'pitch' || REC[q].k === 'vol' || REC[q].k === 'pan' || REC[q].k === 'swap' || (REC[q].k === 'fx' && !REC[q].g && REC[q].fx >= 0x15 && REC[q].fx <= 0x23))) REC.splice(q, 1); }
       if (!SPCB || !SPCB.smp[idx]) return;
       var S = SPCB.smp[idx];
       var s = pcmSample('S-DSP', 'brr' + idx, function () { return brrDecode(SPCB.blob, S.off, S.len, S.loop); }, 32000);
@@ -1442,6 +1477,7 @@ var RGVGM = (function () {
       // envelope da voz (ADSR1, ADSR2, GAIN) e se ela vai para o eco (EON): fazem parte do timbre
       var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1, (er[0x3D] >> v) & 1, er[0x6C] & 31, (er[0x2D] >> v) & 1, (er[v * 16] & 0x80 ? 16 : 0) | (er[v * 16 + 1] & 0x80 ? 8 : 0)];   // + modulação de altura (PMON) e inversão (volume negativo)   // + ruído (NON) e a frequência do ruído (FLG)
       sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1; sdsp.ended &= ~(1 << v);
+      if (!sdsp.kt) sdsp.kt = [0, 0, 0, 0, 0, 0, 0, 0]; sdsp.kt[v] = t;
       if (sdsp.ch[v].lastEv) sdsp.ch[v].lastEv.lr = vv.lr;   // volume esquerda/direita exato (o pan 0-127 arredonda)
       if (sdsp.ch[v].on) sdsp.ch[v].on.lr = vv.lr;
       sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;   // sample sem loop: a voz cala no fim
@@ -2640,7 +2676,8 @@ var RGVGM = (function () {
         if (c === 0xB2) { if (PW && !(b[p + 1] & 0x80)) pwmWrite(b[p + 1] >> 4, ((b[p + 1] & 15) << 8) | b[p + 2]); p += 3; continue; }
         if (c === 0xD2) { if (scc && !(b[p + 1] & 0x80)) sccWrite(b[p + 1] & 0x7F, b[p + 2], b[p + 3]); p += 4; continue; }
         if (c === 0xD9) { sdspWrite(b[p + 2], b[p + 3]); p += 4; continue; }                                   // S-DSP do SNES (comando próprio, vindo de SPC)
-        if (c === 0xF0) { sdspKon(b[p + 1] & 7, b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }              // S-DSP: voz liga com o sample n
+        if (c === 0xF0) { sdspKon(b[p + 1] & 7, b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
+        if (c === 0xF1) { if (sdsp && sdsp.on[b[p + 1] & 7] && t - (sdsp.kt ? sdsp.kt[b[p + 1] & 7] : -1e9) >= 0.003 * 44100) sdspSwap(b[p + 1] & 7, b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }   // S-DSP: troca de sample sem KEY ON              // S-DSP: voz liga com o sample n
         if (c === 0xD7) { if (!vrc6) vrc6Init(); vrc6Write(b[p + 2], b[p + 3]); p += 4; continue; }      // VRC6 (comando próprio, vindo de NSF)
         if (c === 0xD8) { if (!n163) n163Init(); n163.ram[b[p + 2] & 127] = b[p + 3]; p += 4; continue; }
         if (c === 0xE2) { psxWrite(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }     // SPU do PlayStation (vindo de PSF)

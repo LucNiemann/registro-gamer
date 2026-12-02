@@ -515,7 +515,7 @@
   // procura onde a música passa a se repetir: o período P (em quadros) e o começo T0 em que, dali até o fim da gravação,
   // os ataques das notas (canal + instrumento + nota) em f e f+P são os mesmos (até 1% de diferença).
   // devolve { start: T0, end: T0 + P } em quadros, ou null.
-  function detectLoop(per, nF, hz) {
+  function detectLoop(per, nF, hz, dbg, tol2) {
     // eventos: quadro + chave (canal.instrumento.nota)
     var evs = [], sig = new Map();
     per.forEach(function (l, ch) {
@@ -523,7 +523,7 @@
         if (x.e.k !== 'on' && x.e.k !== 'hit') return;
         if (x.f < 0 || x.f > nF) return;
         // sem o canal: o driver do jogo escolhe a voz livre na hora, a mesma nota pode cair noutra voz na volta seguinte
-        var k = (x.ins == null ? 'c' + ch : x.ins) + '.' + (x.e.n == null ? '' : Math.round(x.e.n * 4));
+        var k = (typeof self !== 'undefined' && self.RG_LOOPKEY === 'n' ? '' : (x.ins == null ? 'c' + ch : x.ins)) + '.' + (x.e.n == null ? '' : Math.round(x.e.n * 4));
         evs.push({ f: x.f, k: k });
         var o = sig.get(x.f); if (o) o.push(k); else sig.set(x.f, [k]);
       });
@@ -538,12 +538,13 @@
       var m = 0, tot = 0;
       for (var f = 0; f + P <= F; f++) {
         var a1 = H[f]; if (!a1) continue; tot++;
-        if (H[f + P] === a1 || H[f + P - 1] === a1 || H[f + P + 1] === a1) m++;
+        if (H[f + P] === a1 || H[f + P - 1] === a1 || H[f + P + 1] === a1 || (tol2 && (H[f + P - 2] === a1 || H[f + P + 2] === a1))) m++;
       }
       if (tot >= 20) cand.push({ P: P, r: m / tot });
     }
     cand.sort(function (a, b) { return b.r - a.r; });
     cand = cand.slice(0, 12);
+    if (dbg) dbg('cand', cand.slice(0, 6), 'evs', evs.length, 'F', F);
     // 2ª passada (exata): evento por evento, de trás para frente; T0 = o começo mais cedo com quase tudo igual
     var has = new Set(); evs.forEach(function (e) { has.add(e.f + '|' + e.k); });
     evs.sort(function (a, b) { return b.f - a.f; });
@@ -552,10 +553,11 @@
       var P = c.P, mis = 0, mat = 0, T0 = -1, okMat = 0;
       for (var q = 0; q < evs.length; q++) {
         var e = evs[q]; if (e.f + P > F) continue;
-        if (has.has((e.f + P) + '|' + e.k) || has.has((e.f + P - 1) + '|' + e.k) || has.has((e.f + P + 1) + '|' + e.k)) mat++; else mis++;
+        if (has.has((e.f + P) + '|' + e.k) || has.has((e.f + P - 1) + '|' + e.k) || has.has((e.f + P + 1) + '|' + e.k) || (tol2 && (has.has((e.f + P - 2) + '|' + e.k) || has.has((e.f + P + 2) + '|' + e.k)))) mat++; else mis++;
         if (mis <= mat * 0.02 + 2) { T0 = e.f; okMat = mat; }
         else if (mis > mat * 0.1 + 10) break;
       }
+      if (dbg) dbg('P', P, 'T0', T0, 'okMat', okMat, 'mat', mat, 'mis', mis);
       if (T0 < 0 || okMat < 30) return;
       var covered = F - P - T0;
       if (covered < P * 0.5) return;
@@ -831,7 +833,7 @@
     for (c = 0; c < L.chans; c++) per[c].forEach(function (x) {
       var e = x.e;
       if (e.k === 'hit') x.ins = hitIns(e.id);
-      else if (e.k === 'on') x.ins = insFor(e.tb, L.fam[c], c);
+      else if (e.k === 'on' || e.k === 'swap') x.ins = insFor(e.tb, L.fam[c], c);
     });
     if (smpList.length > 255) throw new Error(tr('Samples demais para um módulo (', 'Too many samples for one module (') + smpList.length + ').');
     if (insList.length > 255) {
@@ -935,10 +937,15 @@
     if (!(res.loopSamples > 0) && res.format && res.format !== 'S98' && res.format !== 'VGM' && !opts.noAutoLoop) {
       var nF0 = 0; per.forEach(function (l) { if (l.length) nF0 = Math.max(nF0, l[l.length - 1].f + 1); });
       nF0 = Math.max(nF0, Math.ceil((res.totalSamples || 0) / spt));
-      autoLoop = detectLoop(per, nF0, hz);
+      // ±1 quadro primeiro (como sempre); se não achar, ±2: drivers com tempo acumulado, sem grade fixa (Torchkas: as
+      // notas escorregam até 2 quadros de uma volta para a outra e o loop nunca era achado)
+      var lp1 = detectLoop(per, nF0, hz, opts.dbgLoop, false), lp2 = detectLoop(per, nF0, hz, opts.dbgLoop, true);
+      autoLoop = !lp1 ? lp2 : (lp2 && lp2.end < lp1.end - hz) ? lp2 : lp1;   // a de ±2 só se termina bem antes
     }
     var totalF = Math.ceil((res.totalSamples || 0) / spt);
     per.forEach(function (l) { if (l.length) totalF = Math.max(totalF, l[l.length - 1].f + 1); });
+    // gravação mais longa que a música (para achar o loop): sem loop, termina na duração original
+    if (!autoLoop && res.cutSeconds > 0) totalF = Math.min(totalF, Math.ceil(res.cutSeconds * hz));
 
     // quadros por linha: o maior R em que quase não há duas notas na mesma linha do mesmo canal
     var onsets = per.map(function (l, ch) { var sh = L.fam[ch].early || 0; return l.filter(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; }).map(function (x) { return Math.max(0, x.f - sh); }); });
@@ -1244,6 +1251,17 @@
             else if (seenOn || hasVol) lastVol = v2; // depois da nota/1º volume: vale na linha seguinte
             else if (!hasOn) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; }
             else lastVol = v2;
+          } else if (e.k === 'swap') {
+            // troca de sample sem novo ataque: instrumento novo com legato (o Furnace reescreve só o diretório do SNES)
+            if (x.ins == null || seenOn) return;
+            var sm1 = insList[x.ins] && insList[x.ins].x.smp != null ? smpList[insList[x.ins].x.smp] : null;
+            if (sm1 && F.pan === 'lr') { snesC4Real = sm1.c4 || sm1.rate; snesC4 = Math.round(snesC4Real * 8363 / 8372); }
+            var psw = splitPitch(e.n + st.add);
+            if (!st.leg) { cl.fx[0xEA] = 0xFF; st.leg = true; }
+            cl.ins = x.ins; cl.note = clampNote(psw.b + st.nOff); st.note = psw.b;
+            if (psw.f !== st.fine) { cl.fx[0xE5] = 0x80 + psw.f; st.fine = psw.f; }
+            if (d) { cl.fx[0xED] = d; cl.d = d; }
+            st.fx = {}; hasPitch = true; lastPitch = null;
           } else if (e.k === 'fx') {
             // ajuste do chip na hora (S-DSP): globais guardam o estado do sistema todo; por voz, o do canal
             var fst = e.g ? gfxState : st.fx;

@@ -1274,6 +1274,7 @@ var RGFMT_MAKE = function (api) {
         V.at(L[i * 4]);
         if (c6 === 9) V.put(0xD9, 0, L[i * 4 + 2], L[i * 4 + 3]);
         else if (c6 === 10) V.put(0xF0, L[i * 4 + 2], L[i * 4 + 3] & 255, L[i * 4 + 3] >> 8, 0);
+        else if (c6 === 13) V.put(0xF1, L[i * 4 + 2], L[i * 4 + 3] & 255, L[i * 4 + 3] >> 8, 0);   // S-DSP: troca de sample sem KEY ON
       }
       var spc = { blob: R.blob, smp: smp };
       if (b.length >= 0x2E && b[0x23] === 0x1A) {   // ID666: título, jogo, autor
@@ -2473,6 +2474,19 @@ var RGVGM = (function () {
       this.lastEv = ev; this.lastTb = tbObj;
       this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum, dn: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : null };
     };
+    // RG: troca de sample sem novo ataque (o jogo muda o SRCN do S-DSP no meio da nota): timbre novo, mesma nota soando
+    PCMChan.prototype.swap = function (s, playRate, env) {
+      var o = this.on; if (!o || !s || !REC) return;
+      var drum = s.base == null, note = drum ? 60 : s.base + 12 * Math.log2(playRate / (s.r0 || s.rate));
+      var tbObj = col.add(this.chip + '|pcm|' + s.id + (env ? '|env' + env.join(',') : ''), function () {
+        var x = { type: 'pcm', pcmId: s.id, rate: s.rate, len: s.len, loop: s.loop, base: s.base, drum: s.drum, tune: 0 };
+        if (env) x.env = env.slice();
+        return x;
+      }, this.label, drum ? 0 : note, this.chip);
+      var ev = { c: this.id, t: t, k: 'swap', n: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : note, tb: tbObj };
+      REC.push(ev);
+      o.s = s; o.n = note; o.drum = drum; if (drum) o.dn = ev.n;
+    };
     PCMChan.prototype.keyOff = function (at, auto) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off', auto: !!auto }); this.on = null; };
     var pcmOutOfOrder = false;
     PCMChan.prototype.setRate = function (r) {
@@ -2768,6 +2782,17 @@ var RGVGM = (function () {
         }
         return;
       }
+      if ((a >> 4) < 8 && (a & 15) >= 4 && (a & 15) <= 7) {
+        var vv2 = a >> 4;
+        if (!sdsp.on[vv2] || old === d || t - (sdsp.kt ? sdsp.kt[vv2] : -1e9) < 0.003 * 44100) return;
+        if ((a & 15) === 4) return;   // a troca de sample vem pelo comando 0xF1 (com o sample capturado)
+        // envelope no meio da nota: ADSR (15 00 + 20-23) ou GAIN (15 modo + 16 valor)
+        var r5 = sdsp.r[vv2 * 16 + 5], r6 = sdsp.r[vv2 * 16 + 6], r7 = sdsp.r[vv2 * 16 + 7];
+        if (r5 & 0x80) { sdspFx(vv2, 0x15, 0); sdspFx(vv2, 0x20, r5 & 15); sdspFx(vv2, 0x21, (r5 >> 4) & 7); sdspFx(vv2, 0x22, r6 >> 5); sdspFx(vv2, 0x23, r6 & 31); }
+        else if (r7 & 0x80) { sdspFx(vv2, 0x15, [2, 3, 4, 5][(r7 >> 5) & 3]); sdspFx(vv2, 0x16, r7 & 31); }
+        else { sdspFx(vv2, 0x15, 1); sdspFx(vv2, 0x16, r7 & 127); }
+        return;
+      }
       if (old === d) return;
       if (a === 0x6C) { if ((old ^ d) & 0x20) sdspGfx(0x18, d & 0x20 ? 0 : 1); if ((old ^ d) & 31) sdspGfx(0x1D, d & 31); return; }
       if (a === 0x7D) { sdspGfx(0x19, d & 15); return; }
@@ -2802,13 +2827,24 @@ var RGVGM = (function () {
       }
       if (a === 0x2C || a === 0x3C || a === 0x7D || a === 0x0D || a === 0x6C || (a & 15) === 15) sdspEchoSnap();
     }
+    function sdspSwap(v, idx) {
+      if (!SPCB || !SPCB.smp[idx]) return;
+      var S = SPCB.smp[idx];
+      var s = pcmSample('S-DSP', 'brr' + idx, function () { return brrDecode(SPCB.blob, S.off, S.len, S.loop); }, 32000);
+      if (!s) return;
+      var rate = sdspRate(v); if (rate <= 0) return;
+      if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
+      var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1, (er[0x3D] >> v) & 1, er[0x6C] & 31, (er[0x2D] >> v) & 1, (er[v * 16] & 0x80 ? 16 : 0) | (er[v * 16 + 1] & 0x80 ? 8 : 0)];
+      sdsp.ch[v].swap(s, rate, env);
+      sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
+    }
     function sdspKon(v, idx) {
       if (!sdsp) sdspInit();
       // altura/volume escritos logo antes do KEY ON são da nota nova, não uma mudança da nota que está acabando
       // (virava um blip de altura no fim da nota anterior; teste de ida e volta do SNES, slides)
       if (sdsp.pend) { sdsp.pend.p &= ~(1 << v); sdsp.pend.v &= ~(1 << v); }
       sdspFlush();
-      if (REC) { var cid = sdsp.ch[v].id, lim = t - 0.012 * 44100; for (var q = REC.length - 1; q >= 0 && REC[q].t >= lim; q--) if (REC[q].c === cid && (REC[q].k === 'pitch' || REC[q].k === 'vol' || REC[q].k === 'pan')) REC.splice(q, 1); }
+      if (REC) { var cid = sdsp.ch[v].id, lim = t - 0.012 * 44100; for (var q = REC.length - 1; q >= 0 && REC[q].t >= lim; q--) if (REC[q].c === cid && (REC[q].k === 'pitch' || REC[q].k === 'vol' || REC[q].k === 'pan' || REC[q].k === 'swap' || (REC[q].k === 'fx' && !REC[q].g && REC[q].fx >= 0x15 && REC[q].fx <= 0x23))) REC.splice(q, 1); }
       if (!SPCB || !SPCB.smp[idx]) return;
       var S = SPCB.smp[idx];
       var s = pcmSample('S-DSP', 'brr' + idx, function () { return brrDecode(SPCB.blob, S.off, S.len, S.loop); }, 32000);
@@ -2819,6 +2855,7 @@ var RGVGM = (function () {
       // envelope da voz (ADSR1, ADSR2, GAIN) e se ela vai para o eco (EON): fazem parte do timbre
       var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1, (er[0x3D] >> v) & 1, er[0x6C] & 31, (er[0x2D] >> v) & 1, (er[v * 16] & 0x80 ? 16 : 0) | (er[v * 16 + 1] & 0x80 ? 8 : 0)];   // + modulação de altura (PMON) e inversão (volume negativo)   // + ruído (NON) e a frequência do ruído (FLG)
       sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1; sdsp.ended &= ~(1 << v);
+      if (!sdsp.kt) sdsp.kt = [0, 0, 0, 0, 0, 0, 0, 0]; sdsp.kt[v] = t;
       if (sdsp.ch[v].lastEv) sdsp.ch[v].lastEv.lr = vv.lr;   // volume esquerda/direita exato (o pan 0-127 arredonda)
       if (sdsp.ch[v].on) sdsp.ch[v].on.lr = vv.lr;
       sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;   // sample sem loop: a voz cala no fim
@@ -4017,7 +4054,8 @@ var RGVGM = (function () {
         if (c === 0xB2) { if (PW && !(b[p + 1] & 0x80)) pwmWrite(b[p + 1] >> 4, ((b[p + 1] & 15) << 8) | b[p + 2]); p += 3; continue; }
         if (c === 0xD2) { if (scc && !(b[p + 1] & 0x80)) sccWrite(b[p + 1] & 0x7F, b[p + 2], b[p + 3]); p += 4; continue; }
         if (c === 0xD9) { sdspWrite(b[p + 2], b[p + 3]); p += 4; continue; }                                   // S-DSP do SNES (comando próprio, vindo de SPC)
-        if (c === 0xF0) { sdspKon(b[p + 1] & 7, b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }              // S-DSP: voz liga com o sample n
+        if (c === 0xF0) { sdspKon(b[p + 1] & 7, b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
+        if (c === 0xF1) { if (sdsp && sdsp.on[b[p + 1] & 7] && t - (sdsp.kt ? sdsp.kt[b[p + 1] & 7] : -1e9) >= 0.003 * 44100) sdspSwap(b[p + 1] & 7, b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }   // S-DSP: troca de sample sem KEY ON              // S-DSP: voz liga com o sample n
         if (c === 0xD7) { if (!vrc6) vrc6Init(); vrc6Write(b[p + 2], b[p + 3]); p += 4; continue; }      // VRC6 (comando próprio, vindo de NSF)
         if (c === 0xD8) { if (!n163) n163Init(); n163.ram[b[p + 2] & 127] = b[p + 3]; p += 4; continue; }
         if (c === 0xE2) { psxWrite(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }     // SPU do PlayStation (vindo de PSF)
@@ -5364,7 +5402,7 @@ var RGMIDI = (function () {
   // procura onde a música passa a se repetir: o período P (em quadros) e o começo T0 em que, dali até o fim da gravação,
   // os ataques das notas (canal + instrumento + nota) em f e f+P são os mesmos (até 1% de diferença).
   // devolve { start: T0, end: T0 + P } em quadros, ou null.
-  function detectLoop(per, nF, hz) {
+  function detectLoop(per, nF, hz, dbg, tol2) {
     // eventos: quadro + chave (canal.instrumento.nota)
     var evs = [], sig = new Map();
     per.forEach(function (l, ch) {
@@ -5372,7 +5410,7 @@ var RGMIDI = (function () {
         if (x.e.k !== 'on' && x.e.k !== 'hit') return;
         if (x.f < 0 || x.f > nF) return;
         // sem o canal: o driver do jogo escolhe a voz livre na hora, a mesma nota pode cair noutra voz na volta seguinte
-        var k = (x.ins == null ? 'c' + ch : x.ins) + '.' + (x.e.n == null ? '' : Math.round(x.e.n * 4));
+        var k = (typeof self !== 'undefined' && self.RG_LOOPKEY === 'n' ? '' : (x.ins == null ? 'c' + ch : x.ins)) + '.' + (x.e.n == null ? '' : Math.round(x.e.n * 4));
         evs.push({ f: x.f, k: k });
         var o = sig.get(x.f); if (o) o.push(k); else sig.set(x.f, [k]);
       });
@@ -5387,12 +5425,13 @@ var RGMIDI = (function () {
       var m = 0, tot = 0;
       for (var f = 0; f + P <= F; f++) {
         var a1 = H[f]; if (!a1) continue; tot++;
-        if (H[f + P] === a1 || H[f + P - 1] === a1 || H[f + P + 1] === a1) m++;
+        if (H[f + P] === a1 || H[f + P - 1] === a1 || H[f + P + 1] === a1 || (tol2 && (H[f + P - 2] === a1 || H[f + P + 2] === a1))) m++;
       }
       if (tot >= 20) cand.push({ P: P, r: m / tot });
     }
     cand.sort(function (a, b) { return b.r - a.r; });
     cand = cand.slice(0, 12);
+    if (dbg) dbg('cand', cand.slice(0, 6), 'evs', evs.length, 'F', F);
     // 2ª passada (exata): evento por evento, de trás para frente; T0 = o começo mais cedo com quase tudo igual
     var has = new Set(); evs.forEach(function (e) { has.add(e.f + '|' + e.k); });
     evs.sort(function (a, b) { return b.f - a.f; });
@@ -5401,10 +5440,11 @@ var RGMIDI = (function () {
       var P = c.P, mis = 0, mat = 0, T0 = -1, okMat = 0;
       for (var q = 0; q < evs.length; q++) {
         var e = evs[q]; if (e.f + P > F) continue;
-        if (has.has((e.f + P) + '|' + e.k) || has.has((e.f + P - 1) + '|' + e.k) || has.has((e.f + P + 1) + '|' + e.k)) mat++; else mis++;
+        if (has.has((e.f + P) + '|' + e.k) || has.has((e.f + P - 1) + '|' + e.k) || has.has((e.f + P + 1) + '|' + e.k) || (tol2 && (has.has((e.f + P - 2) + '|' + e.k) || has.has((e.f + P + 2) + '|' + e.k)))) mat++; else mis++;
         if (mis <= mat * 0.02 + 2) { T0 = e.f; okMat = mat; }
         else if (mis > mat * 0.1 + 10) break;
       }
+      if (dbg) dbg('P', P, 'T0', T0, 'okMat', okMat, 'mat', mat, 'mis', mis);
       if (T0 < 0 || okMat < 30) return;
       var covered = F - P - T0;
       if (covered < P * 0.5) return;
@@ -5680,7 +5720,7 @@ var RGMIDI = (function () {
     for (c = 0; c < L.chans; c++) per[c].forEach(function (x) {
       var e = x.e;
       if (e.k === 'hit') x.ins = hitIns(e.id);
-      else if (e.k === 'on') x.ins = insFor(e.tb, L.fam[c], c);
+      else if (e.k === 'on' || e.k === 'swap') x.ins = insFor(e.tb, L.fam[c], c);
     });
     if (smpList.length > 255) throw new Error(tr('Samples demais para um módulo (', 'Too many samples for one module (') + smpList.length + ').');
     if (insList.length > 255) {
@@ -5784,10 +5824,15 @@ var RGMIDI = (function () {
     if (!(res.loopSamples > 0) && res.format && res.format !== 'S98' && res.format !== 'VGM' && !opts.noAutoLoop) {
       var nF0 = 0; per.forEach(function (l) { if (l.length) nF0 = Math.max(nF0, l[l.length - 1].f + 1); });
       nF0 = Math.max(nF0, Math.ceil((res.totalSamples || 0) / spt));
-      autoLoop = detectLoop(per, nF0, hz);
+      // ±1 quadro primeiro (como sempre); se não achar, ±2: drivers com tempo acumulado, sem grade fixa (Torchkas: as
+      // notas escorregam até 2 quadros de uma volta para a outra e o loop nunca era achado)
+      var lp1 = detectLoop(per, nF0, hz, opts.dbgLoop, false), lp2 = detectLoop(per, nF0, hz, opts.dbgLoop, true);
+      autoLoop = !lp1 ? lp2 : (lp2 && lp2.end < lp1.end - hz) ? lp2 : lp1;   // a de ±2 só se termina bem antes
     }
     var totalF = Math.ceil((res.totalSamples || 0) / spt);
     per.forEach(function (l) { if (l.length) totalF = Math.max(totalF, l[l.length - 1].f + 1); });
+    // gravação mais longa que a música (para achar o loop): sem loop, termina na duração original
+    if (!autoLoop && res.cutSeconds > 0) totalF = Math.min(totalF, Math.ceil(res.cutSeconds * hz));
 
     // quadros por linha: o maior R em que quase não há duas notas na mesma linha do mesmo canal
     var onsets = per.map(function (l, ch) { var sh = L.fam[ch].early || 0; return l.filter(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; }).map(function (x) { return Math.max(0, x.f - sh); }); });
@@ -6093,6 +6138,17 @@ var RGMIDI = (function () {
             else if (seenOn || hasVol) lastVol = v2; // depois da nota/1º volume: vale na linha seguinte
             else if (!hasOn) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; }
             else lastVol = v2;
+          } else if (e.k === 'swap') {
+            // troca de sample sem novo ataque: instrumento novo com legato (o Furnace reescreve só o diretório do SNES)
+            if (x.ins == null || seenOn) return;
+            var sm1 = insList[x.ins] && insList[x.ins].x.smp != null ? smpList[insList[x.ins].x.smp] : null;
+            if (sm1 && F.pan === 'lr') { snesC4Real = sm1.c4 || sm1.rate; snesC4 = Math.round(snesC4Real * 8363 / 8372); }
+            var psw = splitPitch(e.n + st.add);
+            if (!st.leg) { cl.fx[0xEA] = 0xFF; st.leg = true; }
+            cl.ins = x.ins; cl.note = clampNote(psw.b + st.nOff); st.note = psw.b;
+            if (psw.f !== st.fine) { cl.fx[0xE5] = 0x80 + psw.f; st.fine = psw.f; }
+            if (d) { cl.fx[0xED] = d; cl.d = d; }
+            st.fx = {}; hasPitch = true; lastPitch = null;
           } else if (e.k === 'fx') {
             // ajuste do chip na hora (S-DSP): globais guardam o estado do sistema todo; por voz, o do canal
             var fst = e.g ? gfxState : st.fx;

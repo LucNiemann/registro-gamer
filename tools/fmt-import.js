@@ -1048,6 +1048,7 @@ var RGFMT_MAKE = function (api) {
         V.at(L[i * 4]);
         if (c6 === 9) V.put(0xD9, 0, L[i * 4 + 2], L[i * 4 + 3]);
         else if (c6 === 10) V.put(0xF0, L[i * 4 + 2], L[i * 4 + 3] & 255, L[i * 4 + 3] >> 8, 0);
+        else if (c6 === 13) V.put(0xF1, L[i * 4 + 2], L[i * 4 + 3] & 255, L[i * 4 + 3] >> 8, 0);   // S-DSP: troca de sample sem KEY ON
       }
       var spc = { blob: R.blob, smp: smp };
       if (b.length >= 0x2E && b[0x23] === 0x1A) {   // ID666: título, jogo, autor

@@ -1,7 +1,7 @@
 From d37521ebe047d99ccc41db3bfdf7b73704e1a13b Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 01:39:54 -0300
-Subject: [PATCH 59/73] Piano roll: altura real dos efeitos desenhada nas notas
+Subject: [PATCH 59/74] Piano roll: altura real dos efeitos desenhada nas notas
  e janela de propriedades/efeitos da nota (duplo clique)
 
 ---

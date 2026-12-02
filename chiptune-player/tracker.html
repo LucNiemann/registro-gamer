@@ -179,7 +179,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   var T = window.rgT;
 
   // versão do programa: muda a cada atualização, para o navegador não ficar com o Tracker antigo guardado
-  var RG_VER = window.RG_VER = '20261202b';
+  var RG_VER = window.RG_VER = '20261202c';
   window.Module = {
     locateFile: function (p) { return p + '?v=' + RG_VER; },
     canvas: $('canvas'),
@@ -236,7 +236,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   var ripP = null, subsP = null;
   function loadRip() {
     if (!ripP) ripP = new Promise(function (ok, no) {
-      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=4';
+      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=5';
       sc.onload = function () { RGRIP().then(ok, no); }; sc.onerror = function () { ripP = null; no(new Error(T('não consegui carregar o leitor','could not load the reader'))); };
       document.head.appendChild(sc);
     });
@@ -309,11 +309,13 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
       if (n < 0) throw new Error(T('formato não reconhecido','unknown format'));
       var i = Math.max(0, Math.min(n - 1, trk >= 0 ? trk : 0));
       var info = subs && subs.filter(function (x) { return x[0] === i; })[0];
-      var ms = info && info[2] > 0 ? info[2] : M._rip_len(i), secs = Math.min(300, ms > 0 ? ms / 1000 + 1 : 150);
+      // grava 2,5 vezes a duração (até 6 min) para achar o loop (introdução + 2 voltas); sem loop, o conversor corta na duração original
+      var ms = info && info[2] > 0 ? info[2] : M._rip_len(i), len0 = ms > 0 ? ms / 1000 + 1 : 150, secs = Math.min(360, Math.max(len0, len0 * 2.5));
       var cnt = M._rip_run(i, secs);
       var R = { log: ripLog(M, cnt), blob: ripBlob(M), info: {}, seconds: secs };
       ['song', 'game', 'author', 'system'].forEach(function (k2, j) { R.info[k2] = M.UTF8ToString(M._rip_str(i, j)); });
       var res = RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: R });
+      res.cutSeconds = len0;
       if (info && info[1] && n > 1) res.info.title = info[1];
       return res;
     });
@@ -755,7 +757,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   window.addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 })();
 </script>
-<script src="vgm-midi.js?v=20261202i"></script>
+<script src="vgm-midi.js?v=20261202j"></script>
 <script>document.write('<script src="furnace.js?v=' + window.RG_VER + '"><\/script>');</script>
 <script src="rg-stats.js" data-site="studio" async></script>
 </body>

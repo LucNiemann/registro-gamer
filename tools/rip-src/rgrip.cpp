@@ -28,14 +28,23 @@ extern "C" void rg_log(int chip, int addr, int data, double clk) {
   L.push_back((rg_base + clk) / rg_rate); L.push_back(chip); L.push_back(addr); L.push_back(data);
 }
 // SPC: escrita no DSP; no KEY ON, guarda o sample BRR que a voz vai tocar (do jeito que está na RAM agora)
+static int rg_spc_cap(const unsigned char* ram, const Spc_Dsp* dsp, int srcn, double clk);
 extern "C" void rg_spc_write(const unsigned char* ram, const void* dspv, double clk, int reg, int data) {
   const Spc_Dsp* dsp = (const Spc_Dsp*) dspv;
   rg_log(9, reg, data, clk);
+  // RG: troca de sample sem KEY ON (SRCN escrito com a voz soando): guarda o sample novo e avisa (chip 13: voz, sample)
+  if ((reg & 15) == 4 && (reg >> 4) < 8) { rg_log(13, reg >> 4, rg_spc_cap(ram, dsp, data, clk), clk); return; }
   if (reg != 0x4C || !data) return;
-  int dir = dsp->read(0x5D) * 0x100;
   for (int v = 0; v < 8; v++) {
     if (!(data & (1 << v))) continue;
-    int srcn = dsp->read(v * 16 + 4), e = (dir + srcn * 4) & 0xFFFF;
+    rg_log(10, v, rg_spc_cap(ram, dsp, dsp->read(v * 16 + 4), clk), clk);
+  }
+}
+// sample BRR do SRCN (do jeito que está na RAM agora); devolve o número dele no BLOB
+static int rg_spc_cap(const unsigned char* ram, const Spc_Dsp* dsp, int srcn, double clk) {
+  int dir = dsp->read(0x5D) * 0x100;
+  {
+    int e = (dir + srcn * 4) & 0xFFFF;
     int start = ram[e] | (ram[(e + 1) & 0xFFFF] << 8), loop = ram[(e + 2) & 0xFFFF] | (ram[(e + 3) & 0xFFFF] << 8);
     int len = 0; uint32_t h = 2166136261u;
     while (len < 0x10000) {
@@ -52,7 +61,7 @@ extern "C" void rg_spc_write(const unsigned char* ram, const void* dspv, double 
       SMPS.push_back(s); id = (int)SMPS.size() - 1;
       rg_log(11, id, s.blobOff, clk); rg_log(12, len, (loop - start) & 0xFFFF, clk);
     }
-    rg_log(10, v, id, clk);
+    return id;
   }
 }
 // bytes avulsos (sample do DPCM): vão para o BLOB; o registro diz onde estão
@@ -67,7 +76,8 @@ extern "C" void rg_spc_dump(const void* dspv) {
 }
 
 // ── PSF (PlayStation): registradores do SPU; no KEY ON, guarda o sample ADPCM da voz (do jeito que está na RAM do SPU) ──
-extern "C" { double rg_spu_samples = 0; }
+extern "C" { double rg_spu_samples = 0; uint32_t rg_voice_mask = 0xFFFFFF; }
+extern "C" EMSCRIPTEN_KEEPALIVE void rip_voice_mask(unsigned m) { rg_voice_mask = m; }
 static uint16_t PSXR[256];
 static PSX_STATE* PSX = 0;
 static std::vector<short> AUD; static int KEEPAUD = 0;
