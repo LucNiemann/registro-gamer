@@ -472,3 +472,22 @@ Canal 5: 0 cents 52% -> 87% (o resto é o arredondamento de 2 tiques por linha);
   que o vibrato começa (o driver espera ~0,45 s). Torchkas canal 6: triângulo de -654..-594 cents no original, -648..-594 no
   SPC exportado, liso a cada tique (antes degraus de 2 tiques, ±25). E cabe no SPC (o vibrato periódico comprime bem).
   Regressão: 60 VGMs idênticos; Warp Room 0,957 -> 0,959.
+
+## SPC: volume desnivelado (2026-12-02)
+Usuário: "o original soa um pouquinho maior; o convertido dá uma aumentada, de repente diminui". Medido voz a voz (RMS a
+cada 4 s, original x exportado). Causas, nas duas etapas:
+- Importação (`vgm-timbres.js` / `vgm-fur.js`):
+  - volume na escala 0-74 e pan em nibble: volume agora é o do registrador (0-127, lado maior) e o pan é esquerda/direita
+    exato (81xx/82xx), com o valor escolhido para que as contas inteiras do Furnace (vol*pan/127 truncado) deem o volume
+    original (antes 3 virava 2 nos volumes baixos);
+  - o limiar de 2% em `setVol` jogava fora o último degrau dos crescendos do driver (parava em 11/17 em vez de 12/18):
+    S-DSP usa o passo exato; os degraus pequenos no meio do crescendo saem, o valor em que ele para fica (para caber no SPC);
+  - o volume L/R também muda durante a nota (`setLR`);
+  - samples BRR eram decodificados e recomprimidos (agudos subiam, um sample saía 2,6x mais alto): agora o BRR original
+    vai direto (profundidade 9);
+  - eco do instrumento é escrito sempre (o bit do Furnace ficava ligado de uma nota para a outra);
+  - vozes que tocam o gerador de ruído (NON) agora ligam o ruído no instrumento (voz 8 estava em 0,44 aos 30–56 s);
+  - vibrato que começa na linha da nota punha legato (EAFF) na própria nota: depois de um OFF ela não disparava e a voz 2
+    ficava muda de 71 a 78 s.
+- Exportação: nenhuma causa encontrada (as diferenças vinham do que a importação entregava).
+Resultado: vozes 0,97–1,00 do volume original (antes 0,44–1,0); espectro 0,81 -> 0,874. 60 VGMs e Warp Room idênticos.
