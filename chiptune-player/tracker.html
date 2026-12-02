@@ -44,6 +44,34 @@ canvas#canvas{position:fixed;left:0;top:var(--barH);width:100vw;height:calc(100v
 .imp ul{margin:6px 0 4px;padding-left:20px}
 .imp .fn{font-weight:700;color:#fff;word-break:break-all}
 .imp .row{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+/* janela de importação: progresso, erro, informações e modo */
+.ipg .pbar{position:relative;height:8px;border-radius:99px;background:var(--bg3);border:1px solid var(--line2);overflow:hidden;margin:10px 0 8px}
+.ipg .pbar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ac2);transition:width .35s ease}
+.ipg .pbar b{position:absolute;inset:0;background:linear-gradient(90deg,transparent 0,#ffffff55 50%,transparent 100%);width:40%;animation:ipgSh 1.1s linear infinite;will-change:transform}
+.ipg.done .pbar b,.ipg.err .pbar b{display:none}
+@keyframes ipgSh{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.ipg .stg{list-style:none;margin:6px 0;padding:0}
+.ipg .stg li{display:flex;gap:8px;align-items:center;font-size:13px;margin:3px 0;color:var(--tx3)}
+.ipg .stg li::before{content:"○";width:16px;text-align:center;flex:none}
+.ipg .stg li.on{color:var(--tx)}.ipg .stg li.on::before{content:"◌";color:var(--ac2);animation:sp 1s linear infinite;display:inline-block}
+.ipg .stg li.ok{color:var(--tx2)}.ipg .stg li.ok::before{content:"✓";color:var(--ac2)}
+.ipg .stg li.bad{color:#ff8a8a}.ipg .stg li.bad::before{content:"✕";color:#ff6b6b}
+.ipg .stg li small{margin-left:auto;color:var(--tx3);font-size:11.5px}
+.ipg .err{display:none;border:1px solid #ff6b6b88;background:#ff6b6b18;border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0;white-space:pre-wrap}
+.ipg.err .err{display:block}
+.ipg .inf{display:none;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px;margin:8px 0;padding:8px 10px;border:1px solid var(--line2);border-radius:8px}
+.ipg.done .inf{display:grid}
+.ipg .inf dt{color:var(--tx2)}.ipg .inf dd{margin:0;color:var(--tx)}
+.ipg .inf .w{grid-column:1/-1;color:#ffd27a}
+.ipg .mode{display:none;gap:8px;margin:8px 0}
+.ipg.done .mode.has{display:grid}
+.ipg .mode label{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:13px;line-height:1.4}
+.ipg .mode label.sel{border-color:var(--ac2);background:var(--bg3)}
+.ipg .mode input{margin-top:3px;accent-color:var(--ac2)}
+.ipg .mode b{display:block;color:var(--tx)}.ipg .mode span{color:var(--tx2)}
+.ipg .mode em{font-style:normal;color:var(--ac2);font-weight:600}
+.ipg button:disabled{opacity:.45;pointer-events:none}
+.ipg.err #ipgGo{display:none}
 /* ── skins (rg-skins.js põe data-skin no <html>; o Furnace troca o resto lá dentro) ── */
 .skinsel{appearance:none;-webkit-appearance:none;border:1px solid var(--line2);background:var(--bg3);color:inherit;border-radius:8px;padding:5px 26px 5px 10px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;
   background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 13px) 50%,calc(100% - 8px) 50%;background-size:5px 5px;background-repeat:no-repeat}
@@ -167,6 +195,19 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   <p class="trk"><span><span data-en="Track:">Faixa:</span> <button class="btn" id="impTrkM" type="button" style="padding:2px 10px">−</button> <input type="text" inputmode="numeric" id="impTrk" value="1" style="width:48px;text-align:center"> <button class="btn" id="impTrkP" type="button" style="padding:2px 10px">+</button></span></p>
   <div class="row"><button class="btn" id="impNo" data-en="Cancel">Cancelar</button><button class="btn pri" id="impGo" data-en="Choose file…">Escolher arquivo…</button></div>
 </div></div>
+<div class="imp ipg" id="ipg"><div class="box">
+  <h3 id="ipgH"></h3>
+  <p id="ipgFn" class="fn"></p>
+  <div class="pbar"><i id="ipgBar"></i><b></b></div>
+  <ol class="stg" id="ipgStg"></ol>
+  <div class="err" id="ipgErr"></div>
+  <dl class="inf" id="ipgInf"></dl>
+  <div class="mode" id="ipgMode">
+    <label id="ipgMF"><input type="radio" name="ipgM" value="fiel" checked><div><b data-en="🎯 Faithful to the original">🎯 Fiel ao original</b><span data-en="The shortest row that keeps every change of the song. Sounds closest to the original; more rows to scroll.">A menor linha que guarda todas as mudanças da música. Soa mais perto do original; mais linhas para rolar.</span> <em id="ipgMFi"></em></div></label>
+    <label id="ipgME"><input type="radio" name="ipgM" value="editar"><div><b data-en="✏️ For editing">✏️ Para editar</b><span data-en="Rows on the beat of the song (notes snapped to the start of the row, up to ~10 ms). Far fewer rows; some quick effects may come out simpler.">Linhas na batida da música (as notas encostam no começo da linha, até ~10 ms). Bem menos linhas; alguns efeitos rápidos podem sair mais simples.</span> <em id="ipgMEi"></em></div></label>
+  </div>
+  <div class="row"><button class="btn" id="ipgNo" data-en="Cancel">Cancelar</button><button class="btn pri" id="ipgGo" disabled data-en="🎛 Open in Tracker">🎛 Abrir no Tracker</button></div>
+</div></div>
 <div class="drop" id="drop" data-en="Drop the file to open it in the Tracker">Solte o arquivo para abrir no Tracker</div>
 
 <script>
@@ -261,19 +302,22 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   function ripLog(M, cnt) { return new Float64Array(M.HEAPF64.buffer, M._rip_log(), cnt * 4).slice(); }
   function ripBlob(M) { return M.HEAPU8.slice(M._rip_blob(), M._rip_blob() + M._rip_blob_size()); }
   // lê a música (rel = caminho no acervo, ou vazio para arquivo do aparelho; trk = faixa, começando em 0)
-  function parseChip(u8, nm, rel, trk) {
+  // step(etapa): mostra a etapa na janela de importação e espera a tela desenhar antes do trabalho pesado (que trava a página)
+  function parseChip(u8, nm, rel, trk, step) {
+    step = step || function () { return Promise.resolve(); };
     var kind = RGVGM.ripKind(u8);
     var psfTags = function (ld) { return { song: ld.tags.title || '', game: ld.tags.game || '', author: ld.tags.artist || '' }; };
-    if (!kind) return RGVGM.inflate(new Uint8Array(u8)).then(function (raw) { return RGVGM.parse(raw, { events: true, pcm: true, name: nm }); });
-    if (kind === 'psf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) {
+    if (!kind) return step('run').then(function () { return RGVGM.inflate(new Uint8Array(u8)); }).then(function (raw) { return step('parse').then(function () { return RGVGM.parse(raw, { events: true, pcm: true, name: nm }); }); });
+    if (kind === 'psf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) { return step('run').then(function () { return a; }); }).then(function (a) {
       var M = a[0], ld = a[1];
       if (!M._psf_begin()) throw new Error('PSF');
       ld.sections.forEach(function (sx, i) { var p = M._malloc(sx.length); M.HEAPU8.set(sx, p); M._psf_section(p, sx.length, i === 0 ? 1 : 0); M._free(p); });
       var secs = Math.min(300, RGVGM.fmt.psfSecs(ld.tags) || 180), cnt = M._psf_run(secs);
       if (cnt < 0) throw new Error(T('o PSF não iniciou','the PSF did not start'));
-      return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs } });
+      var rp = { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs };
+      return step('parse').then(function () { return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: rp }); });
     });
-    if (kind === '2sf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) {
+    if (kind === '2sf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) { return step('run').then(function () { return a; }); }).then(function (a) {
       var M = a[0], ld = a[1];
       return RGVGM.fmt.ndsImage(ld, zInflate).then(function (im) {
         var secs = Math.min(300, RGVGM.fmt.psfSecs(ld.tags) || 180);
@@ -282,28 +326,32 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
         var cnt = M._nds_run(pr, im.rom.length, ps, im.save.length, im.frames, im.clockdown, im.a7, im.a9, im.sync, secs);
         M._free(pr); M._free(ps);
         if (cnt < 0) throw new Error(T('o 2SF não iniciou','the 2SF did not start'));
-        return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs } });
+        var rp = { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs };
+        return step('parse').then(function () { return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: rp }); });
       });
     });
-    if (kind === 'gsf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) {
+    if (kind === 'gsf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) { return step('run').then(function () { return a; }); }).then(function (a) {
       var M = a[0], ld = a[1], im = RGVGM.fmt.gbaImage(ld);
       if (!im) throw new Error('GSF');
       var secs = Math.min(300, RGVGM.fmt.psfSecs(ld.tags) || 180);
       var pi = M._malloc(im.img.length); M.HEAPU8.set(im.img, pi);
       var cnt = M._gba_run(pi, im.img.length, im.entry, secs); M._free(pi);
       if (cnt < 0) throw new Error(T('o GSF não iniciou','the GSF did not start'));
-      return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs } });
+      var rp = { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs };
+      return step('parse').then(function () { return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: rp }); });
     });
-    if (kind === 'sid') return subList(rel).then(function (subs) {
+    if (kind === 'sid') return subList(rel).then(function (subs) { return step('run').then(function () { return subs; }); }).then(function (subs) {
       var n = RGSID.tracks(u8), st = u8[16] << 8 | u8[17];
       var i = trk >= 0 ? Math.min(n - 1, trk) : Math.max(0, st - 1);
       var info = subs && subs.filter(function (x) { return x[0] === i; })[0];
       var R = RGSID.rip(u8, i, Math.min(300, info && info[2] > 0 ? info[2] / 1000 + 1 : 180));
-      var res = RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: R });
-      if (info && info[1] && n > 1) res.info.title = info[1];
-      return res;
+      return step('parse').then(function () {
+        var res = RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: R });
+        if (info && info[1] && n > 1) res.info.title = info[1];
+        return res;
+      });
     });
-    return Promise.all([loadRip(), subList(rel)]).then(function (a) {
+    return Promise.all([loadRip(), subList(rel)]).then(function (a) { return step('run').then(function () { return a; }); }).then(function (a) {
       var M = a[0], subs = a[1], p = M._malloc(u8.length); M.HEAPU8.set(u8, p);
       var n = M._rip_open(p, u8.length); M._free(p);
       if (n < 0) throw new Error(T('formato não reconhecido','unknown format'));
@@ -314,23 +362,138 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
       var cnt = M._rip_run(i, secs);
       var R = { log: ripLog(M, cnt), blob: ripBlob(M), info: {}, seconds: secs };
       ['song', 'game', 'author', 'system'].forEach(function (k2, j) { R.info[k2] = M.UTF8ToString(M._rip_str(i, j)); });
-      var res = RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: R });
-      res.cutSeconds = len0;
-      if (info && info[1] && n > 1) res.info.title = info[1];
-      return res;
+      return step('parse').then(function () {
+        var res = RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: R });
+        res.cutSeconds = len0;
+        if (info && info[1] && n > 1) res.info.title = info[1];
+        return res;
+      });
     });
   }
+  // ── importação de chiptune: janela com o progresso, o erro (se houver) e, antes de abrir, as informações do que foi
+  // importado e a escolha do modo (fiel / para editar). vale para todos os formatos. vários arquivos: um de cada vez
+  var ipgQ = [], ipg = null;
+  var IPG_STEPS = [
+    ['load', 'Preparando o leitor', 'Preparing the reader', 0, 10],
+    ['run', 'Tocando a música e gravando o chip', 'Playing the song and recording the chip', 10, 50],
+    ['parse', 'Reconhecendo notas, timbres e efeitos', 'Recognising notes, sounds and effects', 50, 75],
+    ['build', 'Montando o projeto do Furnace', 'Building the Furnace project', 75, 100]
+  ];
   function chipToFur(u8, name, delay, rel, trk) {
     try { window.rgEv = window.rgEv || function (g, a, d) { (window.rgEvQ = window.rgEvQ || []).push([g, a, d]); }; window.rgEv('tracker', 'importar chiptune', name); } catch (x) {}
     if (!window.RGVGM || !window.RGFUR) { notify(T('Conversor não carregou.','The converter did not load.')); return; }
-    notify(T('🎛 Convertendo ','🎛 Converting ') + name + T(' para o Furnace…',' to Furnace…'));
-    parseChip(u8, name, rel || '', trk == null ? -1 : trk).then(function (r) {
-      var o = RGFUR.build(r, { lang: rgI18n.lang });
-      var fn = RGFUR.fileName(r, name.replace(/\.[^.]+$/, ''));
-      openBytes(fn, o.bytes, delay);
-      notify('🎛 ' + fn + ' — ' + (o.instruments - o.samples) + T(' instrumentos',' instruments') + (o.samples ? ', ' + o.samples + ' samples' : '') + T(', linha = ',', row = ') + o.rowFrames + T(' quadro',' frame') + (o.rowFrames === 1 ? '' : 's') + (o.missing && o.missing.length ? T(' · ficou de fora: ',' · left out: ') + o.missing.join(', ') : '') + (o.sampled && o.sampled.length ? T(' · virou sample: ',' · as samples: ') + o.sampled.join(', ') : ''));
-    }).catch(function (e) { notify('🎛 ' + name + ': ' + (e.message || e)); });
+    ipgQ.push({ u8: u8, name: name, rel: rel || '', trk: trk == null ? -1 : trk });
+    if (!ipg) ipgNext();
   }
+  function ipgPaint() { return new Promise(function (ok) { requestAnimationFrame(function () { setTimeout(ok, 30); }); }); }
+  function ipgStep(id) {
+    if (!ipg) return Promise.reject(new Error('cancel'));
+    var li = $('ipgStg').children, k;
+    for (k = 0; k < IPG_STEPS.length; k++) {
+      var st = IPG_STEPS[k], el = li[k];
+      if (st[0] === id) {
+        el.className = 'on'; ipg.step = id; ipg.t0s = performance.now(); $('ipgBar').style.width = st[3] + '%';
+      } else if (el.className === 'on') {
+        el.className = 'ok'; var dt = (performance.now() - ipg.t0s) / 1000; el.querySelector('small').textContent = dt >= 0.1 ? dt.toFixed(1) + ' s' : '';
+      }
+    }
+    return ipgPaint().then(function () { if (!ipg) throw new Error('cancel'); });
+  }
+  function ipgNext() {
+    var job = ipgQ.shift(); if (!job) { ipg = null; return; }
+    ipg = { job: job, res: null, outs: {}, mode: 'fiel', t0: performance.now() };
+    var w = $('ipg');
+    w.classList.remove('done', 'err');
+    $('ipgH').textContent = T('⤵ Importando chiptune…', '⤵ Importing chiptune…') + (ipgQ.length ? T(' (mais ', ' (') + ipgQ.length + T(' na fila)', ' more queued)') : '');
+    $('ipgFn').textContent = job.name;
+    $('ipgBar').style.width = '0';
+    $('ipgErr').textContent = ''; $('ipgInf').innerHTML = '';
+    var rec = /\.(vgm|vgz|s98)$/i.test(job.name);   // gravação do chip: não tem programa para tocar, só ler
+    $('ipgStg').innerHTML = IPG_STEPS.map(function (st) {
+      var tx = rec && st[0] === 'run' ? T('Lendo a gravação do chip', 'Reading the chip recording') : rec && st[0] === 'load' ? T('Abrindo o arquivo', 'Opening the file') : T(st[1], st[2]);
+      return '<li><span>' + esc(tx) + '</span><small></small></li>';
+    }).join('');
+    $('ipgGo').disabled = true; $('ipgNo').textContent = T('Cancelar', 'Cancel');
+    document.querySelector('#ipgMode input[value=fiel]').checked = true; ipgModeUI();
+    $('ipgMode').classList.remove('has');
+    w.classList.add('show');
+    ipgStep('load')
+      .then(function () { return parseChip(job.u8, job.name, job.rel, job.trk, ipgStep); })
+      .then(function (r) { ipg.res = r; return ipgBuild('fiel'); })
+      .catch(ipgFail);
+  }
+  // monta o projeto no modo pedido (guarda: trocar de volta é na hora)
+  function ipgBuild(mode) {
+    var cur0 = ipg;
+    if (ipg.outs[mode]) { ipg.mode = mode; ipgShow(); return Promise.resolve(); }
+    $('ipg').classList.remove('done'); $('ipgGo').disabled = true; ipgRadios(true);
+    return ipgStep('build').then(function () {
+      var t = performance.now();
+      var o = RGFUR.build(cur0.res, { lang: rgI18n.lang, rowMode: mode });
+      o.ms = performance.now() - t;
+      o.fn = RGFUR.fileName(cur0.res, cur0.job.name.replace(/\.[^.]+$/, ''));
+      cur0.outs[mode] = o; cur0.mode = mode;
+      ipgShow();
+    });
+  }
+  function ipgFail(e) {
+    if (!ipg || (e && e.message === 'cancel')) return;
+    var li = $('ipgStg').querySelector('li.on'); if (li) li.className = 'bad';
+    var m = (e && (e.message || e)) || T('erro desconhecido', 'unknown error');
+    $('ipgErr').textContent = T('Não deu para importar: ', 'Could not import: ') + m +
+      (ipg.step === 'run' ? T('\nO programa da música parou ao tocar. Se for PSF/2SF/GSF, confira se o arquivo _lib foi aberto junto.', '\nThe song program stopped while playing. For PSF/2SF/GSF, check that the _lib file was opened too.') : '');
+    $('ipg').classList.add('err');
+    $('ipgH').textContent = T('⚠ Erro na importação', '⚠ Import error');
+    $('ipgNo').textContent = T('Fechar', 'Close');
+    try { console.warn('importação', e); } catch (x) {}
+  }
+  function fmtSec(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+  function ipgShow() {
+    var o = ipg.outs[ipg.mode], r = ipg.res, li = $('ipgStg').children;
+    for (var k = 0; k < li.length; k++) if (li[k].className === 'on') { li[k].className = 'ok'; li[k].querySelector('small').textContent = (o.ms / 1000).toFixed(1) + ' s'; }
+    $('ipgBar').style.width = '100%';
+    $('ipg').classList.add('done');
+    $('ipgH').textContent = T('✓ Importado — confira antes de abrir', '✓ Imported — check before opening');
+    var hz = o.hz, rowMs = o.rowFramesAvg * 1000 / hz, rps = hz / o.rowFramesAvg;
+    var hzTxt = (Math.abs(hz - Math.round(hz)) < 0.05 ? Math.round(hz) : hz.toFixed(2)) + ' Hz';
+    var fast = hz > 64 ? T(' (tique rápido, o do driver do jogo)', ' (fast tick, the game driver\'s own)') : '';
+    var dur = o.rows * o.rowFramesAvg / hz;   // a música como ficou (com loop, até o fim da 1ª volta)
+    var rows = [];
+    function add(k, v) { rows.push('<dt>' + esc(k) + '</dt><dd>' + v + '</dd>'); }
+    add(T('Sistema', 'System'), esc(o.system || '?') + (r.format ? ' · ' + esc(r.format) : ''));
+    add(T('Velocidade', 'Speed'), hzTxt + T(' por tique', ' per tick') + esc(fast));
+    add(T('Linha', 'Row'), (o.rowFramesAvg % 1 ? o.rowFramesAvg.toFixed(2) : o.rowFramesAvg) + T(' tiques = ', ' ticks = ') + rowMs.toFixed(0) + ' ms · ' + rps.toFixed(1) + T(' linhas por segundo', ' rows per second') + (o.speeds && o.speeds.length > 1 ? T(' (velocidades alternadas ', ' (alternating speeds ') + o.speeds.join(' ') + ')' : ''));
+    add(T('Tamanho', 'Size'), o.rows + T(' linhas · ', ' rows · ') + o.orders + T(' padrões de ', ' patterns of ') + o.patLen + T(' linhas', ' rows'));
+    add(T('Duração', 'Length'), fmtSec(dur) + (o.autoLoop ? T(' · repete de ', ' · loops from ') + fmtSec(o.autoLoop.start) + T(' a ', ' to ') + fmtSec(o.autoLoop.end) : o.loopRow >= 0 ? T(' · repete da linha ', ' · loops from row ') + o.loopRow : T(' · sem repetição', ' · no loop')));
+    add(T('Instrumentos', 'Instruments'), (o.instruments - o.samples) + (o.samples ? ' + ' + o.samples + ' samples' : '') + (o.waves ? ' + ' + o.waves + T(' ondas', ' wavetables') : ''));
+    add(T('Arquivo', 'File'), esc(o.fn) + ' · ' + Math.max(1, Math.round(o.bytes.length / 1024)) + ' KB');
+    add(T('Tempo', 'Time'), ((performance.now() - ipg.t0) / 1000).toFixed(1) + T(' s para importar', ' s to import'));
+    if (o.missing && o.missing.length) rows.push('<dd class="w">⚠ ' + T('Ficou de fora: ', 'Left out: ') + esc(o.missing.join(', ')) + '</dd>');
+    if (o.sampled && o.sampled.length) rows.push('<dd class="w">🎚 ' + T('Virou sample (o Furnace não tem esse chip): ', 'Turned into samples (Furnace lacks this chip): ') + esc(o.sampled.join(', ')) + '</dd>');
+    if (o.merged) rows.push('<dd class="w">⚠ ' + o.merged + T(' timbre(s) raro(s) juntado(s) ao mais parecido (limite de 255 instrumentos)', ' rare sound(s) merged into the closest one (255-instrument limit)') + '</dd>');
+    $('ipgInf').innerHTML = rows.join('');
+    // modo: mostra quantas linhas cada um dá (o que ainda não foi montado aparece ao escolher)
+    var f = ipg.outs.fiel, e = ipg.outs.editar;
+    $('ipgMFi').textContent = f ? '· ' + f.rows + T(' linhas', ' rows') + ' (' + (f.rowFramesAvg * 1000 / f.hz).toFixed(0) + ' ms)' : '';
+    $('ipgMEi').textContent = e ? '· ' + e.rows + T(' linhas', ' rows') + ' (' + (e.rowFramesAvg * 1000 / e.hz).toFixed(0) + ' ms)' + (f && e.rows >= f.rows ? T(' — nesta música dá o mesmo', ' — same result for this song') : '') : '';
+    $('ipgMode').classList.add('has');
+    ipgRadios(false); ipgModeUI();
+    $('ipgGo').disabled = false;
+  }
+  function ipgRadios(off) { Array.prototype.forEach.call(document.querySelectorAll('#ipgMode input'), function (i) { i.disabled = off; }); }
+  function ipgModeUI() { ['ipgMF', 'ipgME'].forEach(function (id) { $(id).classList.toggle('sel', $(id).querySelector('input').checked); }); }
+  Array.prototype.forEach.call(document.querySelectorAll('#ipgMode input'), function (inp) {
+    inp.onchange = function () { ipgModeUI(); if (ipg && ipg.res) ipgBuild(inp.value).catch(ipgFail); };
+  });
+  function ipgClose() { $('ipg').classList.remove('show', 'done', 'err'); ipg = null; $('canvas').focus(); if (ipgQ.length) setTimeout(ipgNext, 250); }
+  $('ipgNo').onclick = ipgClose;
+  $('ipgGo').onclick = function () {
+    if (!ipg || !ipg.outs[ipg.mode]) return;
+    var o = ipg.outs[ipg.mode];
+    openBytes(o.fn, o.bytes, 0);
+    notify('🎛 ' + o.fn + ' — ' + o.rows + T(' linhas · ', ' rows · ') + (o.rowFramesAvg * 1000 / o.hz).toFixed(0) + T(' ms por linha', ' ms per row'));
+    ipgClose();
+  };
   // nome antigo (ainda chamado por outras partes)
   function vgmToFur(u8, name, delay) { chipToFur(u8, name, delay, '', -1); }
   function openFiles(list, fhs) {
@@ -757,7 +920,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   window.addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 })();
 </script>
-<script src="vgm-midi.js?v=20261202m"></script>
+<script src="vgm-midi.js?v=20261202n"></script>
 <script>document.write('<script src="furnace.js?v=' + window.RG_VER + '"><\/script>');</script>
 <script src="rg-stats.js" data-site="studio" async></script>
 </body>

@@ -628,3 +628,25 @@ Regressão: 60 VGMs e Warp Room idênticos; Torchkas e Sewer Surfin' iguais.
   quando ele é de até 300 Hz e o encaixe ≥ 0,45. Turtles importado a 250 Hz (exporta com o driver rápido; 15 KB):
   vozes 0,947–0,978 -> 0,952–0,985. Torchkas (500 Hz, encaixe 0,03) fica em 60. Sobra ~8 ms de nota mais curta na
   exportação (o KEY ON depois de um OFF sai 2 tiques depois no SPC do Furnace) — investigar.
+
+## Janela de importação + modo "Para editar" (pedido do usuário, 2026-12-02)
+Usuário: Sewer Surfin' a 250 Hz "cristalino, mas quase ineditável" (977 linhas de 48 ms, 21 linhas por segundo).
+Correção do que eu tinha dito: a escolha automática já era 12 tiques (não 2); 6 tiques dava MAIS linhas.
+- `vgm-fur.js` opção `rowMode`: 'fiel' (padrão, igual a antes) ou 'editar'.
+  'editar' acha a grade musical da peça: a maior linha (fracionária, até 8 velocidades alternadas; 40–120 ms) em que
+  ≥90% das notas caem a até ~10 ms de um começo de linha, pontuando pela posição ABSOLUTA (pelos intervalos, 18,5 em
+  vez de 18,29 escorregava pela música e as notas iam para o meio das linhas). Depois encosta cada nota (e o que vem com
+  ela), cada fim de nota e começo de deslize no começo da linha mais próxima, se estiver a até ~10 ms e sem passar por
+  cima do vizinho. Lista de velocidades girada para começar na linha certa (sem até 0,5 s de silêncio no início).
+  Sem grade achada: aceita perder 30% das mudanças contínuas em vez de 20% (40% ou sem limite: Torchkas voz 5 0,98->0,56).
+  Sewer Surfin': fiel 977 linhas, vozes 0,943–0,985, 2131 notas com EDxx; editar 651 linhas (18,29 tiques = 73 ms,
+  velocidades 18 19 18 18 18 19 18), vozes 0,943–0,990, 71 notas com EDxx (fins de nota curtos ficam com EDxx:
+  encostar até meia linha piorava 1,5%). Torchkas: tempo da peça varia (não há grade), editar = linha de 4 (era 3).
+- fiel: a perda de mudanças contínuas é medida contra a linha de ~1/60 s (a 60 Hz continua 1 quadro: nada muda).
+- Tracker: janela de importação para todos os formatos — etapas com tempo (leitor, tocar/gravar o chip, notas e
+  timbres, montar o projeto), barra, erro com a etapa onde parou, e antes de abrir: sistema, Hz do tique, linha em
+  tiques/ms/linhas por segundo, tamanho, duração e loop, instrumentos, arquivo, tempo; escolha Fiel/Para editar
+  (remonta na hora; trocar de volta é instantâneo). Vários arquivos: fila, um de cada vez.
+- Chiptune Studio: a mesma escolha no diálogo do .fur, com Hz, ms por linha, duração e loop. (E "SNES" não mostra
+  mais NSF como formato de exportação.)
+Regressão: 70 VGMs idênticos (fiel), ida e volta 60/120/250 Hz iguais (34/34, 34/34, 33/34).

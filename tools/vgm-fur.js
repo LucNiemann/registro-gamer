@@ -1020,6 +1020,9 @@
       onsets.forEach(function (l) { l.forEach(function (f) { if (rowOf(f + ld, G).d) n++; }); });
       return n;
     }
+    if (opts.dbgRows > 2) console.log('ONS', JSON.stringify(onsets));
+    if (opts.dbgRows) per.forEach(function (l, ch) { var h = {}; l.forEach(function (x) { h[x.e.k] = (h[x.e.k] || 0) + 1; }); console.log('kinds', ch, JSON.stringify(h)); });
+    if (opts.dbgRows) onsets.forEach(function (l, ci) { var h = {}; for (var k = 1; k < l.length; k++) { var d = l[k] - l[k - 1]; if (d < 200) h[d] = (h[d] || 0) + 1; } console.log('ch', ci, l.length, JSON.stringify(h)); });
     var base1 = onsets.map(function (l) { var last = -1, cc = 0; l.forEach(function (f) { if (f === last) cc++; last = f; }); return cc; });
     // RG: mudanças contínuas (altura e volume: vibrato, slide, fade feitos pelo driver do jogo, tique a tique). numa linha
     // só cabe uma de cada; com linha grande demais as outras se perdem e o efeito fica "estranho" (SPC do Torchkas).
@@ -1038,12 +1041,23 @@
       });
       return lost;
     }
-    if (nCont >= 200) { cont1 = contLoss(1, 0); contLim = cont1 + Math.max(20, nCont * 0.2); } else contLim = 1e9;
+    // RG: a referência da perda é a linha de ~1/60 s (não a de 1 quadro): com driver rápido (250 Hz) o jogo escreve a
+    // altura/volume a cada 4 ms e juntar 2-3 dessas escritas numa linha não muda o som (medido no Sewer Surfin': linha de
+    // 6 tiques soa igual à de 2 e tem 1/3 das linhas). a 60 Hz ou menos a referência continua sendo 1 quadro.
+    var rowMode = opts.rowMode === 'editar' ? 'editar' : 'fiel';
+    var Rb = Math.max(1, Math.floor(hz / 60 + 1e-9));
+    if (nCont >= 200) { cont1 = contLoss(Rb, 0); contLim = cont1 + Math.max(20, nCont * 0.2); } else contLim = 1e9;
+    // "Para editar" sem grade musical achada (abaixo): linhas mais longas (até ~80 ms), aceitando perder um pouco mais das
+    // mudanças contínuas (30% em vez de 20%; com 40% ou sem limite nenhum a voz 5 do Torchkas, cheia de volume tique a tique, caía
+    // de 0,98 para 0,56); as notas continuam cada uma na sua linha (o limite de colisões vale igual)
+    if (rowMode === 'editar' && nCont >= 200) contLim = cont1 + Math.max(20, nCont * 0.3);
+    var maxCand = rowMode === 'editar' ? Math.max(16, Math.min(64, Math.round(hz * 0.08))) : 16;
     var R = opts.rowFrames || 0, phase = 0, G;
     if (!R) {
       R = 1;
-      for (var cand = 16; cand >= 2; cand--) {
+      for (var cand = maxCand; cand >= 2; cand--) {
         var Gc = prepG([cand]), p = bestPhase(Gc);
+        if (opts.dbgRows) console.log('R', cand, 'col', collisions(Gc, p), '/', (nOn * 0.004).toFixed(1), 'cont', contLoss(cand, p), '/', contLim, 'nCont', nCont, 'cont1', cont1);
         if (collisions(Gc, p) <= nOn * 0.004 && contLoss(cand, p) <= contLim && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
       }
       G = prepG([R]);
@@ -1065,13 +1079,85 @@
         });
       }
     } else { G = prepG([R]); }
-    phase = G.P > 1 ? bestPhase(G) : 0;
+    // RG: "Para editar": linha na grade musical da peça (ex.: fusa/semicolcheia), não na menor que guarda tudo. drivers
+    // rápidos tocam as notas com 1-2 tiques de folga de uma para a outra (Sewer Surfin' a 250 Hz: semicolcheia = 36,6
+    // tiques, notas entre 35 e 38); acha a maior linha (fracionária) em que quase todos os intervalos entre notas caem
+    // perto de um múltiplo dela e depois encosta as notas no começo da linha (até ~10 ms)
+    var snapTol = 0, gridPh = null;
+    if (rowMode === 'editar' && !opts.rowFrames) {
+      var gridTol = Math.max(1, Math.floor(hz * 0.010 + 1e-9));
+      // pontuação pela posição absoluta das notas (não pelos intervalos): uma linha quase certa (18,5 em vez de 18,29)
+      // vai escorregando e no meio da música as notas já caem no meio das linhas
+      var allOn = []; onsets.forEach(function (l) { l.forEach(function (f) { allOn.push(f); }); });
+      if (allOn.length >= 40) {
+        var lo = Math.max(Rf0(G), hz * 0.04), hi = Math.min(hz * 0.12, totalF / 64), best = null;
+        for (var n = 1; n <= 8; n++) {
+          for (var P = Math.ceil(lo * n); P <= Math.floor(hi * n); P++) {
+            var gcd = function (a, b) { return b ? gcd(b, a % b) : a; };
+            if (gcd(P, n) !== 1) continue;
+            var Gq = prepG(n > 1 ? mkGroove(P, n) : [P]), h = new Array(P).fill(0);
+            allOn.forEach(function (f) { h[f % P]++; });
+            // h2[k] = notas a até gridTol quadros de k (circular)
+            var h2 = new Array(P).fill(0);
+            for (var k = 0; k < P; k++) for (var t = -gridTol; t <= gridTol; t++) h2[k] += h[((k + t) % P + P) % P];
+            var bsc = -1, bph = 0;
+            for (var ph = 0; ph < P; ph++) { var sc = 0; Gq.st.forEach(function (o) { sc += h2[(ph + o) % P]; }); if (sc > bsc) { bsc = sc; bph = ph; } }
+            var Rq = P / n;
+            if (opts.dbgRows > 1 && bsc >= allOn.length * 0.3) console.log('  grade', P, n, Rq.toFixed(3), (bsc / allOn.length).toFixed(3));
+            if (bsc >= allOn.length * 0.9 && (!best || Rq > best.R + 0.25 || (Math.abs(Rq - best.R) <= 0.25 && bsc > best.sc))) best = { R: Rq, P: P, n: n, sc: bsc, ph: bph };
+          }
+        }
+        if (opts.dbgRows) console.log('editar grade', JSON.stringify(best), 'tol', gridTol);
+        if (best) { G = prepG(best.n > 1 ? mkGroove(best.P, best.n) : [best.P]); R = G[0]; snapTol = opts.noSnap ? 0 : gridTol; gridPh = best.ph; }
+      }
+    }
+    function Rf0(g) { return g.P / g.length; }
+    phase = gridPh != null ? gridPh : G.P > 1 ? bestPhase(G) : 0;
     if (opts.rowFrames && opts.phase != null) phase = opts.phase;
+    // grade longa com velocidades alternadas (ex.: 7 velocidades = 512 ms): em vez de adiantar até um ciclo inteiro de
+    // silêncio, gira a lista de velocidades para começar na linha certa (o silêncio inicial fica menor que uma linha)
+    if (gridPh != null && G.length > 1) {
+      var bk = 0, bl = 1e9;
+      for (var k2 = 0; k2 < G.length; k2++) { var l2 = ((-phase - G.st[k2]) % G.P + 2 * G.P) % G.P; if (l2 < bl) { bl = l2; bk = k2; } }
+      if (bk) { var Gr = G.slice(bk).concat(G.slice(0, bk)); G = prepG(Gr); phase = (G.P - bl) % G.P; }
+    }
     var Rf = G.P / G.length;   // quadros por linha (média)
     var S1 = G[0], S2 = G.length > 1 ? G[1] : G[0];
 
         // em vez de cortar o começo, adianta a grade com um pouco de silêncio no início (o tempo relativo fica exato)
     var lead = (G.P - phase % G.P) % G.P;
+    // encosta cada nota (e o que vem com ela até a próxima) no começo da linha mais próxima, se estiver a até snapTol
+    // quadros dele; não passa por cima de nada da nota anterior
+    if (snapTol > 0) {
+      per.forEach(function (l, ch) {
+        var shE = L.fam[ch].early || 0, ons = [];
+        l.forEach(function (x, i) { if (x.e.k === 'on' || x.e.k === 'hit') ons.push(i); });
+        var nf = l.map(function (x) { return x.f; });
+        ons.forEach(function (i0, k) {
+          var f0 = l[i0].f, ps = rowOf(Math.max(0, f0 - shE + lead), G), gl = G[ps.r % G.length], dl = 0;
+          if (ps.d && ps.d <= snapTol) dl = -ps.d; else if (ps.d && gl - ps.d <= snapTol) dl = gl - ps.d;
+          if (!dl) return;
+          var i1 = k + 1 < ons.length ? ons[k + 1] : l.length, j;
+          if (dl < 0) { for (j = 0; j < i0; j++) if (nf[j] > f0 + dl) return; }
+          else { if (i1 < l.length && f0 + dl >= l[i1].f) return; }
+          for (j = i0; j < i1; j++) nf[j] = Math.max(0, i1 < l.length && dl > 0 ? Math.min(l[j].f + dl, l[i1].f) : l[j].f + dl);
+        });
+        // fim de nota e começo de deslize também (ficavam com EDxx a 1-2 tiques do começo da linha); só se não
+        // passar por cima do evento vizinho. (fim de nota no meio da linha fica com EDxx: encostar até meia linha
+        // muda a duração das notas curtas e piorou até 1,5% no Sewer Surfin')
+        l.forEach(function (x, i) {
+          if (x.e.k !== 'off' && x.e.k !== 'glide') return;
+          var ps = rowOf(Math.max(0, nf[i] + lead), G), gl = G[ps.r % G.length], dl = 0;
+          if (ps.d && ps.d <= snapTol) dl = -ps.d; else if (ps.d && gl - ps.d <= snapTol) dl = gl - ps.d;
+          if (!dl) return;
+          var t = nf[i] + dl;
+          if (t < 0 || (i > 0 && t < nf[i - 1]) || (i + 1 < l.length && t > nf[i + 1])) return;
+          nf[i] = t;
+        });
+        l.forEach(function (x, i) { if (nf[i] !== x.f) per[ch][i] = Object.assign({}, x, { f: nf[i] }); });
+      });
+    }
+    if (opts.dbgRows) { var nd = 0, nt = 0; per.forEach(function (l, ch) { var shE = L.fam[ch].early || 0; l.forEach(function (x) { if (x.e.k === 'on' || x.e.k === 'hit') { nt++; var q9 = rowOf(Math.max(0, x.f - shE + lead), G); if (q9.d) { nd++; if (opts.dbgRows > 1 && q9.r < 40) console.log('atraso ch', ch, 'linha', q9.r, 'd', q9.d, 'gl', G[q9.r % G.length], 'f', x.f); } } }); }); console.log('notas com atraso', nd, 'de', nt); }
     var lastRow = Math.max(0, rowOf(totalF + lead - 1, G).r);
     // loop achado: começa num começo de grupo de linhas (o trecho é periódico, adiantar não muda nada) e a música termina
     // no fim do primeiro ciclo; a última linha ganha a velocidade que falta para o ciclo ter o tamanho exato
@@ -1520,7 +1606,7 @@
       w.end(pb);
     });
 
-    return { bytes: w.out(), autoLoop: autoLoop ? { start: autoLoop.start / hz, end: autoLoop.end / hz } : null, rowFrames: R, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
+    return { bytes: w.out(), autoLoop: autoLoop ? { start: autoLoop.start / hz, end: autoLoop.end / hz } : null, rowFrames: R, rowFramesAvg: Rf, rowMode: opts.rowFrames ? 'manual' : rowMode, channels: per.length, totalFrames: totalF, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
       fxStats: opts.debug ? fxStats : undefined, grid: opts.debug ? grid : undefined, lead: lead, missing: [], sampled: (L.fallback || []).filter(function (v, k, a) { return a.indexOf(v) === k; }), instruments: insList.length, merged: 0, samples: smpList.length, patterns: pats.length, system: L.system, waves: waves.length };
   }
 

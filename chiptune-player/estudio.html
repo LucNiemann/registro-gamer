@@ -220,6 +220,13 @@ input[type=range]{accent-color:var(--ac);width:90px}
 .dch:hover{background:var(--bg3)}.dch input{accent-color:var(--ac)}
 .dch .nm{flex:1}.dch .ct{font-size:11.5px;color:var(--tx3)}.dch .dr{font-size:10.5px;color:var(--ac2);border:1px solid var(--line2);border-radius:5px;padding:0 5px}
 .dft{display:flex;align-items:center;gap:10px;padding:12px 16px}.dinfo{flex:1;font-size:12px;color:var(--tx3)}
+.fdmode{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 10px}
+.fdmode label{flex:1;min-width:200px;display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line2);border-radius:8px;padding:7px 9px;font-size:12.5px;line-height:1.4;cursor:pointer;color:var(--tx2)}
+.fdmode label.sel{border-color:var(--ac2);color:var(--tx)}
+.fdmode input{margin-top:2px;accent-color:var(--ac2)}.fdmode b{color:var(--tx)}.fdmode em{font-style:normal;color:var(--ac2);font-weight:600}
+.fdbar{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px auto 0;max-width:260px;position:relative}
+.fdbar b{position:absolute;inset:0;width:40%;background:var(--ac2);animation:fdSh 1.1s linear infinite;will-change:transform}
+@keyframes fdSh{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 .toast{position:fixed;left:50%;bottom:calc(var(--kbH) + 90px);transform:translateX(-50%);background:var(--bg3);border:1px solid var(--line2);border-radius:10px;padding:9px 14px;font-size:13px;z-index:40;opacity:0;transition:.25s;pointer-events:none}
 .toast.show{opacity:1}
 .mtabs{display:none}
@@ -540,6 +547,10 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
 <div class="dlg" id="furDlg"><div class="dbox">
   <div class="dhd"><b data-en="Furnace project (.fur)">Projeto do Furnace (.fur)</b><button class="btn sm" id="fdX">✕</button></div>
   <div class="dsub" data-en="Converts straight from the VGM, without going through MIDI: FM instruments keep the chip's original registers, the PSG keeps each sound's volume envelope and the drums use the game's own samples. Opens in the Tracker here and in Furnace on your computer.">Converte direto do VGM, sem passar pelo MIDI: os instrumentos FM saem com os registradores originais do chip, o PSG com o envelope de volume de cada timbre e a bateria com os samples do próprio jogo. Abre no Tracker daqui e no Furnace do computador.</div>
+  <div class="fdmode" id="fdMode">
+    <label class="sel"><input type="radio" name="fdM" value="fiel" checked><span><b data-en="🎯 Faithful to the original">🎯 Fiel ao original</b> <span data-en="— the shortest row that keeps every change; sounds closest to the original.">— a menor linha que guarda todas as mudanças; soa mais perto do original.</span> <em id="fdMF"></em></span></label>
+    <label><input type="radio" name="fdM" value="editar"><span><b data-en="✏️ For editing">✏️ Para editar</b> <span data-en="— rows on the beat of the song, far fewer rows; quick effects may come out simpler.">— linhas na batida da música, bem menos linhas; efeitos rápidos podem sair mais simples.</span> <em id="fdME"></em></span></label>
+  </div>
   <div class="dlist" id="fdBody"><div class="msg">Convertendo…</div></div>
   <div class="dft"><span class="dinfo" id="fdInfo"></span><button class="btn trk" id="fdTrk" disabled title="Abrir este projeto no Tracker" data-en-title="Open this project in the Tracker" data-en="🎛 Open in Tracker">🎛 Abrir no Tracker</button><button class="btn pri" id="fdGo" disabled data-en="⬇ Download .fur">⬇ Baixar .fur</button></div>
 </div></div>
@@ -6983,6 +6994,9 @@ var RGMIDI = (function () {
       onsets.forEach(function (l) { l.forEach(function (f) { if (rowOf(f + ld, G).d) n++; }); });
       return n;
     }
+    if (opts.dbgRows > 2) console.log('ONS', JSON.stringify(onsets));
+    if (opts.dbgRows) per.forEach(function (l, ch) { var h = {}; l.forEach(function (x) { h[x.e.k] = (h[x.e.k] || 0) + 1; }); console.log('kinds', ch, JSON.stringify(h)); });
+    if (opts.dbgRows) onsets.forEach(function (l, ci) { var h = {}; for (var k = 1; k < l.length; k++) { var d = l[k] - l[k - 1]; if (d < 200) h[d] = (h[d] || 0) + 1; } console.log('ch', ci, l.length, JSON.stringify(h)); });
     var base1 = onsets.map(function (l) { var last = -1, cc = 0; l.forEach(function (f) { if (f === last) cc++; last = f; }); return cc; });
     // RG: mudanças contínuas (altura e volume: vibrato, slide, fade feitos pelo driver do jogo, tique a tique). numa linha
     // só cabe uma de cada; com linha grande demais as outras se perdem e o efeito fica "estranho" (SPC do Torchkas).
@@ -7001,12 +7015,23 @@ var RGMIDI = (function () {
       });
       return lost;
     }
-    if (nCont >= 200) { cont1 = contLoss(1, 0); contLim = cont1 + Math.max(20, nCont * 0.2); } else contLim = 1e9;
+    // RG: a referência da perda é a linha de ~1/60 s (não a de 1 quadro): com driver rápido (250 Hz) o jogo escreve a
+    // altura/volume a cada 4 ms e juntar 2-3 dessas escritas numa linha não muda o som (medido no Sewer Surfin': linha de
+    // 6 tiques soa igual à de 2 e tem 1/3 das linhas). a 60 Hz ou menos a referência continua sendo 1 quadro.
+    var rowMode = opts.rowMode === 'editar' ? 'editar' : 'fiel';
+    var Rb = Math.max(1, Math.floor(hz / 60 + 1e-9));
+    if (nCont >= 200) { cont1 = contLoss(Rb, 0); contLim = cont1 + Math.max(20, nCont * 0.2); } else contLim = 1e9;
+    // "Para editar" sem grade musical achada (abaixo): linhas mais longas (até ~80 ms), aceitando perder um pouco mais das
+    // mudanças contínuas (30% em vez de 20%; com 40% ou sem limite nenhum a voz 5 do Torchkas, cheia de volume tique a tique, caía
+    // de 0,98 para 0,56); as notas continuam cada uma na sua linha (o limite de colisões vale igual)
+    if (rowMode === 'editar' && nCont >= 200) contLim = cont1 + Math.max(20, nCont * 0.3);
+    var maxCand = rowMode === 'editar' ? Math.max(16, Math.min(64, Math.round(hz * 0.08))) : 16;
     var R = opts.rowFrames || 0, phase = 0, G;
     if (!R) {
       R = 1;
-      for (var cand = 16; cand >= 2; cand--) {
+      for (var cand = maxCand; cand >= 2; cand--) {
         var Gc = prepG([cand]), p = bestPhase(Gc);
+        if (opts.dbgRows) console.log('R', cand, 'col', collisions(Gc, p), '/', (nOn * 0.004).toFixed(1), 'cont', contLoss(cand, p), '/', contLim, 'nCont', nCont, 'cont1', cont1);
         if (collisions(Gc, p) <= nOn * 0.004 && contLoss(cand, p) <= contLim && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
       }
       G = prepG([R]);
@@ -7028,13 +7053,85 @@ var RGMIDI = (function () {
         });
       }
     } else { G = prepG([R]); }
-    phase = G.P > 1 ? bestPhase(G) : 0;
+    // RG: "Para editar": linha na grade musical da peça (ex.: fusa/semicolcheia), não na menor que guarda tudo. drivers
+    // rápidos tocam as notas com 1-2 tiques de folga de uma para a outra (Sewer Surfin' a 250 Hz: semicolcheia = 36,6
+    // tiques, notas entre 35 e 38); acha a maior linha (fracionária) em que quase todos os intervalos entre notas caem
+    // perto de um múltiplo dela e depois encosta as notas no começo da linha (até ~10 ms)
+    var snapTol = 0, gridPh = null;
+    if (rowMode === 'editar' && !opts.rowFrames) {
+      var gridTol = Math.max(1, Math.floor(hz * 0.010 + 1e-9));
+      // pontuação pela posição absoluta das notas (não pelos intervalos): uma linha quase certa (18,5 em vez de 18,29)
+      // vai escorregando e no meio da música as notas já caem no meio das linhas
+      var allOn = []; onsets.forEach(function (l) { l.forEach(function (f) { allOn.push(f); }); });
+      if (allOn.length >= 40) {
+        var lo = Math.max(Rf0(G), hz * 0.04), hi = Math.min(hz * 0.12, totalF / 64), best = null;
+        for (var n = 1; n <= 8; n++) {
+          for (var P = Math.ceil(lo * n); P <= Math.floor(hi * n); P++) {
+            var gcd = function (a, b) { return b ? gcd(b, a % b) : a; };
+            if (gcd(P, n) !== 1) continue;
+            var Gq = prepG(n > 1 ? mkGroove(P, n) : [P]), h = new Array(P).fill(0);
+            allOn.forEach(function (f) { h[f % P]++; });
+            // h2[k] = notas a até gridTol quadros de k (circular)
+            var h2 = new Array(P).fill(0);
+            for (var k = 0; k < P; k++) for (var t = -gridTol; t <= gridTol; t++) h2[k] += h[((k + t) % P + P) % P];
+            var bsc = -1, bph = 0;
+            for (var ph = 0; ph < P; ph++) { var sc = 0; Gq.st.forEach(function (o) { sc += h2[(ph + o) % P]; }); if (sc > bsc) { bsc = sc; bph = ph; } }
+            var Rq = P / n;
+            if (opts.dbgRows > 1 && bsc >= allOn.length * 0.3) console.log('  grade', P, n, Rq.toFixed(3), (bsc / allOn.length).toFixed(3));
+            if (bsc >= allOn.length * 0.9 && (!best || Rq > best.R + 0.25 || (Math.abs(Rq - best.R) <= 0.25 && bsc > best.sc))) best = { R: Rq, P: P, n: n, sc: bsc, ph: bph };
+          }
+        }
+        if (opts.dbgRows) console.log('editar grade', JSON.stringify(best), 'tol', gridTol);
+        if (best) { G = prepG(best.n > 1 ? mkGroove(best.P, best.n) : [best.P]); R = G[0]; snapTol = opts.noSnap ? 0 : gridTol; gridPh = best.ph; }
+      }
+    }
+    function Rf0(g) { return g.P / g.length; }
+    phase = gridPh != null ? gridPh : G.P > 1 ? bestPhase(G) : 0;
     if (opts.rowFrames && opts.phase != null) phase = opts.phase;
+    // grade longa com velocidades alternadas (ex.: 7 velocidades = 512 ms): em vez de adiantar até um ciclo inteiro de
+    // silêncio, gira a lista de velocidades para começar na linha certa (o silêncio inicial fica menor que uma linha)
+    if (gridPh != null && G.length > 1) {
+      var bk = 0, bl = 1e9;
+      for (var k2 = 0; k2 < G.length; k2++) { var l2 = ((-phase - G.st[k2]) % G.P + 2 * G.P) % G.P; if (l2 < bl) { bl = l2; bk = k2; } }
+      if (bk) { var Gr = G.slice(bk).concat(G.slice(0, bk)); G = prepG(Gr); phase = (G.P - bl) % G.P; }
+    }
     var Rf = G.P / G.length;   // quadros por linha (média)
     var S1 = G[0], S2 = G.length > 1 ? G[1] : G[0];
 
         // em vez de cortar o começo, adianta a grade com um pouco de silêncio no início (o tempo relativo fica exato)
     var lead = (G.P - phase % G.P) % G.P;
+    // encosta cada nota (e o que vem com ela até a próxima) no começo da linha mais próxima, se estiver a até snapTol
+    // quadros dele; não passa por cima de nada da nota anterior
+    if (snapTol > 0) {
+      per.forEach(function (l, ch) {
+        var shE = L.fam[ch].early || 0, ons = [];
+        l.forEach(function (x, i) { if (x.e.k === 'on' || x.e.k === 'hit') ons.push(i); });
+        var nf = l.map(function (x) { return x.f; });
+        ons.forEach(function (i0, k) {
+          var f0 = l[i0].f, ps = rowOf(Math.max(0, f0 - shE + lead), G), gl = G[ps.r % G.length], dl = 0;
+          if (ps.d && ps.d <= snapTol) dl = -ps.d; else if (ps.d && gl - ps.d <= snapTol) dl = gl - ps.d;
+          if (!dl) return;
+          var i1 = k + 1 < ons.length ? ons[k + 1] : l.length, j;
+          if (dl < 0) { for (j = 0; j < i0; j++) if (nf[j] > f0 + dl) return; }
+          else { if (i1 < l.length && f0 + dl >= l[i1].f) return; }
+          for (j = i0; j < i1; j++) nf[j] = Math.max(0, i1 < l.length && dl > 0 ? Math.min(l[j].f + dl, l[i1].f) : l[j].f + dl);
+        });
+        // fim de nota e começo de deslize também (ficavam com EDxx a 1-2 tiques do começo da linha); só se não
+        // passar por cima do evento vizinho. (fim de nota no meio da linha fica com EDxx: encostar até meia linha
+        // muda a duração das notas curtas e piorou até 1,5% no Sewer Surfin')
+        l.forEach(function (x, i) {
+          if (x.e.k !== 'off' && x.e.k !== 'glide') return;
+          var ps = rowOf(Math.max(0, nf[i] + lead), G), gl = G[ps.r % G.length], dl = 0;
+          if (ps.d && ps.d <= snapTol) dl = -ps.d; else if (ps.d && gl - ps.d <= snapTol) dl = gl - ps.d;
+          if (!dl) return;
+          var t = nf[i] + dl;
+          if (t < 0 || (i > 0 && t < nf[i - 1]) || (i + 1 < l.length && t > nf[i + 1])) return;
+          nf[i] = t;
+        });
+        l.forEach(function (x, i) { if (nf[i] !== x.f) per[ch][i] = Object.assign({}, x, { f: nf[i] }); });
+      });
+    }
+    if (opts.dbgRows) { var nd = 0, nt = 0; per.forEach(function (l, ch) { var shE = L.fam[ch].early || 0; l.forEach(function (x) { if (x.e.k === 'on' || x.e.k === 'hit') { nt++; var q9 = rowOf(Math.max(0, x.f - shE + lead), G); if (q9.d) { nd++; if (opts.dbgRows > 1 && q9.r < 40) console.log('atraso ch', ch, 'linha', q9.r, 'd', q9.d, 'gl', G[q9.r % G.length], 'f', x.f); } } }); }); console.log('notas com atraso', nd, 'de', nt); }
     var lastRow = Math.max(0, rowOf(totalF + lead - 1, G).r);
     // loop achado: começa num começo de grupo de linhas (o trecho é periódico, adiantar não muda nada) e a música termina
     // no fim do primeiro ciclo; a última linha ganha a velocidade que falta para o ciclo ter o tamanho exato
@@ -7483,7 +7580,7 @@ var RGMIDI = (function () {
       w.end(pb);
     });
 
-    return { bytes: w.out(), autoLoop: autoLoop ? { start: autoLoop.start / hz, end: autoLoop.end / hz } : null, rowFrames: R, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
+    return { bytes: w.out(), autoLoop: autoLoop ? { start: autoLoop.start / hz, end: autoLoop.end / hz } : null, rowFrames: R, rowFramesAvg: Rf, rowMode: opts.rowFrames ? 'manual' : rowMode, channels: per.length, totalFrames: totalF, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
       fxStats: opts.debug ? fxStats : undefined, grid: opts.debug ? grid : undefined, lead: lead, missing: [], sampled: (L.fallback || []).filter(function (v, k, a) { return a.indexOf(v) === k; }), instruments: insList.length, merged: 0, samples: smpList.length, patterns: pats.length, system: L.system, waves: waves.length };
   }
 
@@ -8632,24 +8729,48 @@ var RGMIDI = (function () {
   };
 
   // ───────────────────── Furnace (.fur) ─────────────────────
-  var memFur = {};
+  // memFur[caminho] = { res: música lida, fiel: projeto, editar: projeto } (trocar de modo de volta é na hora)
+  var memFur = {}, fdMode = 'fiel';
+  function furCur() { var m = memFur[cur.path]; return m && m[fdMode]; }
+  function fdModeUI() { Array.prototype.forEach.call(document.querySelectorAll('#fdMode input'), function (i) { i.checked = i.value === fdMode; i.parentNode.classList.toggle('sel', i.checked); }); }
+  Array.prototype.forEach.call(document.querySelectorAll('#fdMode input'), function (i) {
+    i.onchange = function () { if (i.checked) { fdMode = i.value; fdModeUI(); openFur(); } };
+  });
   function openFur() {
     if (!cur.path) return;
-    var path = cur.path;
+    var path = cur.path, mode = fdMode, t0 = performance.now();
     $('furDlg').classList.add('show'); $('fdGo').disabled = true; $('fdTrk').disabled = true; $('fdInfo').textContent = '';
-    $('fdBody').innerHTML = '<div class="msg">' + T('Convertendo…','Converting…') + '</div>';
-    (memFur[path] ? Promise.resolve(memFur[path]) : getRaw(path).then(function (u8) { return parseSong(path, u8); }).then(function (r) {
-      var o = RGFUR.build(r, { lang: rgI18n.lang });
-      o.fmt = r.format || '';   // formato de origem (módulos e MIDI: os samples vão para o ES5506 do Furnace)
-      o.name = RGFUR.fileName(r, stripExt(cur.name));
-      memFur = {}; memFur[path] = o; return o;
+    fdModeUI();
+    Array.prototype.forEach.call(document.querySelectorAll('#fdMode input'), function (i) { i.disabled = true; });
+    // a conversão trava a página por alguns segundos: mostra o aviso e espera a tela desenhar antes
+    var memo = memFur[path];
+    $('fdBody').innerHTML = '<div class="msg">' + (memo && memo.res ? T('Montando o projeto do Furnace…','Building the Furnace project…') : T('Lendo a música e montando o projeto do Furnace…','Reading the song and building the Furnace project…')) + '<div class="fdbar"><b></b></div></div>';
+    var paint = function () { return new Promise(function (ok) { requestAnimationFrame(function () { setTimeout(ok, 30); }); }); };
+    (memo && memo[mode] ? Promise.resolve(memo[mode]) : paint().then(function () {
+      return memo && memo.res ? memo.res : getRaw(path).then(function (u8) { return parseSong(path, u8); });
+    }).then(function (r) {
+      return paint().then(function () {
+        var o = RGFUR.build(r, { lang: rgI18n.lang, rowMode: mode });
+        o.fmt = r.format || '';   // formato de origem (módulos e MIDI: os samples vão para o ES5506 do Furnace)
+        o.name = RGFUR.fileName(r, stripExt(cur.name));
+        o.ms = performance.now() - t0;
+        if (!memFur[path]) { memFur = {}; memFur[path] = { res: r }; }
+        memFur[path][mode] = o; return o;
+      });
     })).then(function (o) {
-      if (cur.path !== path) return;
+      if (cur.path !== path || fdMode !== mode) return;
+      Array.prototype.forEach.call(document.querySelectorAll('#fdMode input'), function (i) { i.disabled = false; });
+      var mm = memFur[path] || {}, rowsTxt = function (x) { return x ? '· ' + x.rows + T(' linhas',' rows') + (x.hz ? ' (' + ((x.rowFramesAvg || x.rowFrames) * 1000 / x.hz).toFixed(0) + ' ms)' : '') : ''; };
+      $('fdMF').textContent = rowsTxt(mm.fiel);
+      $('fdME').textContent = rowsTxt(mm.editar) + (mm.fiel && mm.editar && mm.editar.rows >= mm.fiel.rows ? T(' — nesta música dá o mesmo',' — same result for this song') : '');
       var dur = function (n) { return n === 1 ? T('1 quadro','1 frame') : n + T(' quadros',' frames'); };
+      var fs = function (s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); };
+      var hzTxt = (Math.abs(o.hz - Math.round(o.hz)) < 0.05 ? Math.round(o.hz) : o.hz.toFixed(2)) + ' Hz';
+      var rfa = o.rowFramesAvg || o.rowFrames, rowMs = rfa * 1000 / o.hz;
       var modFmt = /^(MOD|S3M|XM|IT|MPTM|MIDI|MID)$/i.test(o.fmt || '');
       // formatos de console que o Tracker do blog exporta de volta
       var outs = [];
-      if (/NES|FDS|VRC6|VRC7|Namco 163|MMC5/.test(o.system)) outs.push('NSF');
+      if (/\bNES|FDS|VRC6|VRC7|Namco 163|MMC5/.test(o.system)) outs.push('NSF');   // \b: "SNES" não é NES
       if (/SNES/.test(o.system)) outs.push('SPC / SNSF');
       if (/PlayStation/.test(o.system)) outs.push('PSF');
       if (/Pokey/i.test(o.system)) outs.push('SAP');
@@ -8661,32 +8782,36 @@ var RGMIDI = (function () {
       var consoleOut = outs.join(' / ');
       $('fdBody').innerHTML = '<div class="msg" style="text-align:left;line-height:1.7">' +
         '<b>' + esc(o.name) + '</b><br>' +
-        '🎛 ' + esc(o.system) + '<br>' +
+        '🎛 ' + esc(o.system) + (o.fmt ? ' · ' + esc(o.fmt) : '') + '<br>' +
+        '⏱ ' + hzTxt + T(' por tique',' per tick') + (o.hz > 64 ? T(' (tique rápido, o do driver do jogo)',' (fast tick, the game driver\'s own)') : '') + '<br>' +
         '🎹 ' + (o.instruments - o.samples) + T(' instrumento',' instrument') + (o.instruments - o.samples === 1 ? '' : 's') + (o.samples ? ' + ' + o.samples + ' sample' + (o.samples === 1 ? '' : 's') : '') + (o.waves ? ' + ' + o.waves + T(' onda',' wavetable') + (o.waves === 1 ? '' : 's') : '') + '<br>' +
-        '📏 ' + o.rows + T(' linhas · cada linha = ',' rows · each row = ') + dur(o.rowFrames) + ' (' + o.hz + ' Hz) · ' + o.orders + T(' ordens de ',' orders of ') + o.patLen + T(' linhas<br>',' rows<br>') +
-        (o.loopRow >= 0 ? T('🔁 Repete a partir da linha ','🔁 Loops from row ') + o.loopRow : T('⏹ Sem repetição','⏹ No loop')) +
+        '📏 ' + o.rows + T(' linhas · cada linha = ',' rows · each row = ') + (rfa % 1 ? rfa.toFixed(2) + T(' quadros',' frames') : dur(rfa)) + ' (' + rowMs.toFixed(0) + ' ms)' + (o.speeds && o.speeds.length > 1 ? T(' · velocidades alternadas ',' · alternating speeds ') + o.speeds.join(' ') : '') + ' · ' + o.orders + T(' ordens de ',' orders of ') + o.patLen + T(' linhas<br>',' rows<br>') +
+        '🕒 ' + fs(o.rows * rfa / o.hz) + ' · ' + (o.autoLoop ? T('🔁 repete de ','🔁 loops from ') + fs(o.autoLoop.start) + T(' a ',' to ') + fs(o.autoLoop.end) : o.loopRow >= 0 ? T('🔁 Repete a partir da linha ','🔁 Loops from row ') + o.loopRow : T('⏹ Sem repetição','⏹ No loop')) +
         (o.missing && o.missing.length ? T('<br>⚠ Ficou de fora: ','<br>⚠ Left out: ') + esc(o.missing.join(', ')) + T(' (chip ainda não suportado no conversor)',' (chip not supported by the converter yet)') : '') +
         (modFmt ? T('<br>🎚 Os samples tocam num ES5506 (chip de samples de 32 canais do Furnace)','<br>🎚 Samples play on an ES5506 (Furnace\'s 32-channel sample chip)') : '') +
         (consoleOut ? T('<br>💾 No Tracker: Arquivo → exportar… → ROM → ','<br>💾 In the Tracker: File → export… → ROM → ') + consoleOut + T(' (o formato original do console)',' (the console\'s own format)') : '') +
         (!modFmt && o.sampled && o.sampled.length ? T('<br>🎚 Virou sample (o Furnace não tem esse chip): ','<br>🎚 Turned into samples (Furnace lacks this chip): ') + esc(o.sampled.join(', ')) + T(' — tocam num ES5506',' — played on an ES5506') : '') +
         (o.merged ? '<br>⚠ ' + o.merged + T(' timbre' + (o.merged === 1 ? '' : 's') + ' raro' + (o.merged === 1 ? '' : 's') + ' juntado' + (o.merged === 1 ? '' : 's') + ' ao mais parecido (limite de 255 instrumentos)', ' rare sound' + (o.merged === 1 ? '' : 's') + ' merged into the closest one (255-instrument limit)') : '') +
         '</div>';
-      $('fdInfo').textContent = Math.max(1, Math.round(o.bytes.length / 1024)) + ' KB';
+      $('fdInfo').textContent = Math.max(1, Math.round(o.bytes.length / 1024)) + ' KB' + (o.ms ? ' · ' + (o.ms / 1000).toFixed(1) + T(' s para converter',' s to convert') : '');
       $('fdGo').disabled = false; $('fdTrk').disabled = false;
-    }).catch(function (e) { $('fdBody').innerHTML = '<div class="msg">' + esc(e.message || e) + '</div>'; });
+    }).catch(function (e) {
+      Array.prototype.forEach.call(document.querySelectorAll('#fdMode input'), function (i) { i.disabled = false; });
+      $('fdBody').innerHTML = '<div class="msg" style="color:#ff8a8a">⚠ ' + T('Não deu para converter: ','Could not convert: ') + esc(e.message || e) + '</div>';
+    });
   }
   $('bFur').onclick = openFur;
   $('fdX').onclick = function () { $('furDlg').classList.remove('show'); };
   $('furDlg').addEventListener('click', function (e) { if (e.target === this) this.classList.remove('show'); });
   $('fdGo').onclick = function () {
-    var o = memFur[cur.path]; if (!o) return;
+    var o = furCur(); if (!o) return;
     var url = URL.createObjectURL(new Blob([o.bytes], { type: 'application/octet-stream' }));
     var a = document.createElement('a'); a.href = url; a.download = o.name; document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 3000);
   };
   // entrega o projeto ao Tracker (mesmo site) por uma "caixa de entrada" no IndexedDB
   $('fdTrk').onclick = function () {
-    var o = memFur[cur.path]; if (!o) return;
+    var o = furCur(); if (!o) return;
     $('fdInfo').textContent = T('Abrindo o Tracker…','Opening the Tracker…');
     try {
       var rq = indexedDB.open('rg-inbox', 1);
