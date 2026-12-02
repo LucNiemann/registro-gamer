@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="512" height="512">
+  <defs>
+    <filter id="g" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="0.9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#103a10"/><stop offset="1" stop-color="#061806"/></linearGradient>
+  </defs>
+  <line x1="5.2" y1="9.5" x2="8.6" y2="9.5" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="27.4" y1="9.5" x2="30.8" y2="9.5" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="5.2" y1="14.2" x2="8.6" y2="14.2" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="27.4" y1="14.2" x2="30.8" y2="14.2" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="5.2" y1="18.9" x2="8.6" y2="18.9" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="27.4" y1="18.9" x2="30.8" y2="18.9" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="5.2" y1="23.6" x2="8.6" y2="23.6" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="27.4" y1="23.6" x2="30.8" y2="23.6" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="5.2" y1="28.3" x2="8.6" y2="28.3" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/><line x1="27.4" y1="28.3" x2="30.8" y2="28.3" stroke="#00cc44" stroke-width="1.5" stroke-linecap="round"/>
+  <rect x="8.6" y="5" width="18.8" height="27.8" rx="2.4" fill="url(#body)" stroke="#39ff14" stroke-width="1.4"/>
+  <path d="M15.6 5 A2.4 2.4 0 0 0 20.4 5" fill="none" stroke="#39ff14" stroke-width="1.2"/>
+  <!-- botão de play -->
+  <path d="M14.6 10.6 L23.2 15.4 L14.6 20.2 Z" fill="#39ff14" stroke="#39ff14" stroke-width="1" stroke-linejoin="round" filter="url(#g)"/>
+  <!-- onda quadrada saindo -->
+  <path d="M11.4 28.2 H13.8 V24.2 H17 V28.2 H20.2 V24.2 H23.4 V28.2 H24.8" fill="none" stroke="#39ff14" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" opacity=".95" filter="url(#g)"/>
+</svg>

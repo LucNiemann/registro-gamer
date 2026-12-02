@@ -440,3 +440,11 @@ Usuário: o original é SPC, o exportado só saía como SNSF ("a música não ca
   SPC importado agora usa 8000/round(8000/hz) (60,15 Hz). Atraso original x SPC exportado constante (~30 ms) na música toda.
 - Resultado: Introducing inteiro (2:18) exporta em SPC (66.048 bytes, igual ao original); espectro 0,83 contra o original,
   estável do começo ao fim. A música não se repete exatamente (o tempo do driver oscila), então não há loop para economizar.
+
+## Ícones e nome (2026-12-01)
+- Gadget Chiptune -> "Chiptune Player", subtítulo só "REGISTRO GAMER" (normal e expandido); ícone novo verde: chip com
+  botão de play e onda quadrada (icones/player.svg); também no botão Chiptune da barra do mobile.
+- Ícone do Tracker (icones/tracker.svg + png): janela de tracker roxa com osciloscópio de onda quadrada no cabeçalho, três
+  canais de notas e a linha tocando em ciano (família do ícone do Studio). Usado no logo e na tela de carregamento do
+  Tracker, na aba do navegador do Tracker e no botão "Acessar Tracker" do Studio.
+- Studio: o logo do cabeçalho (era o emoji 🎹) agora é o ícone do Studio (chip DIP + onda + teclas).
