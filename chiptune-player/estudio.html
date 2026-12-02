@@ -3781,19 +3781,35 @@ var RGVGM = (function () {
     }
     function sdspRate(v) { return 32000 * (((sdsp.r[v * 16 + 3] & 0x3F) << 8) | sdsp.r[v * 16 + 2]) / 4096; }
     function sdspVol(v) { var l = (sdsp.r[v * 16] << 24) >> 24, r = (sdsp.r[v * 16 + 1] << 24) >> 24; return { v: Math.min(1, (Math.abs(l) + Math.abs(r)) / 254 * 1.4), pan: Math.abs(l) + Math.abs(r) ? Math.round(64 + 63 * (Math.abs(r) - Math.abs(l)) / (Math.abs(l) + Math.abs(r))) : 64 }; }
+    // RG: altura (2 bytes) e volume (esquerda/direita) são escritos um registrador de cada vez: no instante entre as duas
+    // escritas o registrador tem meio valor velho e meio novo (ex.: 0x10B7 -> 0x1052 -> 0x1652). tratado na hora, isso virava
+    // uma nota falsa "entre notas" (o arpejo do canal 5 do Torchkas desafinava). agora espera o par (até 1 ms) e só então muda.
+    function sdspFlush() {
+      if (!sdsp || !sdsp.pend) return;
+      var P = sdsp.pend; sdsp.pend = null;
+      var tsave = t; t = P.t;
+      for (var v = 0; v < 8; v++) {
+        if (!sdsp.on[v]) continue;
+        if (P.p & (1 << v)) sdsp.ch[v].setRate(sdspRate(v));
+        if (P.v & (1 << v)) { var vv = sdspVol(v); sdsp.ch[v].setVol(vv.v); }
+      }
+      t = tsave;
+    }
     function sdspWrite(a, d) {
       if (!sdsp) sdspInit();
+      if (sdsp.pend && t - sdsp.pend.t > 44) sdspFlush();
       a &= 127; sdsp.r[a] = d;
       var v = a >> 4, k = a & 15;
       if (k < 4 && v < 8 && sdsp.on[v]) {
-        if (k >= 2) sdsp.ch[v].setRate(sdspRate(v));
-        else { var vv = sdspVol(v); sdsp.ch[v].setVol(vv.v); }
+        if (!sdsp.pend) sdsp.pend = { t: t, p: 0, v: 0 };
+        if (k >= 2) sdsp.pend.p |= 1 << v; else sdsp.pend.v |= 1 << v;
       }
-      if (a === 0x5C) for (var i = 0; i < 8; i++) if ((d & (1 << i)) && sdsp.on[i]) { sdsp.ch[i].keyOff(); sdsp.on[i] = 0; }
+      if (a === 0x5C) { if (d) sdspFlush(); for (var i = 0; i < 8; i++) if ((d & (1 << i)) && sdsp.on[i]) { sdsp.ch[i].keyOff(); sdsp.on[i] = 0; } }
       if (a === 0x2C || a === 0x3C || a === 0x7D || a === 0x0D || a === 0x6C || (a & 15) === 15) sdspEchoSnap();
     }
     function sdspKon(v, idx) {
       if (!sdsp) sdspInit();
+      sdspFlush();
       if (!SPCB || !SPCB.smp[idx]) return;
       var S = SPCB.smp[idx];
       var s = pcmSample('S-DSP', 'brr' + idx, function () { return brrDecode(SPCB.blob, S.off, S.len, S.loop); }, 32000);
@@ -3806,7 +3822,7 @@ var RGVGM = (function () {
       sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1;
       sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;   // sample sem loop: a voz cala no fim
     }
-    function sdspFrame() { for (var v = 0; v < 8; v++) if (sdsp.on[v] && t >= sdsp.until[v]) { sdsp.ch[v].keyOff(sdsp.until[v]); sdsp.on[v] = 0; } }
+    function sdspFrame() { if (sdsp.pend && t - sdsp.pend.t > 44) sdspFlush(); for (var v = 0; v < 8; v++) if (sdsp.on[v] && t >= sdsp.until[v]) { sdsp.ch[v].keyOff(sdsp.until[v]); sdsp.on[v] = 0; } }
 
     // ── OKIM6295: 4 vozes, frases (samples) numa tabela na ROM ──
     var oki = null;

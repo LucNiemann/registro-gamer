@@ -457,3 +457,11 @@ Usuário: o original é SPC, o exportado só saía como SNSF ("a música não ca
   linha ficaria perfeito, mas o SPC não cabe (39,5 KB de 32 KB) — fica para estudar.
   Regressão: a afinação exata em todos os canais piorou 3 VGMs (SN76489 e YM2151: lá os poucos cents são arredondamento do
   próprio chip); ficou só nos canais de sample. Resultado final: 6 de 60 mudaram, iguais ou melhores.
+
+## SPC: notas falsas "entre notas" (2026-12-02)
+Usuário: "ainda bem estranho, já dentro do Furnace; canal 5 bem perceptível a desafinação". Canal 5 = arpejo rápido feito só
+mudando a altura (sem KEY ON), uma nota a cada ~53 ms. O driver escreve a altura em 2 registradores (byte baixo, depois o
+alto); entre as duas escritas o valor é meio velho meio novo (0x10B7 -> 0x1052 -> 0x1652) e a importação tratava esse
+instante como nota (B-4 +50 cents, C-5 -45 cents...), além de empurrar a nota certa para a linha seguinte.
+`vgm-timbres.js` S-DSP: altura e volume esquerda/direita só mudam depois do par (`sdspFlush`, até 1 ms; antes de KEY ON/OFF).
+Canal 5: 0 cents 52% -> 87% (o resto é o arredondamento de 2 tiques por linha); mesma quantidade de mudanças que o original.
