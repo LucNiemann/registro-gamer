@@ -1364,10 +1364,52 @@ var RGVGM = (function () {
       }
       t = tsave;
     }
+    // RG: ajustes do S-DSP que o jogo muda no meio da música viram efeitos do Furnace na hora (antes só valiam no KEY ON
+    // da nota, ou uma vez para a música toda, como o eco). por voz, com a nota soando: 11 ruído, 12 eco, 13 modulação de
+    // altura, 14 inversão; globais: 18 eco ligado, 19 atraso, 1A/1B volume do eco, 1C retorno, 1D frequência do ruído,
+    // 1E/1F volume geral, 30-37 filtro. (teste de ida e volta do SNES: essas seções saíam diferentes)
+    function sdspFx(v, code, val) {
+      if (!REC) return;
+      var ch = sdsp.ch[v]; if (!ch.seen) { ch.seen = true; mchan(ch.id, ch.chip, ch.label, 'pcm'); }
+      REC.push({ c: ch.id, t: t, k: 'fx', fx: code, v: val & 255, g: v === -1 });
+    }
+    // globais: cada código num canal fixo (no máximo 2 por canal numa linha, para não passar de 8 colunas de efeito)
+    var SDSP_GCH = { 0x18: 0, 0x19: 0, 0x1A: 1, 0x1B: 1, 0x1C: 2, 0x1D: 2, 0x1E: 3, 0x1F: 3, 0x30: 4, 0x31: 4, 0x32: 5, 0x33: 5, 0x34: 6, 0x35: 6, 0x36: 7, 0x37: 7 };
+    function sdspGfx(code, val) { if (!REC) return; var ch = sdsp.ch[SDSP_GCH[code]]; if (!ch.seen) { ch.seen = true; mchan(ch.id, ch.chip, ch.label, 'pcm'); } REC.push({ c: ch.id, t: t, k: 'fx', fx: code, v: val & 255, g: true }); }
+    function sdspWatch(a, old, d) {
+      var i, b;
+      if (a === 0x3D || a === 0x4D || a === 0x2D) {
+        var code = a === 0x3D ? 0x11 : a === 0x4D ? 0x12 : 0x13;
+        for (i = 0; i < 8; i++) { b = 1 << i; if (((old ^ d) & b) && sdsp.on[i]) sdspFx(i, code, (d & b) ? 1 : 0); }
+        return;
+      }
+      if ((a & 15) < 2 && (a >> 4) < 8) {
+        var v = a >> 4; if (!sdsp.on[v]) return;
+        if (((old ^ d) & 0x80)) {
+          var r = sdsp.r, il = (a & 15) === 0 ? d & 0x80 : r[v * 16] & 0x80, ir = (a & 15) === 1 ? d & 0x80 : r[v * 16 + 1] & 0x80;
+          sdspFx(v, 0x14, (il ? 0x10 : 0) | (ir ? 1 : 0));
+        }
+        return;
+      }
+      if (old === d) return;
+      if (a === 0x6C) { if ((old ^ d) & 0x20) sdspGfx(0x18, d & 0x20 ? 0 : 1); if ((old ^ d) & 31) sdspGfx(0x1D, d & 31); return; }
+      if (a === 0x7D) { sdspGfx(0x19, d & 15); return; }
+      if (a === 0x2C) { sdspGfx(0x1A, d); return; }
+      if (a === 0x3C) { sdspGfx(0x1B, d); return; }
+      if (a === 0x0D) { sdspGfx(0x1C, d); return; }
+      if (a === 0x0C) { sdspGfx(0x1E, d); return; }
+      if (a === 0x1C) { sdspGfx(0x1F, d); return; }
+      if ((a & 15) === 15) { sdspGfx(0x30 + (a >> 4), d); return; }
+    }
     function sdspWrite(a, d) {
       if (!sdsp) sdspInit();
       if (sdsp.pend && t - sdsp.pend.t > 44) sdspFlush();
-      a &= 127; sdsp.r[a] = d;
+      a &= 127;
+      var old = sdsp.r[a]; if (!sdsp.wr) sdsp.wr = new Uint8Array(128);
+      // 1ª escrita de um registrador global também conta (estado inicial; o Furnace começa com os valores padrão)
+      if (!sdsp.wr[a]) { sdsp.wr[a] = 1; if (a !== 0x3D && a !== 0x4D && a !== 0x2D && ((a & 15) >= 2 || (a >> 4) >= 8 || (a & 15) === 15 || a === 0x0C || a === 0x1C)) old = (~d) & 255; }
+      sdsp.r[a] = d;
+      sdspWatch(a, old, d);
       var v = a >> 4, k = a & 15;
       if (k < 4 && v < 8 && sdsp.on[v]) {
         if (!sdsp.pend) sdsp.pend = { t: t, p: 0, v: 0 };
@@ -1387,7 +1429,7 @@ var RGVGM = (function () {
       if (rate <= 0) return;
       if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
       // envelope da voz (ADSR1, ADSR2, GAIN) e se ela vai para o eco (EON): fazem parte do timbre
-      var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1, (er[0x3D] >> v) & 1, er[0x6C] & 31];   // + ruído (NON) e a frequência do ruído (FLG)
+      var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1, (er[0x3D] >> v) & 1, er[0x6C] & 31, (er[0x2D] >> v) & 1, (er[v * 16] & 0x80 ? 16 : 0) | (er[v * 16 + 1] & 0x80 ? 8 : 0)];   // + modulação de altura (PMON) e inversão (volume negativo)   // + ruído (NON) e a frequência do ruído (FLG)
       sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1;
       if (sdsp.ch[v].lastEv) sdsp.ch[v].lastEv.lr = vv.lr;   // volume esquerda/direita exato (o pan 0-127 arredonda)
       if (sdsp.ch[v].on) sdsp.ch[v].on.lr = vv.lr;

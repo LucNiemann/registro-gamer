@@ -629,7 +629,14 @@
     } else if (opts.hz) hz = opts.hz;
     // RG: música de SNES (SPC): o relógio do SNES só dá 8000/n Hz; com 60,00 Hz o SPC exportado tocava a 60,15
     // (8000/133) e ia se adiantando 0,25% (um quarto de segundo em 2 min). usa a taxa que o SNES consegue de verdade
-    if (res.format === 'SPC' && !opts.hz) hz = 8000 / Math.max(1, Math.round(8000 / hz));
+    if (res.format === 'SPC' && !opts.hz) {
+      hz = 8000 / Math.max(1, Math.round(8000 / hz));
+      // e a fase da grade nessa taxa (antes ficava 0 quando os 60 Hz já serviam: notas no meio do tique arredondavam para
+      // o lado errado e algumas caíam 1 tique antes; teste de ida e volta do SNES)
+      var tsP = [], lastP = -1;
+      res.midi.events.forEach(function (e) { if (e.k !== 'on') return; var tt = e.t / 44100; if (Math.abs(tt - lastP) > 0.0005) tsP.push(tt); lastP = tt; });
+      if (tsP.length) hzPhase = hzFit(tsP, hz).phase;
+    }
     var spt = 44100 / hz;
     var pcmData = (typeof RGVGM !== 'undefined' && RGVGM.pcmData) ? RGVGM.pcmData : function () { return null; };
     var pcmBrr = (typeof RGVGM !== 'undefined' && RGVGM.pcmBrr) ? RGVGM.pcmBrr : function () { return null; };
@@ -735,7 +742,8 @@
           if (gn & 0x80) { gm = [4, 5, 6, 7][(gn >> 5) & 3]; gv = gn & 31; }
           snEnv = { a: a1 & 15, d: (a1 >> 4) & 7, s: (a2 >> 5) & 7, r: a2 & 31, useEnv: !!(a1 & 0x80), gm: gm, gain: gv };
           // eco explícito nos dois sentidos: sem o macro, o canal continuava com o eco da nota anterior
-          envMac = [[5, [(t.env[3] ? 2 : 0) | (t.env[4] ? 1 : 0)], 0]];
+          // especial (EX1): 1 ruído, 2 eco, 4 modulação de altura, 8/16 inversão direita/esquerda
+          envMac = [[5, [(t.env[3] ? 2 : 0) | (t.env[4] ? 1 : 0) | (t.env[6] ? 4 : 0) | (t.env[7] || 0)], 0]];
           // voz tocando o gerador de ruído do SNES (NON): ruído ligado (bit 0 do especial) e a frequência dele no macro duty
           if (t.env[4]) envMac.push([2, [t.env[5] || 0], 0]);
         }
@@ -1023,6 +1031,7 @@
     // uma da outra e batiam, parecendo vibrato/desafinado no SPC do Torchkas)
     // (só nos canais de sample; em FM/PSG a altura vem de período/frequência do chip e esses poucos cents são o arredondamento
     // do próprio chip — corrigir piorou Spidey Loses/Wonder Boy III no SN76489 e o Opening no YM2151)
+    var gfxState = {};   // efeitos globais do chip já escritos (S-DSP: eco, volume geral, ruído)
     var splitExact = false;
     function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); if (!splitExact && Math.abs(f) < 8) f = 0; return { b: b, f: f }; }
     for (c = 0; c < L.chans; c++) {
@@ -1032,7 +1041,7 @@
       // no Furnace o PSG (SN76489) soa 2 oitavas acima do FM para a mesma nota escrita (convenção herdada do DefleMask):
       // escreve 2 oitavas abaixo para soar na altura original
       var nOff = F.nOff;
-      var st = { vol: -1, fine: 0, leg: false, note: -1, pan: 0x11, panL: 255, panR: 255, noise: null, ay: 1, nf: -1, nOff: nOff, add: 0 };
+      var st = { fx: {}, vol: -1, fine: 0, leg: false, note: -1, pan: 0x11, panL: 255, panR: 255, noise: null, ay: 1, nf: -1, nOff: nOff, add: 0 };
       // agrupa os eventos do canal por linha
       var rows = new Map();
       per[c].forEach(function (x) {
@@ -1130,6 +1139,7 @@
             else if (drum && st.fine !== 0 && isPCM) { cl.fx[0xE5] = 0x80; st.fine = 0; }
             if (st.leg) { cl.fx[0xEA] = 0; st.leg = false; }
             if (st.porta) { cl.fx[0x03] = 0; st.porta = false; }   // nota nova: desliga o portamento (senão ela deslizaria)
+            st.fx = {};   // o instrumento da nota redefine ruído/eco/modulação/inversão
             if (F.pan && e.pan != null && e.k !== 'hit') {
               if (F.pan === 'lr') setPanLR(cl, e.pan, e.lr);
               else { var pv = F.pan === 'fm' ? panOf(e.pan) : panPcm(e.pan); if (pv !== st.pan) { cl.fx[0x08] = pv; st.pan = pv; } }
@@ -1159,6 +1169,10 @@
             else if (seenOn || hasVol) lastVol = v2; // depois da nota/1º volume: vale na linha seguinte
             else if (!hasOn) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; }
             else lastVol = v2;
+          } else if (e.k === 'fx') {
+            // ajuste do chip na hora (S-DSP): globais guardam o estado do sistema todo; por voz, o do canal
+            var fst = e.g ? gfxState : st.fx;
+            if (fst[e.fx] !== e.v) { cl.fx[e.fx] = e.v; fst[e.fx] = e.v; }
           } else if (e.k === 'glide') {
             if (st.note < 0) return;
             // deslize que começa junto com a nota: 03 na linha da nota viraria portamento a partir da nota anterior

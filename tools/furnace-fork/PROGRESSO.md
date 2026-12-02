@@ -526,3 +526,26 @@ Resultado: vozes 0,97–1,00 do volume original (antes 0,44–1,0); espectro 0,8
   1º pico (fase) — não melhorou a voz 6 e piorou a voz 2.
 - Onde ficou: vozes 0,97–0,99 (voz 6 0,915: vibrato contínuo com ciclo de 0,186 s; o 04xy do Furnace só faz 0,177 ou 0,213,
   e a fase escorrega nas notas longas). Mistura 0,914.
+
+## Teste de ida e volta com projeto sintético (ideia do usuário, 2026-12-02) — EM ANDAMENTO
+Ideia: em vez de músicas prontas, um projeto do Furnace com TODOS os efeitos nos extremos; exporta para o formato do chip,
+importa de volta, exporta de novo e compara seção por seção; cada diferença é um conserto.
+Ferramentas: `tools/testes/ida-e-volta/` (fonte em /home/claude/work/testgen/)
+- `mkfur.js`: escreve .fur (formato 228) a partir de uma especificação (instrumentos, samples, células com efeitos).
+- `snes.js`: projeto de teste do SNES — 34 seções (notas, volume, arpejo, 01/02/03/04/E3/E4/07/0A/08/80/81/82/E1/E2/E5/
+  EC/ED/0C, OFF/===, ADSR e GAIN extremos, 15/16/20-23, macros, ruído 11/1D, 14 inversão, 13 modulação, eco 12/18/19/
+  1A/1B/1C/30-37, 1E/1F, 8 vozes, 0F velocidades, bateria). Grava .json com as seções.
+- `cmpspc.js A.spc B.spc secoes.json`: compara registros do S-DSP por seção/voz (KEY ON/OFF, tempo, envelope, altura,
+  volume, inversão, ruído/eco/modulação, eco global, volume geral). Ignora ±20 ms em volta de cada mudança.
+- `rodar-snes.sh`: gera, exporta A.spc, importa (spcfull.js), exporta B.spc e compara (pasta /tmp/tg).
+Placar: 3/34 -> 28/34 seções idênticas. Consertos já feitos com ele:
+- fase da grade de tempo do SPC (60,15 Hz) não era recalculada: notas caíam 1 tique antes;
+- mudanças do S-DSP no meio da música viram efeitos (vgm-timbres `sdspWatch`/`sdspFx`/`sdspGfx`, vgm-fur evento 'fx'):
+  11/12/13/14 por voz, 18/19/1A/1B/1C/1D/1E/1F/30-37 globais; instrumento ganha modulação (4) e inversão (8/16) no EX1.
+Faltando (próximos passos):
+- acorde de 8 vozes cai 1 tique depois: o driver do SPC escreve muitos registros e o KEY ON chega até +0,55 quadro tarde;
+  arredondar pelo vão vazio do histograma das posições (só SPC);
+- retrigger 0Cxx e velocidade 1 (nota a cada tique): conferir;
+- volume slide 0Axy: 2 passos de diferença;
+- KEY OFF no fim de sample sem loop (importação cria OFF; original não) — ignorar no SNES;
+- depois: rodar 60 VGMs + Warp Room + Torchkas, publicar; e repetir o método para os outros chips (PSX, GBA, NDS, VGM...).
