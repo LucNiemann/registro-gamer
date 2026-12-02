@@ -3019,6 +3019,9 @@ var RGVGM = (function () {
         if (rk === 'spc' && b.length > 0x10100) {
           var dmp = ''; for (var di = 0x6E; di < 0x7E && b[di]; di++) dmp += String.fromCharCode(b[di]);
           if (dmp === 'Registro Gamer' && b[0x100 + 0x204]) rr.spcOwnHz = 8000 / b[0x100 + 0x204];
+          // timer do driver do jogo (o 1º ligado em $F1; T0/T1 = 8000/n, T2 = 64000/n): candidato a tique da importação
+          var ctl = b[0x100 + 0xF1];
+          if (ctl & 1) rr.spcTimerHz = 8000 / (b[0x100 + 0xFA] || 256); else if (ctl & 2) rr.spcTimerHz = 8000 / (b[0x100 + 0xFB] || 256); else if (ctl & 4) rr.spcTimerHz = 64000 / (b[0x100 + 0xFC] || 256);
         }
         ['title', 'game', 'author', 'system'].forEach(function (k) { if (cr.info[k]) rr.info[k] = cr.info[k]; });
         if (cr.rename) Object.keys(cr.rename).forEach(function (from) {

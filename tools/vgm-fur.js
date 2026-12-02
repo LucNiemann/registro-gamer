@@ -690,7 +690,11 @@
       var tsW = [], lastW = -1;
       res.midi.events.forEach(function (e) { if (e.k !== 'on' && e.k !== 'pitch' && e.k !== 'vol' && e.k !== 'off') return; var tw = e.t / 44100; if (Math.abs(tw - lastW) > 0.0003) tsW.push(tw); lastW = tw; });
       // (SPC do Furnace encaixa 0,81–0,90 na taxa dele; driver de jogo fica abaixo de ~0,55: Turtles 0,52 a 250 Hz)
-      if (!res.spcOwnHz && tsW.length >= 40 && hzFit(tsW, hz).fit < 0.75) {
+      // driver de jogo que roda num tique próprio de até 300 Hz (Turtles in Time: 250 Hz) e cujas escritas caem nele
+      // razoavelmente (encaixe ≥ 0,45): importa nesse tique — a 60 Hz as notas curtas saíam até 12 ms mais curtas.
+      // (acima de 300 Hz o driver do SPC exportado não dá conta; Torchkas roda a 500 Hz sem grade: fica em 60)
+      if (!res.spcOwnHz && res.spcTimerHz > 61 && res.spcTimerHz <= 300 && tsW.length >= 40 && hzFit(tsW, hz).fit < 0.75 && hzFit(tsW, res.spcTimerHz).fit >= 0.45) hz = res.spcTimerHz;
+      else if (!res.spcOwnHz && tsW.length >= 40 && hzFit(tsW, hz).fit < 0.75) {
         for (var nT = Math.round(8000 / hz) - 1; nT >= 8; nT--) { var hT = 8000 / nT; if (hzFit(tsW, hT).fit >= 0.75) { hz = hT; break; } }
       }
       // e a fase da grade nessa taxa (antes ficava 0 quando os 60 Hz já serviam: notas no meio do tique arredondavam para

@@ -622,3 +622,9 @@ Achados e consertos:
 - 250 Hz, slide 02xx com velocidade FF: o deslize importado começa 1 tique depois (regra do "passo recuado" do E1/E2);
   pendente.
 Regressão: 60 VGMs e Warp Room idênticos; Torchkas e Sewer Surfin' iguais.
+- Sewer Surfin' aos 17 s (usuário: "ainda persiste", canais 1 e 2): altura, volume e envelope já iguais; a diferença eram
+  notas curtas ~10% mais curtas (112 ms -> 100 ms) pelo tique de 60 Hz. O driver do Turtles roda a 250 Hz (timer 0 = 32)
+  e as escritas caem nessa grade com encaixe 0,52: a importação agora usa o timer do jogo (lido de $F1/$FA-$FC do SPC)
+  quando ele é de até 300 Hz e o encaixe ≥ 0,45. Turtles importado a 250 Hz (exporta com o driver rápido; 15 KB):
+  vozes 0,947–0,978 -> 0,952–0,985. Torchkas (500 Hz, encaixe 0,03) fica em 60. Sobra ~8 ms de nota mais curta na
+  exportação (o KEY ON depois de um OFF sai 2 tiques depois no SPC do Furnace) — investigar.
