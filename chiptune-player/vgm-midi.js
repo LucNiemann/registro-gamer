@@ -5437,7 +5437,10 @@ var RGMIDI = (function () {
     // voz 6 do Torchkas saía 0,21 s em vez de 0,18 s); só os meios-ciclos regulares entram
     var hs = 0, hn = 0; hp.forEach(function (h) { if (Math.abs(h - H) <= Math.max(1.5, H * 0.35)) { hs += h; hn++; } });
     var Hm = hn ? hs / hn : H;
-    var rate = Math.max(1, Math.min(15, Math.round(64 / (2 * Hm))));
+    // velocidade: inteira no 04xy + fração em 1/256 no D5xx (efeito do nosso Furnace): 0,186 s do jogo = 5,73
+    // (com tique rápido, ex. 500 Hz do driver, a velocidade fica abaixo de 1: só a fração)
+    var rf = Math.max(1 / 256, Math.min(15, 64 / (2 * Hm))), rate = Math.floor(rf), rfr = Math.round((rf - rate) * 256);
+    if (rfr >= 256) { rate++; rfr = 0; } if (rate > 15) { rate = 15; rfr = 0; }
     // profundidade: pico = depth*fine*128/240 (1/128 de semitom; fine = E4xx, padrão 15 => 8*depth). escolhe o par mais perto
     var target = A * 128, depth = 1, fine = 15, berr = 1e9;
     for (var dd = 1; dd <= 15; dd++) for (var ff = 1; ff <= 60; ff++) { var er = Math.abs(dd * ff * 128 / 240 - target) + (ff === 15 ? -0.3 : 0); if (er < berr) { berr = er; depth = dd; fine = ff; } }
@@ -5451,7 +5454,35 @@ var RGMIDI = (function () {
     var shape = (nearN && midN && (nearS / nearN) < 0.55 * (midS / midN)) ? 0 : 3;
     // começa no primeiro ponto antes do 1º pico (o trecho antes, se reto, continua como está)
     var startIdx = Math.max(0, ext[0] - Math.round(H / 2));
-    return { f0: pts[startIdx].f, center: center, rate: rate, depth: depth, fine: fine, shape: shape };
+    // RG: velocidade (com fração) e fase pelo melhor encaixe na nota inteira, simulando o vibrato do Furnace tique a tique
+    // (posição + velocidade + fração com acumulador; triângulo/seno e a conta inteira da profundidade). medir só pelos
+    // picos deixava a fase escorregar ~30 ms em 2 s (voz 6 do Torchkas); a fase sai no D6xx (efeito do nosso Furnace)
+    var f0 = pts[startIdx].f, fEnd = pts[pts.length - 1].f, ser = [], jj = startIdx, cur = pts[startIdx].n;
+    for (var ff2 = f0; ff2 <= fEnd; ff2++) { while (jj + 1 < pts.length && pts[jj + 1].f <= ff2) { jj++; cur = pts[jj].n; } ser.push(cur); }
+    var vibOut = function (p) {
+      var o;
+      if (shape === 3) { o = p & 31; if (p & 16) o = 32 - (p & 31); if (p & 32) o = -o; o <<= 3; }
+      else o = Math.trunc(127 * Math.sin(p / 64 * 2 * Math.PI));
+      return (((depth * o * fine) >> 4) / 15 | 0) / 128;
+    };
+    var bestFit = null;
+    if (ser.length >= 8 && ser.length <= 4000) {
+      for (var rs = -16; rs <= 16; rs++) {
+        var rfc = rf * (1 + rs * 0.0025); if (rfc < 1 / 256 || rfc >= 16) continue;
+        var ri = Math.floor(rfc), rq = Math.round((rfc - ri) * 256); if (rq >= 256) { ri++; rq = 0; }
+        for (var p0 = 0; p0 < 64; p0++) {
+          var pos2 = p0, ac = 0, err = 0;
+          for (var q = 0; q < ser.length; q++) {
+            if (q) { ac += rq; var cy = 0; while (ac >= 256) { ac -= 256; cy++; } pos2 = (pos2 + ri + cy) & 63; }
+            var dv = ser[q] - (center + vibOut(pos2)); err += dv * dv;
+            if (bestFit && err >= bestFit.err) break;
+          }
+          if (!bestFit || err < bestFit.err) bestFit = { err: err, rate: ri, rfr: rq, p0: p0 };
+        }
+      }
+    }
+    if (bestFit) { rate = bestFit.rate; rfr = bestFit.rfr; }
+    return { f0: f0, rfr: rfr, p0: bestFit ? bestFit.p0 : -1, center: center, rate: rate, depth: depth, fine: fine, shape: shape };
   }
   function build(res, opts) {
     opts = opts || {};
@@ -5698,7 +5729,7 @@ var RGMIDI = (function () {
             var vb = vibOf[k];
             if (stopAt[k]) { out.push({ f: l[k].f, e: { k: 'vib', c: x.e.c, n: l[k].e.n, rate: 0, depth: 0, fine: 15, shape: 3, t: l[k].e.t } }); continue; }
             if (l[k].e.k === 'pitch' && vb && l[k].f >= vb.f0) {
-              if (l[k].f === vb.f0 && !vb.done) { vb.done = true; out.push({ f: vb.f0, e: { k: 'vib', c: x.e.c, n: vb.center, rate: vb.rate, depth: vb.depth, fine: vb.fine, shape: vb.shape, t: l[k].e.t } }); }
+              if (l[k].f === vb.f0 && !vb.done) { vb.done = true; out.push({ f: vb.f0, e: { k: 'vib', c: x.e.c, n: vb.center, rate: vb.rate, rfr: vb.rfr || 0, p0: vb.p0, depth: vb.depth, fine: vb.fine, shape: vb.shape, t: l[k].e.t } }); }
               continue;
             }
             out.push(l[k]);
@@ -6108,6 +6139,13 @@ var RGMIDI = (function () {
             if (st.vshape !== e.shape) { cl.fx[0xE3] = e.shape; st.vshape = e.shape; }
             if ((st.vfine == null ? 15 : st.vfine) !== e.fine) { cl.fx[0xE4] = e.fine; st.vfine = e.fine; }
             var vxy = (e.rate << 4) | e.depth; if (st.vib !== vxy) { cl.fx[0x04] = vxy; st.vib = vxy; }
+            if ((st.vfr || 0) !== (e.rfr || 0)) { cl.fx[0xD5] = e.rfr || 0; st.vfr = e.rfr || 0; }
+            // fase: posição que, andando até o tique da nota (o efeito vale no começo da linha ou no EDxx), chega em p0
+            if (e.p0 != null && e.p0 >= 0) {
+              var nst = Math.max(1, d - (cl.fx[0xED] || 0) + 1), bestD6 = 0;
+              for (var c6 = 0; c6 < 64; c6++) { var pp = c6, aa = 0; for (var q6 = 0; q6 < nst; q6++) { aa += e.rfr || 0; var cc = 0; while (aa >= 256) { aa -= 256; cc++; } pp = (pp + e.rate + cc) & 63; } if (pp === e.p0) { bestD6 = c6; break; } }
+              cl.fx[0xD6] = bestD6;
+            }
           } else if (e.k === 'pitch') {
             if (st.note < 0) return;
             if (seenOn || hasPitch || hasOn) lastPitch = e.n + st.add;

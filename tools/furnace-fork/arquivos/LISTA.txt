@@ -186,6 +186,7 @@ A	scripts/rg-asm6502.py
 A	scripts/rg-asmgb.py
 A	scripts/rg-asmspc.py
 A	scripts/rg-mkdrv-arm.sh
+A	scripts/rg-mkspcdrv.py
 A	scripts/rg-snsfinc.py
 A	scripts/rg-z80inc.py
 M	src/audio/midi.cpp
@@ -253,6 +254,7 @@ A	src/engine/export/spc.cpp
 A	src/engine/export/spc.h
 A	src/engine/export/spcdrv.asm
 A	src/engine/export/spcdrv.inc
+A	src/engine/export/spcdrv2.asm
 M	src/engine/exportDef.cpp
 A	src/engine/fileOps/btm.cpp
 M	src/engine/fileOps/dmf.cpp

@@ -553,3 +553,23 @@ Placar: 3/34 -> 34/34 seções idênticas no registro do chip. Consertos (todos 
    escolhe a afinação fina que dá o mesmo valor (antes até 1 unidade fora nas notas graves, 2,5 cents).
 Regressão: 60 VGMs e Warp Room idênticos; Torchkas cabe no SPC, alturas das notas 0,0–0,2 cent do original.
 Próximo: repetir o método para os outros chips — PlayStation (PSF), GBA, NDS, e os de VGM (YM2612, SN76489, YM2151...).
+
+## Vibrato exato e SPC menor (2026-12-02)
+Pedido do usuário: tirar as limitações "vibrato da voz 6" e "resolução de tempo".
+1. Furnace (playback.cpp): **D5xx** = fração da velocidade do vibrato (xx/256 somado ao 04xy, acumulador por canal) e
+   **D6xx** = posição (fase) do vibrato 00-3F (vale também na linha com nota). Textos em pt_BR.
+2. Importação (`findVib`): velocidade com fração e fase pelo melhor encaixe na nota inteira, simulando o vibrato do
+   Furnace tique a tique (triângulo/seno, conta inteira da profundidade); escreve 04xy + D5xx + D6xx.
+3. Exportador SPC: **vibrato feito pelo driver**. Trechos em que a altura segue o vibrato (mesma velocidade, posição
+   andando como o driver anda, cada posição sempre a mesma altura) viram `$86 tabela vel fração pos acum` + `$87`; tabelas
+   de 64 alturas no pool, reaproveitadas quando concordam nas posições usadas (Torchkas: 160 trechos, 42 tabelas).
+   Driver: `spcdrv.asm` ($0200, ganchos) + `spcdrv2.asm` ($F808, rotinas; estado em $0100+voz*8); montagem por
+   `scripts/rg-mkspcdrv.py` (as constantes do driver agora estão no .asm — conferidas byte a byte com o binário antigo).
+   Conferido: projeto de teste exportado com e sem o vibrato no driver = mesmas alturas (2 amostras de 4 ms em 180 mil, no
+   meio da escrita do par baixo/alto). `RG_SPC_NOVIB=1` desliga (para comparar).
+   Resultado Torchkas: voz 6 0,910 -> 0,976; voz 6 no registro 13,5 KB -> 2,1 KB; música 23,0 KB de 26,9 KB livres (antes
+   31,7 de 32,4). Vozes 0,97–0,99; mistura 0,922.
+4. Tique na velocidade do driver: o driver da Torchkas roda a 500 Hz (timer 0 = 16) e trabalha por tempo acumulado (as
+   escritas não caem numa grade). Importando a 500 Hz: o som melhora ~1% e o registro vai de 23 para 41 KB (não cabe no
+   SPC). Mantido 60,15 Hz; a importação já aceita velocidade de vibrato < 1 (tique rápido).
+Regressão: ida e volta 34/34, 60 VGMs e Warp Room idênticos.
