@@ -1094,12 +1094,20 @@ var RGVGM = (function () {
       if (drum) { ev.noise = { ck: 'drum', d: s.drum }; ev.dn = 12 * Math.log2(playRate / (s.r0 || s.rate)); }
       REC.push(ev);
       this.lastEv = ev; this.lastTb = tbObj;
-      this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum };
+      this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum, dn: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : null };
     };
     PCMChan.prototype.keyOff = function (at) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off' }); this.on = null; };
     var pcmOutOfOrder = false;
     PCMChan.prototype.setRate = function (r) {
-      var o = this.on; if (!o || o.drum || !REC || !r) return;
+      var o = this.on; if (!o || !REC || !r) return;
+      // RG: sample de bateria cuja altura o driver muda depois de disparar (SNES do Torchkas, voz 2 aos 78 s: 0x1001 no
+      // KEY ON e 0x100C logo depois, 5–7 cents): segue a altura em relação ao natural (C-4 = 60) — só onde ligado
+      if (o.drum) {
+        if (!this.drumPitch) return;
+        var dn = 60 + 12 * Math.log2(r / (o.s.r0 || o.s.rate));
+        if (Math.abs(dn - o.dn) > 0.005) { REC.push({ c: this.id, t: t, k: 'pitch', n: dn, drum: true }); o.dn = dn; }
+        return;
+      }
       var n = o.s.base + 12 * Math.log2(r / (o.s.r0 || o.s.rate));
       if (Math.abs(n - o.n) > 0.05) { REC.push({ c: this.id, t: t, k: 'pitch', n: n }); o.n = n; }
     };
@@ -1330,7 +1338,7 @@ var RGVGM = (function () {
         gbas.ch[c].keyOn(s, rate, v0.v, v0.pan); gbas.on[c] = 1;
       } else if (op === 5) { if (gbas.on[c]) { gbas.ch[c].keyOff(); gbas.on[c] = 0; } }
     }
-    function sdspInit() { sdsp = { r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; }
+    function sdspInit() { sdsp = { r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; sdsp.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); }); }
     // eco do SNES (global): guarda a configuração que a música usa (volume, atraso, retorno e filtro) quando o eco está ligado
     var snesEcho = null;
     function sdspEchoSnap() {

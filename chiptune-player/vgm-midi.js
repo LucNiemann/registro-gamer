@@ -2471,12 +2471,20 @@ var RGVGM = (function () {
       if (drum) { ev.noise = { ck: 'drum', d: s.drum }; ev.dn = 12 * Math.log2(playRate / (s.r0 || s.rate)); }
       REC.push(ev);
       this.lastEv = ev; this.lastTb = tbObj;
-      this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum };
+      this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum, dn: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : null };
     };
     PCMChan.prototype.keyOff = function (at) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off' }); this.on = null; };
     var pcmOutOfOrder = false;
     PCMChan.prototype.setRate = function (r) {
-      var o = this.on; if (!o || o.drum || !REC || !r) return;
+      var o = this.on; if (!o || !REC || !r) return;
+      // RG: sample de bateria cuja altura o driver muda depois de disparar (SNES do Torchkas, voz 2 aos 78 s: 0x1001 no
+      // KEY ON e 0x100C logo depois, 5–7 cents): segue a altura em relação ao natural (C-4 = 60) — só onde ligado
+      if (o.drum) {
+        if (!this.drumPitch) return;
+        var dn = 60 + 12 * Math.log2(r / (o.s.r0 || o.s.rate));
+        if (Math.abs(dn - o.dn) > 0.005) { REC.push({ c: this.id, t: t, k: 'pitch', n: dn, drum: true }); o.dn = dn; }
+        return;
+      }
       var n = o.s.base + 12 * Math.log2(r / (o.s.r0 || o.s.rate));
       if (Math.abs(n - o.n) > 0.05) { REC.push({ c: this.id, t: t, k: 'pitch', n: n }); o.n = n; }
     };
@@ -2707,7 +2715,7 @@ var RGVGM = (function () {
         gbas.ch[c].keyOn(s, rate, v0.v, v0.pan); gbas.on[c] = 1;
       } else if (op === 5) { if (gbas.on[c]) { gbas.ch[c].keyOff(); gbas.on[c] = 0; } }
     }
-    function sdspInit() { sdsp = { r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; }
+    function sdspInit() { sdsp = { r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; sdsp.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); }); }
     // eco do SNES (global): guarda a configuração que a música usa (volume, atraso, retorno e filtro) quando o eco está ligado
     var snesEcho = null;
     function sdspEchoSnap() {
@@ -5176,7 +5184,9 @@ var RGMIDI = (function () {
     var at = w.block('SMP2');
     w.str(s.name);
     var n = s.brr ? Math.floor(s.brr.length / 9) * 16 : s.data.length;
-    w.i(n); w.i(Math.round(s.rate)); w.i(Math.round(s.c4 || s.rate));
+    // RG: o módulo sai na versão 228, e o Furnace liga para ela a "taxa central antiga" (C-4 = 8363 Hz em vez de 8372):
+    // sem compensar, todo sample tocava 1,86 cent agudo (medido no SPC do Torchkas: +1,6 a +2,1 cents em todas as vozes)
+    w.i(n); w.i(Math.round(s.rate)); w.i(Math.round((s.c4 || s.rate) * 8363 / 8372));
     w.c(s.brr ? 9 : s.u8 ? 8 : 16); w.c(0); w.c(0); w.c(0);
     if (s.loop != null && s.loop >= 0 && s.loop < n - 1) { w.i(s.loop); w.i(n); } else { w.i(-1); w.i(-1); }
     for (var k = 0; k < 4; k++) w.i(-1);
@@ -5370,7 +5380,11 @@ var RGMIDI = (function () {
     var lo = 1e9, hi = -1e9; for (var k2 = ext[0]; k2 <= ext[ext.length - 1]; k2++) { lo = Math.min(lo, pts[k2].n); hi = Math.max(hi, pts[k2].n); }
     var center = (lo + hi) / 2;
     // velocidade: o Furnace anda 'rate' de 64 posições por tique (ciclo = 64/rate tiques)
-    var rate = Math.max(1, Math.min(15, Math.round(64 / (2 * H))));
+    // período pela média dos meios-ciclos (a mediana de valores inteiros, ex. 5 ou 6 tiques, errava até 20%: vibrato da
+    // voz 6 do Torchkas saía 0,21 s em vez de 0,18 s); só os meios-ciclos regulares entram
+    var hs = 0, hn = 0; hp.forEach(function (h) { if (Math.abs(h - H) <= Math.max(1.5, H * 0.35)) { hs += h; hn++; } });
+    var Hm = hn ? hs / hn : H;
+    var rate = Math.max(1, Math.min(15, Math.round(64 / (2 * Hm))));
     // profundidade: pico = depth*fine*128/240 (1/128 de semitom; fine = E4xx, padrão 15 => 8*depth). escolhe o par mais perto
     var target = A * 128, depth = 1, fine = 15, berr = 1e9;
     for (var dd = 1; dd <= 15; dd++) for (var ff = 1; ff <= 60; ff++) { var er = Math.abs(dd * ff * 128 / 240 - target) + (ff === 15 ? -0.3 : 0); if (er < berr) { berr = er; depth = dd; fine = ff; } }
@@ -5394,7 +5408,9 @@ var RGMIDI = (function () {
     // eco do SNES (vem do SPC): configuração do chip; quais vozes ecoam vai em cada instrumento
     if (res.snesEcho) L.sys.forEach(function (sy) {
       if (sy.id !== 0x87) return;
-      var E = res.snesEcho, f = ['echo=true', 'echoVolL=' + E.volL, 'echoVolR=' + E.volR, 'echoDelay=' + E.delay, 'echoFeedback=' + E.fb];
+      // antiClick=false: o jogo só manda KEY OFF (soltura do próprio chip); o anti-clique do Furnace zerava o ADSR e forçava
+      // GAIN de queda a cada fim de nota (som diferente e 4 escritas a mais por nota no registro do SPC)
+      var E = res.snesEcho, f = ['antiClick=false', 'echo=true', 'echoVolL=' + E.volL, 'echoVolR=' + E.volR, 'echoDelay=' + E.delay, 'echoFeedback=' + E.fb];
       E.fir.forEach(function (v, i) { f.push('echoFilter' + i + '=' + v); });
       sy.flags = (sy.flags ? sy.flags + '\n' : '') + f.join('\n');
     });
@@ -5918,7 +5934,8 @@ var RGMIDI = (function () {
               var lv = e.tb.lfo < 0 ? 0 : 0x10 | (e.tb.lfo & 7);
               if (lv !== lfoNow) { cl.fx[0x10] = lv; lfoNow = lv; }
             }
-            st.note = drum ? -1 : p.b; seenOn = true; lastPitch = null; lastVol = null;
+            // bateria de sample no SNES: a altura pode mudar depois (eventos 'pitch' com drum), relativa a C-4
+            st.note = drum && !(F.pan === 'lr' && G.ins === 'smp' && !G.fixed) ? -1 : p.b; seenOn = true; lastPitch = null; lastVol = null;
             st.playing = true;
           } else if (e.k === 'off') {
             st.playing = false;

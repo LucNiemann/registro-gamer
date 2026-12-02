@@ -509,3 +509,20 @@ Resultado: vozes 0,97–1,00 do volume original (antes 0,44–1,0); espectro 0,8
   agora o fim crava a nota de destino (legato). Baixo aos 20 s: um salto grande no fim (nota nova) entrava no deslize;
   fica de fora. Varredura da altura de todas as vozes na música inteira (passo de 10 ms): só sobra a fase do vibrato da
   voz 2 aos 72 s (o do Furnace sempre começa subindo). Espectro 0,909. 60 VGMs e Warp Room idênticos.
+
+## SPC rumo ao 1,00 (2026-12-02)
+- Afinação de TODOS os samples: o módulo sai na versão 228 e o Furnace liga para ela a "taxa central antiga" (C-4 = 8363 Hz);
+  o conversor gravava a taxa como se fosse 8372 e tudo tocava 1,86 cent agudo (medido: +1,6 a +2,1 cents em todas as vozes
+  do Torchkas). `sampleBlock` grava c4*8363/8372. Vale para todos os chips de sample: Torchkas voz 7 0,924 -> 0,989;
+  Warp Room (PSF) 0,960 -> 0,983; 16 VGMs com PCM mudaram, nenhum pior (um melhor).
+- Bateria afinada pelo driver depois do KEY ON (voz 2 aos 78 s: 5–7 cents + vibrato): no SNES a altura de sample de bateria
+  agora é seguida (`drumPitch`), relativa ao C-4; o vibrato dela vira 04xy.
+- Anti-clique do SNES desligado nas conversões de SPC (`antiClick=false`): o jogo só manda KEY OFF; o Furnace zerava o ADSR
+  e forçava GAIN de queda a cada fim de nota (som diferente e 4 escritas a mais por nota). Registro 32,3 KB -> 30,8 KB.
+- `export/spc.cpp`: as trilhas vão para as áreas livres testando as combinações (antes: maior primeiro na 1ª área), e o
+  registro mostra o tamanho de cada trilha e área. CLI: `RG_EXPORT_LOG=1` mostra o registro da exportação também no sucesso.
+- Vibrato: período pela média dos meios-ciclos (não a mediana). Testados e desfeitos: velocidade fracionária (alternar 5/6
+  a cada linha) — a fase fica certa mas o registro deixa de repetir e o SPC passa 1,2 KB do limite; e começar o vibrato no
+  1º pico (fase) — não melhorou a voz 6 e piorou a voz 2.
+- Onde ficou: vozes 0,97–0,99 (voz 6 0,915: vibrato contínuo com ciclo de 0,186 s; o 04xy do Furnace só faz 0,177 ou 0,213,
+  e a fase escorrega nas notas longas). Mistura 0,914.
