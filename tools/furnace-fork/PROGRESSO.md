@@ -497,3 +497,8 @@ Resultado: vozes 0,97–1,00 do volume original (antes 0,44–1,0); espectro 0,8
   (1/32 de semitom por tique) e 0300 depois que chega (ou na nota/altura seguinte). Só S-DSP por enquanto.
   Altura tique a tique igual ao original; espectro 0,874 -> 0,886. Tempo das notas: 1145 KON, ±5 ms do original.
   60 VGMs e Warp Room idênticos.
+- Vibrato com troca de nota (2026-12-02): usuário: "em 01:13 uma nota fica parada no canal 2, no original ela alterna". A voz 2
+  muda de altura sem novo ataque (~70 -> 63 -> 73) com vibrato o tempo todo; `findVib` via a nota inteira como um vibrato
+  só (centro único). Agora divide a nota nos saltos > 1,5 semitom e acha o vibrato de cada trecho (cada um com o seu centro;
+  trecho sem vibrato depois de um com recebe 0400). Altura igual ao original; espectro 0,886 -> 0,908.
+  60 VGMs e Warp Room idênticos.

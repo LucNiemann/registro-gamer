@@ -5592,12 +5592,27 @@ var RGMIDI = (function () {
         if (x.e.k !== 'on') { i++; continue; }
         var j = i + 1, ps = [];
         while (j < l.length && l[j].e.k !== 'on' && l[j].e.k !== 'hit' && l[j].e.k !== 'off') { if (l[j].e.k === 'pitch') ps.push(j); j++; }
-        var vib = ps.length >= 8 ? findVib(ps.map(function (k) { return { f: l[k].f, n: l[k].e.n }; }), hz) : null;
-        if (vib) {
+        // RG: a nota pode trocar de altura sem novo ataque e o vibrato continuar (Torchkas, voz 2 aos 72 s: ~70 -> 63 -> 73
+        // com vibrato o tempo todo): divide nos saltos (> 1,5 semitom) e acha o vibrato de cada trecho, cada um com o seu centro
+        // (antes o trecho todo virava um vibrato só e a nota ficava parada)
+        var segs = [], sg = [];
+        ps.forEach(function (k, n) { if (n && Math.abs(l[k].e.n - l[ps[n - 1]].e.n) > 1.5) { segs.push(sg); sg = []; } sg.push(k); });
+        if (sg.length) segs.push(sg);
+        var vibOf = {}, anyVib = false;   // índice do 1º ponto de cada trecho -> vibrato do trecho
+        var stopAt = {}, prevV = null;   // trecho sem vibrato depois de um com: desliga (0400) no salto
+        segs.forEach(function (sq) {
+          var v = sq.length >= 8 ? findVib(sq.map(function (k) { return { f: l[k].f, n: l[k].e.n }; }), hz) : null;
+          if (v) { v.from = l[sq[0]].f; v.to = l[sq[sq.length - 1]].f; sq.forEach(function (k) { vibOf[k] = v; }); anyVib = true; }
+          else if (prevV) stopAt[sq[0]] = true;
+          prevV = v;
+        });
+        if (anyVib) {
           x.e = Object.assign({}, x.e, { hasVib: true });
           for (var k = i + 1; k < j; k++) {
-            if (l[k].e.k === 'pitch' && l[k].f >= vib.f0) {
-              if (l[k].f === vib.f0 && !l[k].vibDone) { out.push({ f: vib.f0, e: { k: 'vib', c: x.e.c, n: vib.center, rate: vib.rate, depth: vib.depth, fine: vib.fine, shape: vib.shape, t: l[k].e.t } }); }
+            var vb = vibOf[k];
+            if (stopAt[k]) { out.push({ f: l[k].f, e: { k: 'vib', c: x.e.c, n: l[k].e.n, rate: 0, depth: 0, fine: 15, shape: 3, t: l[k].e.t } }); continue; }
+            if (l[k].e.k === 'pitch' && vb && l[k].f >= vb.f0) {
+              if (l[k].f === vb.f0 && !vb.done) { vb.done = true; out.push({ f: vb.f0, e: { k: 'vib', c: x.e.c, n: vb.center, rate: vb.rate, depth: vb.depth, fine: vb.fine, shape: vb.shape, t: l[k].e.t } }); }
               continue;
             }
             out.push(l[k]);
