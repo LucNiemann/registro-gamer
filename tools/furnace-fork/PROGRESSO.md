@@ -491,3 +491,9 @@ cada 4 s, original x exportado). Causas, nas duas etapas:
     ficava muda de 71 a 78 s.
 - Exportação: nenhuma causa encontrada (as diferenças vinham do que a importação entregava).
 Resultado: vozes 0,97–1,00 do volume original (antes 0,44–1,0); espectro 0,81 -> 0,874. 60 VGMs e Warp Room idênticos.
+- Portamento (2026-12-02): usuário ouviu "som estranho" aos 26–27 s. Espectrograma: no original as vozes 7 e 8 deslizam
+  2 semitons em ~100 ms (portamento do driver); no exportado saíam 3 degraus de 50 ms (uma linha cada). `vgm-fur.js`:
+  corrida de ≥3 mudanças de altura no mesmo sentido (1–2 tiques entre elas, ≥0,4 semitom) vira nota de destino + 03xx
+  (1/32 de semitom por tique) e 0300 depois que chega (ou na nota/altura seguinte). Só S-DSP por enquanto.
+  Altura tique a tique igual ao original; espectro 0,874 -> 0,886. Tempo das notas: 1145 KON, ±5 ms do original.
+  60 VGMs e Warp Room idênticos.

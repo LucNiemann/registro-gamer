@@ -6674,6 +6674,44 @@ var RGMIDI = (function () {
       }
       per[ch] = out;
     });
+    // RG: portamento do driver (altura deslizando tique a tique até outra nota) vira o portamento do Furnace (03xx com a nota
+    // de destino): sai liso em vez de degraus de uma linha (SPC do Torchkas aos 27 s: vozes 7 e 8 deslizam 2 semitons em
+    // ~100 ms e saíam em 3 degraus, um "som estranho"). velocidade 03xx = 1/32 de semitom por tique (altura linear, x4)
+    per.forEach(function (l, ch) {
+      var Fg = L.fam[ch]; if (!Fg || Fg.pan !== 'lr') return;
+      var out = [], i = 0, cur = null;
+      while (i < l.length) {
+        var x = l[i], k = x.e.k;
+        if (k === 'on') { cur = x.e.n; out.push(x); i++; continue; }
+        if (k === 'off' || k === 'hit' || k === 'vib') { cur = null; out.push(x); i++; continue; }
+        if (k !== 'pitch' || cur == null) { out.push(x); i++; continue; }
+        // corrida de mudanças de altura no mesmo sentido, uma a cada 1-2 tiques
+        var dir = Math.sign(x.e.n - cur), j = i, idx = [], last = cur;
+        while (j < l.length) {
+          var y = l[j], ky = y.e.k;
+          if (ky === 'on' || ky === 'off' || ky === 'hit' || ky === 'vib') break;
+          if (ky === 'pitch') {
+            if (!dir || Math.sign(y.e.n - last) !== dir || (idx.length && y.f - l[idx[idx.length - 1]].f > 2)) break;
+            idx.push(j); last = y.e.n;
+          }
+          j++;
+        }
+        var tot = last - cur, ticks = idx.length ? l[idx[idx.length - 1]].f - x.f + 1 : 0;
+        if (idx.length >= 3 && Math.abs(tot) >= 0.4 && ticks >= 3) {
+          var jEnd = idx[idx.length - 1];
+          out.push({ f: x.f, e: { k: 'glide', c: x.e.c, n: last, speed: Math.max(1, Math.round(Math.abs(tot) * 32 / ticks)), t: x.e.t } });
+          for (var q = i; q <= jEnd; q++) if (l[q].e.k !== 'pitch') out.push(l[q]);
+          // desliga o 03 com folga (o Furnace começa o deslize no início da linha/atraso e precisa chegar ao destino),
+          // mas antes da próxima mudança de altura do canal
+          var fe = l[jEnd].f + 1 + ticks;
+          for (var q2 = jEnd + 1; q2 < l.length; q2++) { var kq = l[q2].e.k; if (kq === 'pitch' || kq === 'vib' || kq === 'glide') { fe = Math.min(fe, l[q2].f); break; } }
+          out.push({ f: fe, e: { k: 'glideEnd', c: x.e.c, t: l[jEnd].e.t } });
+          cur = last; i = jEnd + 1; continue;
+        }
+        cur = x.e.n; out.push(x); i++;
+      }
+      per[ch] = out;
+    });
     var autoLoop = null;
     if (!(res.loopSamples > 0) && res.format && res.format !== 'S98' && res.format !== 'VGM' && !opts.noAutoLoop) {
       var nF0 = 0; per.forEach(function (l) { if (l.length) nF0 = Math.max(nF0, l[l.length - 1].f + 1); });
@@ -6848,8 +6886,9 @@ var RGMIDI = (function () {
       var visit = function (r) {
         var evs = rows.get(r) || [];
         var hasOn = evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; });
-        var hasPitch = false, hasVol = false, lastPitch = null, lastVol = null, lastPan = null, seenOn = false, rowLen = G[r % G.length];
-        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null) ? cell(c, r) : null;
+        var hasPitch = false, hasVol = false, lastPitch = null, lastVol = null, lastPan = null, lastPE = false, seenOn = false, rowLen = G[r % G.length];
+        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe) ? cell(c, r) : null;
+        if (carry.pe && st.porta) { cl.fx[0x03] = 0; st.porta = false; }
         // pan exato (L/R) do fim da linha anterior: entra junto com o volume que também ficou para esta linha
         if (carry.pan && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) setPanLR(cl, carry.pan.pan, carry.pan.lr);
         evs.forEach(function (x) {
@@ -6912,6 +6951,7 @@ var RGMIDI = (function () {
             // bateria não escreve afinação, mas a do canal fica valendo (E5 é permanente): volta ao zero
             else if (drum && st.fine !== 0 && isPCM) { cl.fx[0xE5] = 0x80; st.fine = 0; }
             if (st.leg) { cl.fx[0xEA] = 0; st.leg = false; }
+            if (st.porta) { cl.fx[0x03] = 0; st.porta = false; }   // nota nova: desliga o portamento (senão ela deslizaria)
             if (F.pan && e.pan != null && e.k !== 'hit') {
               if (F.pan === 'lr') setPanLR(cl, e.pan, e.lr);
               else { var pv = F.pan === 'fm' ? panOf(e.pan) : panPcm(e.pan); if (pv !== st.pan) { cl.fx[0x08] = pv; st.pan = pv; } }
@@ -6940,6 +6980,15 @@ var RGMIDI = (function () {
             else if (seenOn || hasVol) lastVol = v2; // depois da nota/1º volume: vale na linha seguinte
             else if (!hasOn) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; }
             else lastVol = v2;
+          } else if (e.k === 'glide') {
+            if (st.note < 0 || seenOn) return;
+            var pg = splitPitch(e.n + st.add);
+            cl.note = clampNote(pg.b + st.nOff); cl.fx[0x03] = Math.min(255, e.speed); st.porta = true;
+            if (pg.f !== st.fine) { cl.fx[0xE5] = 0x80 + pg.f; st.fine = pg.f; }
+            if (d) { cl.fx[0xED] = d; cl.d = d; }
+            st.note = pg.b; hasPitch = true; lastPitch = null;
+          } else if (e.k === 'glideEnd') {
+            if (st.porta) { if (cl.fx[0x03]) lastPE = true; else { cl.fx[0x03] = 0; st.porta = false; } }   // mesma linha do início: fecha na seguinte
           } else if (e.k === 'vib') {
             if (st.note < 0) return;
             // vibrato que começa na própria linha da nota: o centro troca a nota escrita (sem legato — com legato a nota
@@ -6965,12 +7014,12 @@ var RGMIDI = (function () {
           if (carry.pitch != null && !hasPitch) setPitch(cl, carry.pitch, 0, true);
           if (carry.vol != null && !hasVol && carry.vol !== st.vol) { cl.vol = carry.vol; st.vol = carry.vol; }
         }
-        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan;
+        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE;
       };
       for (var ki = 0; ki < keys.length; ki++) {
         visit(keys[ki]);
         var nx = keys[ki] + 1;
-        if ((carry.pitch != null || carry.vol != null) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
+        if ((carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
       }
     }
 
