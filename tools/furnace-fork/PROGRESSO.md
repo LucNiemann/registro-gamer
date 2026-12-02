@@ -527,25 +527,29 @@ Resultado: vozes 0,97–1,00 do volume original (antes 0,44–1,0); espectro 0,8
 - Onde ficou: vozes 0,97–0,99 (voz 6 0,915: vibrato contínuo com ciclo de 0,186 s; o 04xy do Furnace só faz 0,177 ou 0,213,
   e a fase escorrega nas notas longas). Mistura 0,914.
 
-## Teste de ida e volta com projeto sintético (ideia do usuário, 2026-12-02) — EM ANDAMENTO
+## Teste de ida e volta com projeto sintético (ideia do usuário, 2026-12-02) — SNES: 34/34
 Ideia: em vez de músicas prontas, um projeto do Furnace com TODOS os efeitos nos extremos; exporta para o formato do chip,
 importa de volta, exporta de novo e compara seção por seção; cada diferença é um conserto.
 Ferramentas: `tools/testes/ida-e-volta/` (fonte em /home/claude/work/testgen/)
-- `mkfur.js`: escreve .fur (formato 228) a partir de uma especificação (instrumentos, samples, células com efeitos).
+- `mkfur.js`: escreve .fur (formato 228, o mesmo do conversor) a partir de uma especificação.
 - `snes.js`: projeto de teste do SNES — 34 seções (notas, volume, arpejo, 01/02/03/04/E3/E4/07/0A/08/80/81/82/E1/E2/E5/
   EC/ED/0C, OFF/===, ADSR e GAIN extremos, 15/16/20-23, macros, ruído 11/1D, 14 inversão, 13 modulação, eco 12/18/19/
-  1A/1B/1C/30-37, 1E/1F, 8 vozes, 0F velocidades, bateria). Grava .json com as seções.
+  1A/1B/1C/30-37, 1E/1F, 8 vozes, 0F velocidades, bateria). Cada seção zera os efeitos contínuos no fim.
 - `cmpspc.js A.spc B.spc secoes.json`: compara registros do S-DSP por seção/voz (KEY ON/OFF, tempo, envelope, altura,
-  volume, inversão, ruído/eco/modulação, eco global, volume geral). Ignora ±20 ms em volta de cada mudança.
+  volume, inversão, ruído/eco/modulação, eco global, volume geral). Ignora ±20 ms em volta de cada mudança; seções no
+  relógio do SPC (8000/133 Hz).
 - `rodar-snes.sh`: gera, exporta A.spc, importa (spcfull.js), exporta B.spc e compara (pasta /tmp/tg).
-Placar: 3/34 -> 28/34 seções idênticas. Consertos já feitos com ele:
-- fase da grade de tempo do SPC (60,15 Hz) não era recalculada: notas caíam 1 tique antes;
-- mudanças do S-DSP no meio da música viram efeitos (vgm-timbres `sdspWatch`/`sdspFx`/`sdspGfx`, vgm-fur evento 'fx'):
-  11/12/13/14 por voz, 18/19/1A/1B/1C/1D/1E/1F/30-37 globais; instrumento ganha modulação (4) e inversão (8/16) no EX1.
-Faltando (próximos passos):
-- acorde de 8 vozes cai 1 tique depois: o driver do SPC escreve muitos registros e o KEY ON chega até +0,55 quadro tarde;
-  arredondar pelo vão vazio do histograma das posições (só SPC);
-- retrigger 0Cxx e velocidade 1 (nota a cada tique): conferir;
-- volume slide 0Axy: 2 passos de diferença;
-- KEY OFF no fim de sample sem loop (importação cria OFF; original não) — ignorar no SNES;
-- depois: rodar 60 VGMs + Warp Room + Torchkas, publicar; e repetir o método para os outros chips (PSX, GBA, NDS, VGM...).
+Placar: 3/34 -> 34/34 seções idênticas no registro do chip. Consertos (todos gerais do SNES, não da música):
+1. fase da grade de tempo do SPC (60,15 Hz) não era recalculada; e o corte entre quadros vai no vão vazio do histograma
+   das escritas (acorde de 8 vozes: o driver escreve o KEY ON até +0,55 quadro depois do tique);
+2. mudanças do S-DSP no meio da música viram efeitos (`sdspWatch`/`sdspFx`/`sdspGfx`, evento 'fx'): 11/12/13/14 por voz,
+   18/19/1A/1B/1C/1D/1E/1F/30-37 globais; instrumento ganha modulação (4) e inversão (8/16) no EX1;
+3. altura/volume escritos até 12 ms antes do KEY ON pertencem à nota nova (viravam blip na nota anterior);
+4. deslize que começa com a nota: a altura lida no KEY ON já tem o 1º passo; recua um passo para achar a nota (E1/E2 exato);
+5. fim de sample sem loop não vira OFF (o jogo não mandou); o KEY OFF real depois dele continua valendo;
+6. degraus pequenos de volume ficam se estáveis por 4 tiques (fade lento 0A01 perdia degraus; 3 tiques estourava a
+   Torchkas no SPC, 4 cabe: 31,7 de 32,4 KB);
+7. altura exata do registrador: a importação reproduz a tabela do Furnace (DivPitchTable init/get, taxa central 8363) e
+   escolhe a afinação fina que dá o mesmo valor (antes até 1 unidade fora nas notas graves, 2,5 cents).
+Regressão: 60 VGMs e Warp Room idênticos; Torchkas cabe no SPC, alturas das notas 0,0–0,2 cent do original.
+Próximo: repetir o método para os outros chips — PlayStation (PSF), GBA, NDS, e os de VGM (YM2612, SN76489, YM2151...).

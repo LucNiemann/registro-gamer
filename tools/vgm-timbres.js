@@ -1096,7 +1096,7 @@ var RGVGM = (function () {
       this.lastEv = ev; this.lastTb = tbObj;
       this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum, dn: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : null };
     };
-    PCMChan.prototype.keyOff = function (at) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off' }); this.on = null; };
+    PCMChan.prototype.keyOff = function (at, auto) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off', auto: !!auto }); this.on = null; };
     var pcmOutOfOrder = false;
     PCMChan.prototype.setRate = function (r) {
       var o = this.on; if (!o || !REC || !r) return;
@@ -1338,7 +1338,7 @@ var RGVGM = (function () {
         gbas.ch[c].keyOn(s, rate, v0.v, v0.pan); gbas.on[c] = 1;
       } else if (op === 5) { if (gbas.on[c]) { gbas.ch[c].keyOff(); gbas.on[c] = 0; } }
     }
-    function sdspInit() { sdsp = { r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; sdsp.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); }); }
+    function sdspInit() { sdsp = { ended: 0, r: new Uint8Array(128), ch: pcmChanSet('S-DSP', 8, 'Voz'), until: [0, 0, 0, 0, 0, 0, 0, 0], on: [0, 0, 0, 0, 0, 0, 0, 0] }; sdsp.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); }); }
     // eco do SNES (global): guarda a configuração que a música usa (volume, atraso, retorno e filtro) quando o eco está ligado
     var snesEcho = null;
     function sdspEchoSnap() {
@@ -1415,12 +1415,23 @@ var RGVGM = (function () {
         if (!sdsp.pend) sdsp.pend = { t: t, p: 0, v: 0 };
         if (k >= 2) sdsp.pend.p |= 1 << v; else sdsp.pend.v |= 1 << v;
       }
-      if (a === 0x5C) { if (d) sdspFlush(); for (var i = 0; i < 8; i++) if ((d & (1 << i)) && sdsp.on[i]) { sdsp.ch[i].keyOff(); sdsp.on[i] = 0; } }
+      if (a === 0x5C) {
+        if (d) sdspFlush();
+        for (var i = 0; i < 8; i++) {
+          if ((d & (1 << i)) && sdsp.on[i]) { sdsp.ch[i].keyOff(); sdsp.on[i] = 0; }
+          // KEY OFF do jogo depois que o sample sem loop já acabou: também vale (o original manda; no Furnace vira OFF)
+          else if ((d & (1 << i)) && (sdsp.ended & (1 << i)) && REC) { REC.push({ c: sdsp.ch[i].id, t: t, k: 'off' }); sdsp.ended &= ~(1 << i); }
+        }
+      }
       if (a === 0x2C || a === 0x3C || a === 0x7D || a === 0x0D || a === 0x6C || (a & 15) === 15) sdspEchoSnap();
     }
     function sdspKon(v, idx) {
       if (!sdsp) sdspInit();
+      // altura/volume escritos logo antes do KEY ON são da nota nova, não uma mudança da nota que está acabando
+      // (virava um blip de altura no fim da nota anterior; teste de ida e volta do SNES, slides)
+      if (sdsp.pend) { sdsp.pend.p &= ~(1 << v); sdsp.pend.v &= ~(1 << v); }
       sdspFlush();
+      if (REC) { var cid = sdsp.ch[v].id, lim = t - 0.012 * 44100; for (var q = REC.length - 1; q >= 0 && REC[q].t >= lim; q--) if (REC[q].c === cid && (REC[q].k === 'pitch' || REC[q].k === 'vol' || REC[q].k === 'pan')) REC.splice(q, 1); }
       if (!SPCB || !SPCB.smp[idx]) return;
       var S = SPCB.smp[idx];
       var s = pcmSample('S-DSP', 'brr' + idx, function () { return brrDecode(SPCB.blob, S.off, S.len, S.loop); }, 32000);
@@ -1430,12 +1441,12 @@ var RGVGM = (function () {
       if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
       // envelope da voz (ADSR1, ADSR2, GAIN) e se ela vai para o eco (EON): fazem parte do timbre
       var er = sdsp.r, env = [er[v * 16 + 5], er[v * 16 + 6], er[v * 16 + 7], (er[0x4D] >> v) & 1, (er[0x3D] >> v) & 1, er[0x6C] & 31, (er[0x2D] >> v) & 1, (er[v * 16] & 0x80 ? 16 : 0) | (er[v * 16 + 1] & 0x80 ? 8 : 0)];   // + modulação de altura (PMON) e inversão (volume negativo)   // + ruído (NON) e a frequência do ruído (FLG)
-      sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1;
+      sdsp.ch[v].keyOn(s, rate, vv.v, vv.pan, null, env); sdsp.on[v] = 1; sdsp.ended &= ~(1 << v);
       if (sdsp.ch[v].lastEv) sdsp.ch[v].lastEv.lr = vv.lr;   // volume esquerda/direita exato (o pan 0-127 arredonda)
       if (sdsp.ch[v].on) sdsp.ch[v].on.lr = vv.lr;
       sdsp.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;   // sample sem loop: a voz cala no fim
     }
-    function sdspFrame() { if (sdsp.pend && t - sdsp.pend.t > 44) sdspFlush(); for (var v = 0; v < 8; v++) if (sdsp.on[v] && t >= sdsp.until[v]) { sdsp.ch[v].keyOff(sdsp.until[v]); sdsp.on[v] = 0; } }
+    function sdspFrame() { if (sdsp.pend && t - sdsp.pend.t > 44) sdspFlush(); for (var v = 0; v < 8; v++) if (sdsp.on[v] && t >= sdsp.until[v]) { sdsp.ch[v].keyOff(sdsp.until[v], true); sdsp.on[v] = 0; sdsp.ended |= 1 << v; } }   // auto: o sample acabou (o jogo não mandou KEY OFF)
 
     // ── OKIM6295: 4 vozes, frases (samples) numa tabela na ROM ──
     var oki = null;

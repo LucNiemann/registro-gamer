@@ -51,7 +51,7 @@ async function series(f) {
       const fa2 = A.koff[v].filter(t => t >= sc.t0 && t < sc.t1).length, fb2 = B.koff[v].filter(t => t - lag >= sc.t0 && t - lag < sc.t1).length;
       if (fa2 !== fb2) prob.push('v' + (v + 1) + ' KEY OFF ' + fa2 + ' x ' + fb2);
       // altura e volume enquanto as duas soam
-      let n = 0, cents = 0, cMax = 0, vMax = 0, panMax = 0, onDiff = 0, regEnv = 0;
+      let tvMax = 0, tMax = 0, n = 0, cents = 0, cMax = 0, vMax = 0, panMax = 0, onDiff = 0, regEnv = 0;
       for (let t = sc.t0; t < sc.t1; t += STEP) {
         const ia = Math.round(t / STEP), ib = ia + lagI; if (ib >= B.S.length || ib < 0) break;
         const a = A.S[ia][v], b = B.S[ib][v];
@@ -60,14 +60,14 @@ async function series(f) {
         if (a.on !== b.on && !near(A, ia, x => x.on) && !near(B, ib, x => x.on)) onDiff++;
         if (!a.on || !b.on) continue;
         n++;
-        if (a.P && b.P && !near(A, ia, x => x.P) && !near(B, ib, x => x.P)) { const c = Math.abs(1200 * Math.log2(b.P / a.P)); cents += c; cMax = Math.max(cMax, c); }
-        if (!near(A, ia, x => x.l + ',' + x.r) && !near(B, ib, x => x.l + ',' + x.r)) vMax = Math.max(vMax, Math.abs(Math.abs(a.l) - Math.abs(b.l)), Math.abs(Math.abs(a.r) - Math.abs(b.r)));
+        if (a.P && b.P && !near(A, ia, x => x.P) && !near(B, ib, x => x.P)) { const c = Math.abs(1200 * Math.log2(b.P / a.P)); cents += c; if (c > cMax) { cMax = c; tMax = t; } }
+        if (!near(A, ia, x => x.l + ',' + x.r) && !near(B, ib, x => x.l + ',' + x.r)) { const dv = Math.max(Math.abs(Math.abs(a.l) - Math.abs(b.l)), Math.abs(Math.abs(a.r) - Math.abs(b.r))); if (dv > vMax) { vMax = dv; tvMax = t; } }
         if (((a.l < 0) !== (b.l < 0) || (a.r < 0) !== (b.r < 0)) && !near(A, ia, x => x.l + ',' + x.r) && !near(B, ib, x => x.l + ',' + x.r)) panMax = 1;
         if (a.a1 !== b.a1 || a.a2 !== b.a2 || ((a.a1 & 0x80) === 0 && a.g !== b.g)) regEnv++;
       }
       if (n && cents / n > 1) prob.push('v' + (v + 1) + ' altura média ' + (cents / n).toFixed(1) + ' cents (máx ' + cMax.toFixed(0) + ')');
-      else if (cMax > 15) prob.push('v' + (v + 1) + ' altura máx ' + cMax.toFixed(0) + ' cents');
-      if (vMax > 1) prob.push('v' + (v + 1) + ' volume até ' + vMax + ' passos');
+      else if (cMax > 15) prob.push('v' + (v + 1) + ' altura máx ' + cMax.toFixed(0) + ' cents (em ' + tMax.toFixed(2) + ' s)');
+      if (vMax > 1) prob.push('v' + (v + 1) + ' volume até ' + vMax + ' passos (em ' + tvMax.toFixed(2) + ' s)');
       if (panMax) prob.push('v' + (v + 1) + ' inversão de fase diferente');
       if (onDiff * STEP > 0.03) prob.push('v' + (v + 1) + ' soando/calado diferente por ' + (onDiff * STEP * 1000).toFixed(0) + ' ms');
       if (regEnv * STEP > 0.03) prob.push('v' + (v + 1) + ' registros de envelope diferentes por ' + (regEnv * STEP * 1000).toFixed(0) + ' ms');
