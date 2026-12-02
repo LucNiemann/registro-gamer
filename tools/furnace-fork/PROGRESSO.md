@@ -592,3 +592,16 @@ Regressão: ida e volta 34/34, 60 VGMs e Warp Room idênticos.
 - SPC com loop que não cabe nos 64 KB: o exportador corta (sem loop) no maior trecho que cabe e põe fade de 10 s no
   rótulo, como os SPC ripados; avisa que o SNSF leva a música inteira com loop. Torchkas: SPC de 150 s (140 + fade).
 Regressão: ida e volta 34/34, 60 VGMs e Warp Room idênticos; Torchkas 0,97–0,99 por voz.
+
+## Turtles in Time — Sewer Surfin' (SPC), achado pelo usuário (2026-12-02)
+Usuário: "00:18 canal 1 e canal 2 algo errado; achei que depois dos testes extremos não aconteceria". Por que o teste não
+pegou: o projeto de teste é do próprio Furnace (60 Hz); o driver do Turtles roda a 250 Hz (timer 0 = 32) e muda a altura
+a cada 4 ms — só música real mostra isso. Consertos (gerais):
+- loop falso: `detectLoop` aceitava 2% de ataques diferentes na música toda e um trecho diferente logo depois do início
+  (variação da 1ª passagem) passava; agora o início precisa de ≤5% diferentes nos 4 s seguintes e 0% no 1º segundo.
+  Sewer Surfin': loop 5,3–42,7 s (errado: 42,7–46 s diferente) -> 9,4–46,8 s. Warp Room: início 0 -> 0,12 s (as notas
+  do 1º décimo não se repetem), mesma qualidade (0,9827).
+- vibrato curto (1,5 ciclo antes do fim da nota) virava portamentos: com driver rápido (≥30 pontos) aceita 3 picos/vales.
+- deslize rápido (1–2 tiques, ≥1 semitom) agora vira portamento (antes degraus de linha).
+Sewer Surfin': vozes 0,89–0,94 -> 0,95–0,97. Ida e volta 34/34, 60 VGMs idênticos, Torchkas igual.
+Lição: o projeto de teste garante o que o Furnace faz; músicas reais de drivers rápidos completam (guardar como teste).

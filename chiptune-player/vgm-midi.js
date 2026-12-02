@@ -5446,6 +5446,25 @@ var RGMIDI = (function () {
       }
       if (dbg) dbg('P', P, 'T0', T0, 'okMat', okMat, 'mat', mat, 'mis', mis);
       if (T0 < 0 || okMat < 30) return;
+      // o começo do loop precisa bater de verdade: a tolerância de 2% vale para a música toda, e um trecho diferente logo
+      // depois de T0 (variação da 1ª passagem) passava junto (Turtles in Time, Sewer Surfin': 42,7–46 s diferente de 5–9 s).
+      // avança T0 até os 4 s seguintes terem no máximo 5% de ataques diferentes
+      var chk = evs.filter(function (e) { return e.f >= T0 && e.f + P <= F; }).map(function (e) {
+        var ok = has.has((e.f + P) + '|' + e.k) || has.has((e.f + P - 1) + '|' + e.k) || has.has((e.f + P + 1) + '|' + e.k) || (tol2 && (has.has((e.f + P - 2) + '|' + e.k) || has.has((e.f + P + 2) + '|' + e.k)));
+        return { f: e.f, ok: ok };
+      }).sort(function (a, b) { return a.f - b.f; });
+      var W = Math.round(hz * 4), T1 = -1;
+      for (var ci = 0, cj = 0, bad = 0, n = 0; ci < chk.length; ci++) {
+        while (cj < chk.length && chk[cj].f < chk[ci].f + W) { if (!chk[cj].ok) bad++; n++; cj++; }
+        if (n >= 8 && bad <= n * 0.05) {
+          // e o primeiro segundo sem nenhum diferente (senão o salto volta para um ponto que não é o mesmo)
+          var clean = true; for (var ck = ci; ck < chk.length && chk[ck].f < chk[ci].f + hz; ck++) if (!chk[ck].ok) { clean = false; break; }
+          if (clean) { T1 = chk[ci].f; break; }
+        }
+        if (!chk[ci].ok) bad--; n--;
+      }
+      if (T1 < 0) return;
+      T0 = T1;
       var covered = F - P - T0;
       if (covered < P * 0.5) return;
       var end = T0 + P;
@@ -5462,7 +5481,8 @@ var RGMIDI = (function () {
       if (dir && d !== dir) ext.push(i - 1);
       dir = d;
     }
-    if (ext.length < 4) return null;
+    // 2 ciclos (4 picos/vales); com driver rápido (muitos pontos) 1,5 ciclo basta: vibrato curto antes do fim da nota
+    if (ext.length < (pts.length >= 30 ? 3 : 4)) return null;
     var hp = [], amp = [];
     for (var k = 1; k < ext.length; k++) { hp.push(pts[ext[k]].f - pts[ext[k - 1]].f); amp.push(Math.abs(pts[ext[k]].n - pts[ext[k - 1]].n) / 2); }
     var med = function (a) { var b = a.slice().sort(function (x, y) { return x - y; }); return b[b.length >> 1]; };
@@ -5805,7 +5825,9 @@ var RGMIDI = (function () {
           j++;
         }
         var tot = last - cur, ticks = idx.length ? l[idx[idx.length - 1]].f - x.f + 1 : 0;
-        if (idx.length >= 3 && Math.abs(tot) >= 0.4 && ticks >= 3) {
+        // (deslize rápido, de 1-2 tiques, também vale se for de 1 semitom ou mais: drivers a 250 Hz derrubam a nota 4 semitons
+        // em 20 ms; em degraus de linha levava 100 ms — Turtles in Time, Sewer Surfin' aos 18,7 s)
+        if (idx.length >= 3 && ((Math.abs(tot) >= 0.4 && ticks >= 3) || (Math.abs(tot) >= 1 && ticks >= 1))) {
           var jEnd = idx[idx.length - 1];
           out.push({ f: x.f, e: { k: 'glide', c: x.e.c, n: last, tot: Math.abs(tot), ticks: ticks, speed: Math.max(1, Math.round(Math.abs(tot) * 32 / ticks)), t: x.e.t } });
           for (var q = i; q <= jEnd; q++) if (l[q].e.k !== 'pitch') out.push(l[q]);
