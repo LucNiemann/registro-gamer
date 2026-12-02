@@ -3014,6 +3014,12 @@ var RGVGM = (function () {
         o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
         var rr = parse(cr.vgm, o2);
         rr.format = rk.toUpperCase();
+        // SPC feito pelo exportador do Tracker (rótulo "Registro Gamer"): a velocidade do tique é a do timer do driver
+        // (byte 4 do driver em $0204); exata mesmo a 500/1000 Hz, onde o encaixe pela grade de tempo já não separa
+        if (rk === 'spc' && b.length > 0x10100) {
+          var dmp = ''; for (var di = 0x6E; di < 0x7E && b[di]; di++) dmp += String.fromCharCode(b[di]);
+          if (dmp === 'Registro Gamer' && b[0x100 + 0x204]) rr.spcOwnHz = 8000 / b[0x100 + 0x204];
+        }
         ['title', 'game', 'author', 'system'].forEach(function (k) { if (cr.info[k]) rr.info[k] = cr.info[k]; });
         if (cr.rename) Object.keys(cr.rename).forEach(function (from) {
           var to = cr.rename[from], fix = function (x) { return typeof x === 'string' && x.indexOf(from) === 0 ? to + x.slice(from.length) : x; };

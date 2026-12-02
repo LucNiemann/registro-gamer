@@ -683,7 +683,16 @@
     // RG: música de SNES (SPC): o relógio do SNES só dá 8000/n Hz; com 60,00 Hz o SPC exportado tocava a 60,15
     // (8000/133) e ia se adiantando 0,25% (um quarto de segundo em 2 min). usa a taxa que o SNES consegue de verdade
     if (res.format === 'SPC' && !opts.hz) {
-      hz = 8000 / Math.max(1, Math.round(8000 / hz));
+      hz = res.spcOwnHz || 8000 / Math.max(1, Math.round(8000 / hz));
+      // RG: SPC com tique mais rápido que 60 Hz (o SNES só faz 8000/n): a menor taxa em que TODAS as escritas (notas,
+      // altura, volume) caem na grade. SPC do Furnace a 120/250/500/1000 Hz encaixa em cheio; driver de jogo com tempo
+      // acumulado não encaixa em nenhuma e fica 60 (teste de ida e volta nas velocidades extremas)
+      var tsW = [], lastW = -1;
+      res.midi.events.forEach(function (e) { if (e.k !== 'on' && e.k !== 'pitch' && e.k !== 'vol' && e.k !== 'off') return; var tw = e.t / 44100; if (Math.abs(tw - lastW) > 0.0003) tsW.push(tw); lastW = tw; });
+      // (SPC do Furnace encaixa 0,81–0,90 na taxa dele; driver de jogo fica abaixo de ~0,55: Turtles 0,52 a 250 Hz)
+      if (!res.spcOwnHz && tsW.length >= 40 && hzFit(tsW, hz).fit < 0.75) {
+        for (var nT = Math.round(8000 / hz) - 1; nT >= 8; nT--) { var hT = 8000 / nT; if (hzFit(tsW, hT).fit >= 0.75) { hz = hT; break; } }
+      }
       // e a fase da grade nessa taxa (antes ficava 0 quando os 60 Hz já serviam: notas no meio do tique arredondavam para
       // o lado errado e algumas caíam 1 tique antes; teste de ida e volta do SNES)
       var tsP = [], lastP = -1;

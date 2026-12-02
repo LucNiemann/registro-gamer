@@ -2,7 +2,8 @@
 // uso: node snes.js saida.fur  (grava também saida.json com as seções: nome, linha inicial, segundos)
 'use strict';
 const fs = require('fs'), M = require('./mkfur.js');
-const HZ = 60, SPEED = 6;                 // 1 linha = 6 tiques = 0,1 s
+// velocidade do tique: HZ=… na linha de comando (60 padrão); a linha dura sempre 0,1 s (SPEED = HZ/10 tiques)
+const HZ = +(process.env.HZ || 60), SPEED = Math.max(1, Math.round(HZ / 10));
 const C4 = 108, OFF = 180, REL = 181;
 const N = (oct, semi) => (oct + 5) * 12 + semi;   // N(4,0) = C-4
 

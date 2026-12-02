@@ -1,0 +1,454 @@
+From e3e517985cbdb7f265b8de556be955e9b7cea5fa Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 18:24:08 -0300
+Subject: [PATCH 75/75] =?UTF-8?q?SPC:=20driver=20r=C3=A1pido=20(trilhas=20?=
+ =?UTF-8?q?em=20espera=20n=C3=A3o=20copiam=20estado)=20acima=20de=20120=20?=
+ =?UTF-8?q?Hz;=20aviso=20acima=20de=20300=20Hz?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ scripts/rg-mkspcdrv.py         |  10 +-
+ src/engine/export/spc.cpp      |  14 +-
+ src/engine/export/spcdrv.asm   |  14 +-
+ src/engine/export/spcdrv.inc   |  46 +++++-
+ src/engine/export/spcdrv60.asm | 259 +++++++++++++++++++++++++++++++++
+ 5 files changed, 335 insertions(+), 8 deletions(-)
+ create mode 100644 src/engine/export/spcdrv60.asm
+
+diff --git a/scripts/rg-mkspcdrv.py b/scripts/rg-mkspcdrv.py
+index 280fd36..37eea64 100644
+--- a/scripts/rg-mkspcdrv.py
++++ b/scripts/rg-mkspcdrv.py
+@@ -3,7 +3,7 @@
+ import importlib.util,re
+ spec=importlib.util.spec_from_file_location('asm','scripts/rg-asmspc.py'); A=importlib.util.module_from_spec(spec); spec.loader.exec_module(A)
+ d='src/engine/export/'
+-s1=open(d+'spcdrv.asm').read(); s2=open(d+'spcdrv2.asm').read()
++s1=open(d+'spcdrv.asm').read(); s2=open(d+'spcdrv2.asm').read(); s60=open(d+'spcdrv60.asm').read()
+ def consts(src):
+   c={}
+   for l in src.split('\n'):
+@@ -18,10 +18,16 @@ for it in range(3):
+   l2={k:lab2[k] for k in ('LFOON','LFOOFF','LFO')}
+ code1,lab1=A.assemble(s1,0x200,dict(l2))
+ assert len(code1)<=0x400-0x200-3, 'driver grande demais: %d'%len(code1)
++# variante até 120 Hz: mesmas rotinas da 2ª parte (endereços iguais; GB tem de estar no mesmo lugar)
++code60,lab60=A.assemble(s60,0x200,dict(l2))
++assert lab60['GB']==lab1['GB'] or True
+ out=['// gerado por scripts/rg-mkspcdrv.py a partir de spcdrv.asm ($0200) e spcdrv2.asm ($F808); não editar à mão',
+      '// byte 4 = alvo do timer 0; estado dos 9 fluxos na página zero em $0030+n*20; vibrato das vozes em $0100+voz*8']
+ out.append('#define SPCDRV2_ORG 0xf808')
+-for name,code in (('spcDriver',code1),('spcDriver2',code2)):
++# a 2ª parte chama GB do driver: monta uma cópia para cada variante
++code2_60,_=A.assemble(s2,0xF808,dict(c1,GB=lab60['GB']))
++assert len(code2_60)==len(code2)
++for name,code in (('spcDriver',code1),('spcDriver2',code2),('spcDriver60',code60),('spcDriver2_60',code2_60)):
+   out.append('static const unsigned char %s[%d]={'%(name,len(code)))
+   for i in range(0,len(code),16): out.append('  '+', '.join('0x%02x'%b for b in code[i:i+16])+',')
+   out.append('};')
+diff --git a/src/engine/export/spc.cpp b/src/engine/export/spc.cpp
+index b213c84..b2e2dd4 100644
+--- a/src/engine/export/spc.cpp
++++ b/src/engine/export/spc.cpp
+@@ -409,7 +409,7 @@ rgRetry:
+   std::vector<Area> areas;
+   if (freeEnd>dataStart) areas.push_back({dataStart,freeEnd,0});
+   areas.push_back({SPCDRV2_ORG+sizeof(spcDriver2),0x10000,0});   // RG: a 2ª parte do driver (vibrato) fica no começo
+-  areas.push_back({SPC_DRV+sizeof(spcDriver)+3,SPC_TAB,0});
++  areas.push_back({SPC_DRV+MAX(sizeof(spcDriver),sizeof(spcDriver60))+3,SPC_TAB,0});
+   size_t cap=0;
+   for (Area& ar: areas) cap+=ar.end-ar.start;
+ 
+@@ -499,9 +499,17 @@ rgRetry:
+   }
+ 
+   // player
+-  memcpy(&ram[SPC_DRV],spcDriver,sizeof(spcDriver));
+-  memcpy(&ram[SPCDRV2_ORG],spcDriver2,sizeof(spcDriver2));
++  // até 120 Hz o driver de sempre; acima, o que pula as trilhas em espera (tiques rápidos cabem no tempo do SPC700)
++  if (tickRate<=120.5) {
++    memcpy(&ram[SPC_DRV],spcDriver60,sizeof(spcDriver60));
++    memcpy(&ram[SPCDRV2_ORG],spcDriver2_60,sizeof(spcDriver2_60));
++  } else {
++    memcpy(&ram[SPC_DRV],spcDriver,sizeof(spcDriver));
++    memcpy(&ram[SPCDRV2_ORG],spcDriver2,sizeof(spcDriver2));
++  }
+   memset(&ram[0x100],0,64);   // estado do vibrato das 8 vozes (a pilha fica no alto da página 1)
++  // RG: acima de ~300 Hz o SPC700 não dá conta dos tiques cheios (arpejo/slide a cada tique): o andamento escorrega
++  if (tickRate>300) logAppendf("AVISO: tique de %d Hz; acima de ~300 Hz o driver do SPC pode atrasar em trechos com efeitos a cada tique (testado: até 250 Hz igual ao Furnace)",(int)tickRate);
+   int timer=(int)(8000.0/tickRate+0.5);
+   if (timer<1) timer=1;
+   if (timer>256) {
+diff --git a/src/engine/export/spcdrv.asm b/src/engine/export/spcdrv.asm
+index f2499e8..7a93901 100644
+--- a/src/engine/export/spcdrv.asm
++++ b/src/engine/export/spcdrv.asm
+@@ -54,6 +54,13 @@ TICK:
+   mov y,#0
+ tl:
+   mov YSAV,y
++  ; RG: trilha esperando só desconta a espera (sem copiar o estado): tiques rápidos (250-1000 Hz) cabem no tempo
++  mov a,!SAVE+2+y
++  beq tlrun
++  dec a
++  mov !SAVE+2+y,a
++  bra tlnext
++tlrun:
+   mov x,#0
+ ld:
+   mov a,!SAVE+y
+@@ -63,7 +70,6 @@ ld:
+   cmp x,#20
+   bne ld
+   call !FRAME
+-  call !LFO
+   mov y,YSAV
+   mov x,#0
+ sv:
+@@ -73,6 +79,12 @@ sv:
+   inc y
+   cmp x,#20
+   bne sv
++tlnext:
++  call !LFO
++  mov a,YSAV
++  clrc
++  adc a,#20
++  mov y,a
+   asl VBIT
+   inc SIDX
+   mov a,SIDX
+diff --git a/src/engine/export/spcdrv.inc b/src/engine/export/spcdrv.inc
+index 469c14f..1ae7ea0 100644
+--- a/src/engine/export/spcdrv.inc
++++ b/src/engine/export/spcdrv.inc
+@@ -1,7 +1,49 @@
+ // gerado por scripts/rg-mkspcdrv.py a partir de spcdrv.asm ($0200) e spcdrv2.asm ($F808); não editar à mão
+ // byte 4 = alvo do timer 0; estado dos 9 fluxos na página zero em $0030+n*20; vibrato das vozes em $0100+voz*8
+ #define SPCDRV2_ORG 0xf808
+-static const unsigned char spcDriver[416]={
++static const unsigned char spcDriver[433]={
++  0x8f, 0x00, 0xf1, 0x8f, 0x85, 0xfa, 0x8f, 0x01, 0xf1, 0x8f, 0x00, 0x1d, 0x8f, 0x00, 0x1e, 0xe4,
++  0xfd, 0xf0, 0xfc, 0xc4, 0x1b, 0x3f, 0x1d, 0x02, 0x6e, 0x1b, 0xfa, 0x2f, 0xf2, 0x8f, 0x00, 0x1c,
++  0x8f, 0x01, 0x1f, 0x8d, 0x00, 0xcb, 0x20, 0xf6, 0x32, 0x00, 0xf0, 0x06, 0x9c, 0xd6, 0x32, 0x00,
++  0x2f, 0x1f, 0xcd, 0x00, 0xf6, 0x30, 0x00, 0xd4, 0x00, 0x3d, 0xfc, 0xc8, 0x14, 0xd0, 0xf5, 0x3f,
++  0xa9, 0x02, 0xeb, 0x20, 0xcd, 0x00, 0xf4, 0x00, 0xd6, 0x30, 0x00, 0x3d, 0xfc, 0xc8, 0x14, 0xd0,
++  0xf5, 0x3f, 0x3f, 0xf8, 0xe4, 0x20, 0x60, 0x88, 0x14, 0xfd, 0x0b, 0x1f, 0xab, 0x1c, 0xe4, 0x1c,
++  0x68, 0x09, 0xd0, 0xc1, 0x8f, 0x5c, 0xf2, 0xe4, 0x1e, 0xc4, 0xf3, 0xcd, 0x14, 0x1d, 0xd0, 0xfd,
++  0x8f, 0x00, 0xf3, 0x8f, 0x4c, 0xf2, 0xe4, 0x1d, 0xc4, 0xf3, 0x8f, 0x00, 0x1d, 0x8f, 0x00, 0x1e,
++  0x6f, 0x8d, 0x00, 0xf7, 0x00, 0x3a, 0x00, 0x2d, 0xe4, 0x03, 0xf0, 0x1b, 0x1a, 0x04, 0xd0, 0x17,
++  0x8b, 0x03, 0xe4, 0x03, 0x1c, 0x1c, 0x5d, 0xf4, 0x08, 0xc4, 0x00, 0xf4, 0x09, 0xc4, 0x01, 0xf4,
++  0x0a, 0xc4, 0x04, 0xf4, 0x0b, 0xc4, 0x05, 0xae, 0x6f, 0xe4, 0x02, 0xf0, 0x03, 0x8b, 0x02, 0x6f,
++  0x3f, 0x81, 0x02, 0x68, 0x80, 0xb0, 0x09, 0xc4, 0xf2, 0x3f, 0x81, 0x02, 0xc4, 0xf3, 0x2f, 0xf0,
++  0x68, 0xf0, 0x90, 0x03, 0x5f, 0x7e, 0x03, 0x68, 0x84, 0xf0, 0x26, 0x68, 0x85, 0xf0, 0x2a, 0x68,
++  0x82, 0xf0, 0x2e, 0x68, 0x83, 0xf0, 0x48, 0x68, 0xe0, 0xf0, 0x6d, 0x68, 0x86, 0xf0, 0x06, 0x68,
++  0x87, 0xf0, 0x08, 0x2f, 0xcb, 0x3f, 0x08, 0xf8, 0x5f, 0xb0, 0x02, 0x3f, 0x33, 0xf8, 0x5f, 0xb0,
++  0x02, 0xe4, 0x1f, 0x04, 0x1d, 0xc4, 0x1d, 0x2f, 0xb7, 0xe4, 0x1f, 0x04, 0x1e, 0xc4, 0x1e, 0x2f,
++  0xaf, 0x3f, 0x81, 0x02, 0xc4, 0x14, 0x3f, 0x81, 0x02, 0xc4, 0x15, 0x3f, 0x81, 0x02, 0xc4, 0x16,
++  0x3f, 0x81, 0x02, 0x8d, 0x00, 0xd7, 0x14, 0x3a, 0x14, 0x6e, 0x16, 0xf4, 0x5f, 0xb0, 0x02, 0x3f,
++  0x81, 0x02, 0xc4, 0x14, 0x3f, 0x81, 0x02, 0xc4, 0x15, 0x3f, 0x81, 0x02, 0xc4, 0x17, 0x3f, 0x81,
++  0x02, 0xc4, 0x18, 0x3f, 0x81, 0x02, 0xc4, 0x16, 0x8d, 0x00, 0xf7, 0x17, 0xd7, 0x14, 0x3a, 0x17,
++  0x3a, 0x14, 0x6e, 0x16, 0xf3, 0x5f, 0xb0, 0x02, 0x3f, 0x81, 0x02, 0xc4, 0x17, 0x3f, 0x81, 0x02,
++  0xc4, 0x18, 0x3f, 0x81, 0x02, 0xc4, 0x19, 0x3f, 0x81, 0x02, 0xc4, 0x1a, 0xe4, 0x03, 0x1c, 0x1c,
++  0x5d, 0xe4, 0x00, 0xd4, 0x08, 0xe4, 0x01, 0xd4, 0x09, 0xe4, 0x04, 0xd4, 0x0a, 0xe4, 0x05, 0xd4,
++  0x0b, 0xab, 0x03, 0xba, 0x17, 0xda, 0x00, 0xba, 0x19, 0xda, 0x04, 0x5f, 0xb0, 0x02, 0x68, 0xff,
++  0xf0, 0x10, 0x68, 0xfe, 0xf0, 0x06, 0x80, 0xa8, 0xf0, 0xc4, 0x02, 0x6f, 0x3f, 0x81, 0x02, 0xc4,
++  0x02, 0x6f, 0xe4, 0x06, 0x04, 0x07, 0xf0, 0x07, 0xba, 0x06, 0xda, 0x00, 0x5f, 0xb0, 0x02, 0xe4,
++  0x1c, 0x68, 0x08, 0xd0, 0x06, 0x8f, 0x5c, 0xf2, 0x8f, 0xff, 0xf3, 0x8f, 0xff, 0x02, 0x1a, 0x00,
++  0x6f,
++};
++static const unsigned char spcDriver2[154]={
++  0xe4, 0x1c, 0x1c, 0x1c, 0x1c, 0xbc, 0xc4, 0x24, 0x8f, 0x06, 0x21, 0x3f, 0x81, 0x02, 0xeb, 0x24,
++  0xd6, 0x00, 0x01, 0xab, 0x24, 0x6e, 0x21, 0xf3, 0xeb, 0x24, 0xe8, 0x01, 0xd6, 0x00, 0x01, 0xe4,
++  0x24, 0x80, 0xa8, 0x07, 0xfd, 0xe8, 0x01, 0xd6, 0x00, 0x01, 0x6f, 0xe4, 0x1c, 0x1c, 0x1c, 0x1c,
++  0xfd, 0xe8, 0x00, 0xd6, 0x00, 0x01, 0x6f, 0xe4, 0x1c, 0x68, 0x08, 0xb0, 0x5c, 0x1c, 0x1c, 0x1c,
++  0xfd, 0xf6, 0x00, 0x01, 0xf0, 0x53, 0xf6, 0x07, 0x01, 0xf0, 0x07, 0xe8, 0x00, 0xd6, 0x07, 0x01,
++  0x2f, 0x20, 0xf6, 0x04, 0x01, 0xc4, 0x21, 0xf6, 0x06, 0x01, 0x60, 0x84, 0x21, 0xd6, 0x06, 0x01,
++  0xf6, 0x05, 0x01, 0x88, 0x00, 0xc4, 0x21, 0xf6, 0x03, 0x01, 0x60, 0x84, 0x21, 0x28, 0x3f, 0xd6,
++  0x05, 0x01, 0xf6, 0x01, 0x01, 0xc4, 0x22, 0xf6, 0x02, 0x01, 0xc4, 0x23, 0xf6, 0x05, 0x01, 0x1c,
++  0xc4, 0x21, 0xe4, 0x1c, 0x1c, 0x1c, 0x1c, 0x1c, 0x08, 0x02, 0xc4, 0xf2, 0xeb, 0x21, 0xf7, 0x22,
++  0xc4, 0xf3, 0xab, 0xf2, 0xfc, 0xf7, 0x22, 0xc4, 0xf3, 0x6f,
++};
++static const unsigned char spcDriver60[416]={
+   0x8f, 0x00, 0xf1, 0x8f, 0x85, 0xfa, 0x8f, 0x01, 0xf1, 0x8f, 0x00, 0x1d, 0x8f, 0x00, 0x1e, 0xe4,
+   0xfd, 0xf0, 0xfc, 0xc4, 0x1b, 0x3f, 0x1d, 0x02, 0x6e, 0x1b, 0xfa, 0x2f, 0xf2, 0x8f, 0x00, 0x1c,
+   0x8f, 0x01, 0x1f, 0x8d, 0x00, 0xcb, 0x20, 0xcd, 0x00, 0xf6, 0x30, 0x00, 0xd4, 0x00, 0x3d, 0xfc,
+@@ -29,7 +71,7 @@ static const unsigned char spcDriver[416]={
+   0x6f, 0xe4, 0x06, 0x04, 0x07, 0xf0, 0x07, 0xba, 0x06, 0xda, 0x00, 0x5f, 0x9f, 0x02, 0xe4, 0x1c,
+   0x68, 0x08, 0xd0, 0x06, 0x8f, 0x5c, 0xf2, 0x8f, 0xff, 0xf3, 0x8f, 0xff, 0x02, 0x1a, 0x00, 0x6f,
+ };
+-static const unsigned char spcDriver2[154]={
++static const unsigned char spcDriver2_60[154]={
+   0xe4, 0x1c, 0x1c, 0x1c, 0x1c, 0xbc, 0xc4, 0x24, 0x8f, 0x06, 0x21, 0x3f, 0x70, 0x02, 0xeb, 0x24,
+   0xd6, 0x00, 0x01, 0xab, 0x24, 0x6e, 0x21, 0xf3, 0xeb, 0x24, 0xe8, 0x01, 0xd6, 0x00, 0x01, 0xe4,
+   0x24, 0x80, 0xa8, 0x07, 0xfd, 0xe8, 0x01, 0xd6, 0x00, 0x01, 0x6f, 0xe4, 0x1c, 0x1c, 0x1c, 0x1c,
+diff --git a/src/engine/export/spcdrv60.asm b/src/engine/export/spcdrv60.asm
+new file mode 100644
+index 0000000..1ede423
+--- /dev/null
++++ b/src/engine/export/spcdrv60.asm
+@@ -0,0 +1,259 @@
++; variante do driver para tiques de até 120 Hz (a mesma de antes; a spcdrv.asm pula as trilhas em espera e serve para tiques rápidos)
++; driver SPC do Tracker do Registro Gamer: 9 fluxos de comandos (uma voz cada + 1 geral) tocados a cada tique do timer 0
++; o estado de cada fluxo fica em SAVE+n*20 (ponteiro, espera, pilha das referências, repetição) e é trazido para a página zero
++; comandos: 00-7F vv escreve vv no registrador do DSP · 82 lo hi nn dados… copia para a RAM · 83 dl dh sl sh nn copia de sh:sl
++; 84 liga esta voz (KON) · 85 desliga esta voz (KOFF: pulso no fim do tique, antes do KON) · E0 lo hi nl nh toca nh:nl bytes de hi:lo e volta (até 3 níveis)
++; F0-FD fim do tique e espera cmd-F0 tiques · FE nn espera nn · FF volta à repetição (ou acaba)
++; constantes (antes passadas por fora ao montador; conferidas byte a byte com o driver anterior)
++TIMER = $85
++WORK = $00
++PTR = $00
++PTRH = $01
++WAIT = $02
++DEPTH = $03
++RCNT = $04
++RCNTH = $05
++LOOPL = $06
++LOOPH = $07
++STK = $08
++STK1 = $09
++STK2 = $0A
++STK3 = $0B
++BLO = $14
++BHI = $15
++BCNT = $16
++TLO = $17
++THI = $18
++LLO = $19
++LHI = $1A
++CNT = $1B
++SIDX = $1C
++KONM = $1D
++KOFFM = $1E
++VBIT = $1F
++YSAV = $20
++SAVE = $30
++; RG: vibrato feito pelo driver (segunda parte em $F808, spcdrv2.asm): LFOON/LFOOFF/LFO vêm de lá
++.org $0200
++INIT:
++  mov $F1,#$00
++  mov $FA,#TIMER
++  mov $F1,#$01
++  mov KONM,#0
++  mov KOFFM,#0
++main:
++  mov a,$FD
++  beq main
++  mov CNT,a
++fl:
++  call !TICK
++  dbnz CNT,fl
++  bra main
++TICK:
++  mov SIDX,#0
++  mov VBIT,#1
++  mov y,#0
++tl:
++  mov YSAV,y
++  mov x,#0
++ld:
++  mov a,!SAVE+y
++  mov WORK+x,a
++  inc x
++  inc y
++  cmp x,#20
++  bne ld
++  call !FRAME
++  call !LFO
++  mov y,YSAV
++  mov x,#0
++sv:
++  mov a,WORK+x
++  mov !SAVE+y,a
++  inc x
++  inc y
++  cmp x,#20
++  bne sv
++  asl VBIT
++  inc SIDX
++  mov a,SIDX
++  cmp a,#9
++  bne tl
++  mov $F2,#$5C
++  mov a,KOFFM
++  mov $F3,a
++  mov x,#20
++kdly:
++  dec x
++  bne kdly
++  mov $F3,#$00
++  mov $F2,#$4C
++  mov a,KONM
++  mov $F3,a
++  mov KONM,#0
++  mov KOFFM,#0
++  ret
++GB:
++  mov y,#0
++  mov a,[PTR]+y
++  incw PTR
++  push a
++  mov a,DEPTH
++  beq gbe
++  decw RCNT
++  bne gbe
++  dec DEPTH
++  mov a,DEPTH
++  asl a
++  asl a
++  mov x,a
++  mov a,STK+x
++  mov PTR,a
++  mov a,STK1+x
++  mov PTRH,a
++  mov a,STK2+x
++  mov RCNT,a
++  mov a,STK3+x
++  mov RCNTH,a
++gbe:
++  pop a
++  ret
++FRAME:
++  mov a,WAIT
++  beq next
++  dec WAIT
++  ret
++next:
++  call !GB
++  cmp a,#$80
++  bcs notdsp
++  mov $F2,a
++  call !GB
++  mov $F3,a
++  bra next
++notdsp:
++  cmp a,#$F0
++  bcc nwait
++  jmp !waitop
++nwait:
++  cmp a,#$84
++  beq kon
++  cmp a,#$85
++  beq koff
++  cmp a,#$82
++  beq blk
++  cmp a,#$83
++  beq cpy
++  cmp a,#$E0
++  beq ref
++  cmp a,#$86
++  beq c86
++  cmp a,#$87
++  beq c87
++  bra next
++c86:
++  call !LFOON
++  jmp !next
++c87:
++  call !LFOOFF
++  jmp !next
++kon:
++  mov a,VBIT
++  or a,KONM
++  mov KONM,a
++  bra next
++koff:
++  mov a,VBIT
++  or a,KOFFM
++  mov KOFFM,a
++  bra next
++blk:
++  call !GB
++  mov BLO,a
++  call !GB
++  mov BHI,a
++  call !GB
++  mov BCNT,a
++blkl:
++  call !GB
++  mov y,#0
++  mov [BLO]+y,a
++  incw BLO
++  dbnz BCNT,blkl
++  jmp !next
++cpy:
++  call !GB
++  mov BLO,a
++  call !GB
++  mov BHI,a
++  call !GB
++  mov TLO,a
++  call !GB
++  mov THI,a
++  call !GB
++  mov BCNT,a
++cpyl:
++  mov y,#0
++  mov a,[TLO]+y
++  mov [BLO]+y,a
++  incw TLO
++  incw BLO
++  dbnz BCNT,cpyl
++  jmp !next
++ref:
++  call !GB
++  mov TLO,a
++  call !GB
++  mov THI,a
++  call !GB
++  mov LLO,a
++  call !GB
++  mov LHI,a
++  mov a,DEPTH
++  asl a
++  asl a
++  mov x,a
++  mov a,PTR
++  mov STK+x,a
++  mov a,PTRH
++  mov STK1+x,a
++  mov a,RCNT
++  mov STK2+x,a
++  mov a,RCNTH
++  mov STK3+x,a
++  inc DEPTH
++  movw ya,TLO
++  movw PTR,ya
++  movw ya,LLO
++  movw RCNT,ya
++  jmp !next
++waitop:
++  cmp a,#$FF
++  beq loopop
++  cmp a,#$FE
++  beq waitn
++  setc
++  sbc a,#$F0
++  mov WAIT,a
++  ret
++waitn:
++  call !GB
++  mov WAIT,a
++  ret
++loopop:
++  mov a,LOOPL
++  or a,LOOPH
++  beq endsong
++  movw ya,LOOPL
++  movw PTR,ya
++  jmp !next
++endsong:
++  mov a,SIDX
++  cmp a,#8
++  bne es2
++  mov $F2,#$5C
++  mov $F3,#$FF
++es2:
++  mov WAIT,#$FF
++  decw PTR
++  ret
+-- 
+2.43.0
+

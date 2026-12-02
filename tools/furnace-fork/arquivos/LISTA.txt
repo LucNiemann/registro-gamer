@@ -255,6 +255,7 @@ A	src/engine/export/spc.h
 A	src/engine/export/spcdrv.asm
 A	src/engine/export/spcdrv.inc
 A	src/engine/export/spcdrv2.asm
+A	src/engine/export/spcdrv60.asm
 M	src/engine/exportDef.cpp
 A	src/engine/fileOps/btm.cpp
 M	src/engine/fileOps/dmf.cpp

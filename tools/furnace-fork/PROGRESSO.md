@@ -605,3 +605,20 @@ a cada 4 ms — só música real mostra isso. Consertos (gerais):
 - deslize rápido (1–2 tiques, ≥1 semitom) agora vira portamento (antes degraus de linha).
 Sewer Surfin': vozes 0,89–0,94 -> 0,95–0,97. Ida e volta 34/34, 60 VGMs idênticos, Torchkas igual.
 Lição: o projeto de teste garante o que o Furnace faz; músicas reais de drivers rápidos completam (guardar como teste).
+
+## Ida e volta em velocidades extremas de tique (ideia do usuário, 2026-12-02)
+`tools/testes/ida-e-volta/rodar-snes-hz.sh <Hz>`: o mesmo projeto de teste com HZ=60/120/250/500/1000 (a linha dura sempre
+0,1 s; SPEED = HZ/10). Resultado final: 60 Hz 34/34, 120 Hz 34/34, 250 Hz 33/34; 500/1000 Hz: limite do driver.
+Achados e consertos:
+- importação: SPC com tique > 60 Hz era importado a 60 (as notas caem nas linhas, só os efeitos usam os tiques do meio).
+  Agora: SPC feito pelo exportador (rótulo "Registro Gamer") usa o timer do driver ($0204) direto; outros: a menor taxa
+  8000/n em que todas as escritas encaixam ≥0,75 (SPC do Furnace 0,81–0,90; drivers de jogo ≤0,55 -> ficam em 60).
+- exportação: a 250 Hz o SPC tocava na METADE da velocidade (o driver copiava o estado das 9 trilhas a cada tique, ~6000
+  ciclos, mais que os 4096 de um tique). Driver novo (`spcdrv.asm`): trilha em espera só desconta a espera. Mas ele muda
+  o instante das escritas dentro do tique e a Torchkas perdia um pouco (voz 8 0,972 -> 0,964): até 120 Hz o exportador
+  usa o driver de sempre (`spcdrv60.asm`), acima o rápido. `rg-mkspcdrv.py` monta as duas variantes.
+- 500/1000 Hz: mesmo o driver rápido estoura nos tiques cheios (arpejo a cada tique de 2 ms) e perde tiques; o exportador
+  avisa acima de 300 Hz. Para ir além: reescrever o driver sem cópia de estado (endereçamento indexado). Não feito.
+- 250 Hz, slide 02xx com velocidade FF: o deslize importado começa 1 tique depois (regra do "passo recuado" do E1/E2);
+  pendente.
+Regressão: 60 VGMs e Warp Room idênticos; Torchkas e Sewer Surfin' iguais.
