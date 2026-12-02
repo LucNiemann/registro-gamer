@@ -6707,6 +6707,9 @@ var RGMIDI = (function () {
           if (ky === 'on' || ky === 'off' || ky === 'hit' || ky === 'vib') break;
           if (ky === 'pitch') {
             if (!dir || Math.sign(y.e.n - last) !== dir || (idx.length && y.f - l[idx[idx.length - 1]].f > 2)) break;
+            // salto bem maior que os passos do deslize = nota nova no fim (baixo do Torchkas aos 20 s: desliza 52,7 -> 49,1 e
+            // pula para 46,7); fica de fora do portamento
+            if (idx.length >= 2 && Math.abs(y.e.n - last) > Math.max(1, 3 * Math.abs(last - cur) / idx.length)) break;
             idx.push(j); last = y.e.n;
           }
           j++;
@@ -6714,7 +6717,7 @@ var RGMIDI = (function () {
         var tot = last - cur, ticks = idx.length ? l[idx[idx.length - 1]].f - x.f + 1 : 0;
         if (idx.length >= 3 && Math.abs(tot) >= 0.4 && ticks >= 3) {
           var jEnd = idx[idx.length - 1];
-          out.push({ f: x.f, e: { k: 'glide', c: x.e.c, n: last, speed: Math.max(1, Math.round(Math.abs(tot) * 32 / ticks)), t: x.e.t } });
+          out.push({ f: x.f, e: { k: 'glide', c: x.e.c, n: last, tot: Math.abs(tot), ticks: ticks, speed: Math.max(1, Math.round(Math.abs(tot) * 32 / ticks)), t: x.e.t } });
           for (var q = i; q <= jEnd; q++) if (l[q].e.k !== 'pitch') out.push(l[q]);
           // desliga o 03 com folga (o Furnace começa o deslize no início da linha/atraso e precisa chegar ao destino),
           // mas antes da próxima mudança de altura do canal
@@ -6898,12 +6901,19 @@ var RGMIDI = (function () {
         }
         if (p.f !== st.fine && (p.b === st.note)) { cl.fx[0xE5] = 0x80 + p.f; st.fine = p.f; }
       };
+      // fim do portamento: desliga o 03 e crava a nota de destino (legato), para o caso de o deslize não ter chegado
+      // (Torchkas voz 4 aos 20 s: parava 1,3 semitom antes e a nota seguia desafinada)
+      var endPorta = function (cl) {
+        cl.fx[0x03] = 0; st.porta = false;
+        if (st.note >= 0) { if (!st.leg) { cl.fx[0xEA] = 0xFF; st.leg = true; } cl.note = clampNote(st.note + st.nOff); }
+      };
       var visit = function (r) {
         var evs = rows.get(r) || [];
         var hasOn = evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; });
-        var hasPitch = false, hasVol = false, lastPitch = null, lastVol = null, lastPan = null, lastPE = false, seenOn = false, rowLen = G[r % G.length];
-        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe) ? cell(c, r) : null;
-        if (carry.pe && st.porta) { cl.fx[0x03] = 0; st.porta = false; }
+        var hasPitch = false, hasVol = false, lastPitch = null, lastVol = null, lastPan = null, lastPE = false, lastGlide = null, seenOn = false, rowLen = G[r % G.length];
+        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide) ? cell(c, r) : null;
+        if (carry.pe && st.porta) endPorta(cl);
+        if (carry.glide && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) evs = [{ e: carry.glide, d: 0 }].concat(evs);
         // pan exato (L/R) do fim da linha anterior: entra junto com o volume que também ficou para esta linha
         if (carry.pan && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) setPanLR(cl, carry.pan.pan, carry.pan.lr);
         evs.forEach(function (x) {
@@ -6996,14 +7006,24 @@ var RGMIDI = (function () {
             else if (!hasOn) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; }
             else lastVol = v2;
           } else if (e.k === 'glide') {
-            if (st.note < 0 || seenOn) return;
+            if (st.note < 0) return;
+            // deslize que começa junto com a nota: 03 na linha da nota viraria portamento a partir da nota anterior
+            // (sem ataque); entra na linha seguinte (antes era descartado e a nota ficava parada; Torchkas voz 2 aos 16 s)
+            // na linha da nota: E1xy/E2xy (toca a nota e já desliza y semitons, x/8 de semitom por tique) quando o destino
+            // é um número inteiro de semitons; senão o 03 vai para a linha seguinte, mais rápido
+            var ys = Math.round(e.tot), pt = splitPitch(e.n + st.add);
+            if (seenOn && ys >= 1 && ys <= 15 && Math.abs(ys - e.tot) < 0.3 && Math.abs(pt.b - st.note) === ys) {
+              cl.fx[pt.b > st.note ? 0xE1 : 0xE2] = (Math.max(1, Math.min(15, Math.round(e.tot * 8 / e.ticks))) << 4) | ys;
+              st.note = pt.b; hasPitch = true; lastPitch = null; return;
+            }
+            if (seenOn || hasOn) { var left = e.ticks - Math.max(1, rowLen - d); lastGlide = Object.assign({}, e, { speed: left > 0 ? Math.max(1, Math.round(e.tot * 32 / left)) : 255 }); return; }   // mais rápido: chega no mesmo instante
             var pg = splitPitch(e.n + st.add);
             cl.note = clampNote(pg.b + st.nOff); cl.fx[0x03] = Math.min(255, e.speed); st.porta = true;
             if (pg.f !== st.fine) { cl.fx[0xE5] = 0x80 + pg.f; st.fine = pg.f; }
             if (d) { cl.fx[0xED] = d; cl.d = d; }
             st.note = pg.b; hasPitch = true; lastPitch = null;
           } else if (e.k === 'glideEnd') {
-            if (st.porta) { if (cl.fx[0x03]) lastPE = true; else { cl.fx[0x03] = 0; st.porta = false; } }   // mesma linha do início: fecha na seguinte
+            if (st.porta) { if (cl.fx[0x03]) lastPE = true; else endPorta(cl); }   // mesma linha do início: fecha na seguinte
           } else if (e.k === 'vib') {
             if (st.note < 0) return;
             // vibrato que começa na própria linha da nota: o centro troca a nota escrita (sem legato — com legato a nota
@@ -7029,12 +7049,12 @@ var RGMIDI = (function () {
           if (carry.pitch != null && !hasPitch) setPitch(cl, carry.pitch, 0, true);
           if (carry.vol != null && !hasVol && carry.vol !== st.vol) { cl.vol = carry.vol; st.vol = carry.vol; }
         }
-        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE;
+        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE; carry.glide = lastGlide;
       };
       for (var ki = 0; ki < keys.length; ki++) {
         visit(keys[ki]);
         var nx = keys[ki] + 1;
-        if ((carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
+        if ((carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
       }
     }
 

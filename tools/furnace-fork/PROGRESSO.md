@@ -502,3 +502,10 @@ Resultado: vozes 0,97–1,00 do volume original (antes 0,44–1,0); espectro 0,8
   só (centro único). Agora divide a nota nos saltos > 1,5 semitom e acha o vibrato de cada trecho (cada um com o seu centro;
   trecho sem vibrato depois de um com recebe 0400). Altura igual ao original; espectro 0,886 -> 0,908.
   60 VGMs e Warp Room idênticos.
+- Portamento, 2ª rodada (2026-12-02): usuário: "canal 2 em 00:15 parece slide não reconhecido; canal 4 em 00:20 som estranho".
+  Canal 2: o deslize começa junto com a nota (69 -> 57 em 0,2 s) e era descartado (03 não pode ir na linha da nota). Agora
+  vira E1xy/E2xy na própria linha (toca e desliza y semitons, x/8 de semitom por tique) quando o destino é inteiro; senão o
+  03 vai para a linha seguinte, mais rápido. Canal 4: o 0300 cortava o deslize antes de chegar (parava 1,3 semitom acima);
+  agora o fim crava a nota de destino (legato). Baixo aos 20 s: um salto grande no fim (nota nova) entrava no deslize;
+  fica de fora. Varredura da altura de todas as vozes na música inteira (passo de 10 ms): só sobra a fase do vibrato da
+  voz 2 aos 72 s (o do Furnace sempre começa subindo). Espectro 0,909. 60 VGMs e Warp Room idênticos.
