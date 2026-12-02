@@ -650,3 +650,11 @@ Correção do que eu tinha dito: a escolha automática já era 12 tiques (não 2
 - Chiptune Studio: a mesma escolha no diálogo do .fur, com Hz, ms por linha, duração e loop. (E "SNES" não mostra
   mais NSF como formato de exportação.)
 Regressão: 70 VGMs idênticos (fiel), ida e volta 60/120/250 Hz iguais (34/34, 34/34, 33/34).
+
+## SPC: a 1ª nota de vozes que já começam ligadas sumia (usuário, 2026-12-02)
+Sewer Surfin': a 1ª linha da importação vinha vazia e o baixo da entrada só entrava ~2 s depois. O SPC é salvo logo
+depois de o jogo escrever KEY ON ($4C = 3D no arquivo): o emulador liga essas vozes na partida (`new_kon = REG(kon)`),
+mas a escrita nunca passa pelo registro do rgrip, então a importação não via a nota. Agora `rg_spc_dump` registra um
+KEY ON no tempo 0 para cada voz do $4C, com o sample lido da RAM do próprio arquivo (= RAM na partida).
+900 de 1044 SPCs do acervo começam assim. Sewer Surfin' voz 3 (baixo): 0,948 -> 0,984 (fiel), 0,989 (editar).
+Torchkas ($4C = 0) e idas e voltas 60/250 Hz iguais. rg-rip.js?v=6.

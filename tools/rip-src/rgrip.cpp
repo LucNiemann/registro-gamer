@@ -70,9 +70,16 @@ extern "C" void rg_bytes(int chip, int addr, int len, const unsigned char* p, do
   rg_log(chip, addr, (int)BLOB.size(), clk); rg_log(chip + 1, len, 0, clk);
   for (int k = 0; k < len; k++) BLOB.push_back(p[k]);
 }
+// RG: RAM do SPC como está no arquivo (= a RAM na partida); serve para guardar os samples das vozes que já começam ligadas
+static std::vector<unsigned char> SPCRAM;
 extern "C" void rg_spc_dump(const void* dspv) {
   const Spc_Dsp* dsp = (const Spc_Dsp*) dspv;
   for (int r = 0; r < 128; r++) if (r != 0x4C && r != 0x5C) rg_log(9, r, dsp->read(r), 0);
+  // o SPC foi salvo logo depois de o jogo escrever KEY ON: o emulador liga essas vozes na partida, mas nenhuma escrita
+  // de KEY ON passa pelo registro e a 1ª nota sumia na importação (Sewer Surfin': o baixo da entrada, 2 s calado)
+  int kon = dsp->read(0x4C);
+  if (kon && SPCRAM.size() == 0x10000)
+    for (int v = 0; v < 8; v++) if (kon & (1 << v)) rg_log(10, v, rg_spc_cap(SPCRAM.data(), dsp, dsp->read(v * 16 + 4), 0), 0);
 }
 
 // ── PSF (PlayStation): registradores do SPU; no KEY ON, guarda o sample ADPCM da voz (do jeito que está na RAM do SPU) ──
@@ -151,6 +158,8 @@ EMSCRIPTEN_KEEPALIVE int psf_run(double seconds) {
 EMSCRIPTEN_KEEPALIVE int rip_open(const unsigned char* data, int size) {
   if (EMU) { gme_delete(EMU); EMU = 0; }
   if (gme_open_data(data, size, &EMU, 44100)) return -1;
+  SPCRAM.clear();
+  if (size >= 0x10180 && !memcmp(data, "SNES-SPC700 Sound File Data", 27)) SPCRAM.assign(data + 0x100, data + 0x10100);
   return gme_track_count(EMU);
 }
 EMSCRIPTEN_KEEPALIVE int rip_len(int track) {   // duração (ms) que o arquivo informa; -1 se não informa

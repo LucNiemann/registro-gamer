@@ -610,7 +610,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
   var ripP = null, subsP = null;
   function loadRip() {
     if (!ripP) ripP = new Promise(function (ok, no) {
-      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=5';
+      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=6';
       sc.onload = function () { RGRIP().then(ok, no); }; sc.onerror = function () { ripP = null; no(new Error(T('não consegui carregar o leitor','could not load the reader'))); };
       document.head.appendChild(sc);
     });
