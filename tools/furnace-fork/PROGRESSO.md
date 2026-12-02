@@ -455,3 +455,5 @@ Usuário: o original é SPC, o exportado só saía como SNSF ("a música não ca
   Agora: afinação fina exata, limiar 0,01 semitom, E580 antes de bateria. Vozes com 0 cents: 78–98% (antes 16–64%).
   O vibrato contínuo da voz 6 (22 mil mudanças por minuto no original) fica com degraus de 2 tiques: com 1 tique por
   linha ficaria perfeito, mas o SPC não cabe (39,5 KB de 32 KB) — fica para estudar.
+  Regressão: a afinação exata em todos os canais piorou 3 VGMs (SN76489 e YM2151: lá os poucos cents são arredondamento do
+  próprio chip); ficou só nos canais de sample. Resultado final: 6 de 60 mudaram, iguais ou melhores.

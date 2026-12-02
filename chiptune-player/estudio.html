@@ -6695,9 +6695,13 @@ var RGMIDI = (function () {
     function panPcm(p) { var l = Math.round(Math.min(1, (127 - p) / 64) * 15), r = Math.round(Math.min(1, p / 63) * 15); return (l << 4) | r; }
     // RG: afinação fina exata (antes: abaixo de 8/128 de semitom = 6 cents virava zero; vozes em uníssono ficavam até 10 cents
     // uma da outra e batiam, parecendo vibrato/desafinado no SPC do Torchkas)
-    function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); return { b: b, f: f }; }
+    // (só nos canais de sample; em FM/PSG a altura vem de período/frequência do chip e esses poucos cents são o arredondamento
+    // do próprio chip — corrigir piorou Spidey Loses/Wonder Boy III no SN76489 e o Opening no YM2151)
+    var splitExact = false;
+    function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); if (!splitExact && Math.abs(f) < 8) f = 0; return { b: b, f: f }; }
     for (c = 0; c < L.chans; c++) {
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
+      splitExact = isPCM;
       var isAY = F === FAM.ay || F === FAM.ay8930;
       // no Furnace o PSG (SN76489) soa 2 oitavas acima do FM para a mesma nota escrita (convenção herdada do DefleMask):
       // escreve 2 oitavas abaixo para soar na altura original
