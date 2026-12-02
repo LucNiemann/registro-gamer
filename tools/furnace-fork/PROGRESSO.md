@@ -465,3 +465,10 @@ alto); entre as duas escritas o valor é meio velho meio novo (0x10B7 -> 0x1052 
 instante como nota (B-4 +50 cents, C-5 -45 cents...), além de empurrar a nota certa para a linha seguinte.
 `vgm-timbres.js` S-DSP: altura e volume esquerda/direita só mudam depois do par (`sdspFlush`, até 1 ms; antes de KEY ON/OFF).
 Canal 5: 0 cents 52% -> 87% (o resto é o arredondamento de 2 tiques por linha); mesma quantidade de mudanças que o original.
+- Vibrato do driver vira o vibrato do Furnace (2026-12-02): `findVib` (vgm-fur.js) acha, por nota nos canais de sample,
+  picos e vales alternados da altura (≥2 ciclos, meio-período e amplitude regulares) e troca essas mudanças por um evento
+  'vib': nota no centro + 04xy (velocidade = 64/período em tiques) + E4 (fino da profundidade: pico = depth*fine*128/240)
+  + E3 (forma: triângulo, ou seno se os passos encolhem perto dos picos). Para (0400) a cada nota nova e religa no ponto em
+  que o vibrato começa (o driver espera ~0,45 s). Torchkas canal 6: triângulo de -654..-594 cents no original, -648..-594 no
+  SPC exportado, liso a cada tique (antes degraus de 2 tiques, ±25). E cabe no SPC (o vibrato periódico comprime bem).
+  Regressão: 60 VGMs idênticos; Warp Room 0,957 -> 0,959.

@@ -5340,6 +5340,42 @@ var RGMIDI = (function () {
     });
     return best;
   }
+  // vibrato numa série de alturas (quadro, nota): picos e vales alternados com meio-período e amplitude regulares
+  function findVib(pts, hz) {
+    var ext = [], dir = 0;
+    for (var i = 1; i < pts.length; i++) {
+      var dn = pts[i].n - pts[i - 1].n; if (Math.abs(dn) < 0.005) continue;
+      var d = dn > 0 ? 1 : -1;
+      if (dir && d !== dir) ext.push(i - 1);
+      dir = d;
+    }
+    if (ext.length < 4) return null;
+    var hp = [], amp = [];
+    for (var k = 1; k < ext.length; k++) { hp.push(pts[ext[k]].f - pts[ext[k - 1]].f); amp.push(Math.abs(pts[ext[k]].n - pts[ext[k - 1]].n) / 2); }
+    var med = function (a) { var b = a.slice().sort(function (x, y) { return x - y; }); return b[b.length >> 1]; };
+    var H = med(hp), A = med(amp);
+    if (H < 1 || A < 0.04 || A > 1.5) return null;
+    var good = 0; hp.forEach(function (h, k) { if (Math.abs(h - H) <= Math.max(1.5, H * 0.35) && Math.abs(amp[k] - A) <= A * 0.4) good++; });
+    if (good < hp.length * 0.7) return null;
+    var lo = 1e9, hi = -1e9; for (var k2 = ext[0]; k2 <= ext[ext.length - 1]; k2++) { lo = Math.min(lo, pts[k2].n); hi = Math.max(hi, pts[k2].n); }
+    var center = (lo + hi) / 2;
+    // velocidade: o Furnace anda 'rate' de 64 posições por tique (ciclo = 64/rate tiques)
+    var rate = Math.max(1, Math.min(15, Math.round(64 / (2 * H))));
+    // profundidade: pico = depth*fine*128/240 (1/128 de semitom; fine = E4xx, padrão 15 => 8*depth). escolhe o par mais perto
+    var target = A * 128, depth = 1, fine = 15, berr = 1e9;
+    for (var dd = 1; dd <= 15; dd++) for (var ff = 1; ff <= 60; ff++) { var er = Math.abs(dd * ff * 128 / 240 - target) + (ff === 15 ? -0.3 : 0); if (er < berr) { berr = er; depth = dd; fine = ff; } }
+    // forma: degraus iguais no meio e perto dos picos = triângulo; menores perto dos picos = seno
+    var nearS = 0, nearN = 0, midS = 0, midN = 0;
+    for (var k3 = ext[0] + 1; k3 <= ext[ext.length - 1]; k3++) {
+      var df = pts[k3].f - pts[k3 - 1].f; if (df <= 0) continue;
+      var sl = Math.abs(pts[k3].n - pts[k3 - 1].n) / df, pos = Math.abs(((pts[k3].n + pts[k3 - 1].n) / 2 - center) / A);
+      if (pos > 0.75) { nearS += sl; nearN++; } else if (pos < 0.5) { midS += sl; midN++; }
+    }
+    var shape = (nearN && midN && (nearS / nearN) < 0.55 * (midS / midN)) ? 0 : 3;
+    // começa no primeiro ponto antes do 1º pico (o trecho antes, se reto, continua como está)
+    var startIdx = Math.max(0, ext[0] - Math.round(H / 2));
+    return { f0: pts[startIdx].f, center: center, rate: rate, depth: depth, fine: fine, shape: shape };
+  }
   function build(res, opts) {
     opts = opts || {};
     EN = opts.lang === 'en';
@@ -5512,6 +5548,33 @@ var RGMIDI = (function () {
 
     // RG: loop de música ripada (o formato não marca): acha onde a música se repete e grava o loop no lugar certo,
     // em vez de tocar a gravação inteira e parar seco (era o que cortava o PSF exportado no fim)
+    // RG: vibrato feito pelo driver do jogo (altura subindo e descendo centenas de vezes por segundo) vira o vibrato do próprio
+    // Furnace (04xy + forma E3): liso a cada tique e sem encher os padrões. por nota, nos canais de sample: acha os picos e vales
+    // da altura; com 2 ciclos ou mais, período e profundidade regulares, troca essas mudanças por um evento 'vib' com o centro.
+    // (SPC do Torchkas, canal 6: triângulo de ±30 cents a 5,6 Hz; antes saía em degraus de 2 tiques)
+    if (!opts.noVibrato) per.forEach(function (l, ch) {
+      var Fv = L.fam[ch]; if (!Fv || Fv.ins !== 'smp') return;
+      var out = [], i = 0;
+      while (i < l.length) {
+        var x = l[i]; out.push(x);
+        if (x.e.k !== 'on') { i++; continue; }
+        var j = i + 1, ps = [];
+        while (j < l.length && l[j].e.k !== 'on' && l[j].e.k !== 'hit' && l[j].e.k !== 'off') { if (l[j].e.k === 'pitch') ps.push(j); j++; }
+        var vib = ps.length >= 8 ? findVib(ps.map(function (k) { return { f: l[k].f, n: l[k].e.n }; }), hz) : null;
+        if (vib) {
+          x.e = Object.assign({}, x.e, { hasVib: true });
+          for (var k = i + 1; k < j; k++) {
+            if (l[k].e.k === 'pitch' && l[k].f >= vib.f0) {
+              if (l[k].f === vib.f0 && !l[k].vibDone) { out.push({ f: vib.f0, e: { k: 'vib', c: x.e.c, n: vib.center, rate: vib.rate, depth: vib.depth, fine: vib.fine, shape: vib.shape, t: l[k].e.t } }); }
+              continue;
+            }
+            out.push(l[k]);
+          }
+        } else for (var k2 = i + 1; k2 < j; k2++) out.push(l[k2]);
+        i = j;
+      }
+      per[ch] = out;
+    });
     var autoLoop = null;
     if (!(res.loopSamples > 0) && res.format && res.format !== 'S98' && res.format !== 'VGM' && !opts.noAutoLoop) {
       var nF0 = 0; per.forEach(function (l) { if (l.length) nF0 = Math.max(nF0, l[l.length - 1].f + 1); });
@@ -5686,6 +5749,8 @@ var RGMIDI = (function () {
           var e = x.e, d = x.d;
           if (e.k === 'on' || e.k === 'hit') {
             if (x.ins == null) return;   // timbre que este canal não aceita
+            // vibrato do driver recomeça a cada nota (normalmente com atraso): para na nota nova, o evento 'vib' religa
+            if (st.vib) { cl.fx[0x04] = 0; st.vib = 0; }
             var n, ins = x.ins, vol = -1, fixedNoise = false, drum = false;
             // canal que toca onda e PCM (WonderSwan): a nota de PCM segue a família de sample
             var G = e.tb && e.tb.type === 'pcm' && F.alt ? F.alt : F;
@@ -5764,6 +5829,12 @@ var RGMIDI = (function () {
             if (seenOn || hasVol) lastVol = v2; // depois da nota/1º volume: vale na linha seguinte
             else if (!hasOn) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; }
             else lastVol = v2;
+          } else if (e.k === 'vib') {
+            if (st.note < 0) return;
+            setPitch(cl, e.n + st.add, d, true); hasPitch = true; lastPitch = null;
+            if (st.vshape !== e.shape) { cl.fx[0xE3] = e.shape; st.vshape = e.shape; }
+            if ((st.vfine == null ? 15 : st.vfine) !== e.fine) { cl.fx[0xE4] = e.fine; st.vfine = e.fine; }
+            var vxy = (e.rate << 4) | e.depth; if (st.vib !== vxy) { cl.fx[0x04] = vxy; st.vib = vxy; }
           } else if (e.k === 'pitch') {
             if (st.note < 0) return;
             if (seenOn || hasPitch || hasOn) lastPitch = e.n + st.add;
