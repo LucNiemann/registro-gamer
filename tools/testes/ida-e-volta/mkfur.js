@@ -22,9 +22,10 @@ function macros(w, mac) {
   if (!mac || !mac.length) return;
   w.tag('MA'); var a = w.n; w.s(0); w.s(8);
   mac.forEach(function (m) {
-    // [código, valores, loop, release]
-    w.c(m[0]); w.c(m[1].length); w.c(m[2] == null ? 255 : m[2]); w.c(m[3] == null ? 255 : m[3]); w.c(0); w.c(0); w.c(0); w.c(1);
-    m[1].forEach(function (v) { w.c(v); });
+    // [código, valores, loop, release, tamanho (0 = 8 bits, 1 = 8 com sinal, 2 = 16 com sinal, 3 = 32)]
+    var ws = m[4] || 0;
+    w.c(m[0]); w.c(m[1].length); w.c(m[2] == null ? 255 : m[2]); w.c(m[3] == null ? 255 : m[3]); w.c(0); w.c(ws << 6); w.c(0); w.c(1);
+    m[1].forEach(function (v) { if (ws === 3) w.i(v); else if (ws === 2) w.s(v); else w.c(v); });
   });
   w.c(255); patchS(w, a);
 }

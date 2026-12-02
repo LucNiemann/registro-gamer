@@ -1,0 +1,30 @@
+From d99f051092d5df0e9a5d5c518bf03da3757ed280 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 20:50:18 -0300
+Subject: [PATCH 76/76] =?UTF-8?q?PSF:=20etiqueta=20rgtick=20com=20a=20velo?=
+ =?UTF-8?q?cidade=20do=20tique=20(a=20importa=C3=A7=C3=A3o=20de=20volta=20?=
+ =?UTF-8?q?usa=20a=20mesma)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/engine/export/psf.cpp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/engine/export/psf.cpp b/src/engine/export/psf.cpp
+index 1bbd943..055ef16 100644
+--- a/src/engine/export/psf.cpp
++++ b/src/engine/export/psf.cpp
+@@ -218,6 +218,8 @@ void DivExportPSF::run() {
+   tags+=(loopOut>=0)?"fade=10\n":"fade=0\n";
+   tags+="utf8=1\n";
+   tags+="psfby=Registro Gamer Tracker (Furnace)\n";
++  // RG: velocidade do tique, para a importação de volta usar a mesma (o tempo das escritas sozinho não separa 60 de 120 Hz)
++  tags+=fmt::sprintf("rgtick=%.4f\n",tickRate);
+   w->writeText(tags);
+ 
+   output.push_back(DivROMExportOutput("export.psf",w));
+-- 
+2.43.0
+

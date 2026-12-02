@@ -2584,14 +2584,16 @@ var RGVGM = (function () {
       }
       return { data: out, loop: loopOff >= 0 ? (loopOff >> 4) * 28 : -1 };
     }
-    function psxInit() { psxs = { r: new Uint16Array(256), ch: pcmChanSet('SPU', 24, 'Voz'), on: new Uint8Array(24), until: new Float64Array(24), kt: new Float64Array(24).fill(-1e9) }; }
+    function psxInit() { psxs = { r: new Uint16Array(256), ch: pcmChanSet('SPU', 24, 'Voz'), on: new Uint8Array(24), until: new Float64Array(24), kt: new Float64Array(24).fill(-1e9), ended: new Uint8Array(24) }; }
     function psxRate(v) { return 44100 * Math.min(0x3FFF, psxs.r[v * 8 + 2]) / 4096; }
     // volume da voz; 0,8: com o envelope (ADSR) original a nota fica no nível cheio (o padrão do Furnace caía à metade
     // no decaimento, por isso era 1,4); medido contra o aopsf: volume ~1,0
+    // RG: volume e pan exatos (esquerda/direita de 14 bits, como no S-DSP): o maior lado é o volume e o outro vira o pan
+    // (antes: média dos dois x 0,8 -> a ida e volta saía com 63% do volume e o pan arredondado; teste de ida e volta do PSF)
     function psxVol(v) {
       var f = function (x) { return x & 0x8000 ? 0x3FFF : Math.abs((x << 17) >> 17); };
       var l = f(psxs.r[v * 8]), r = f(psxs.r[v * 8 + 1]);
-      return { v: Math.min(1, (l + r) / 0x7FFE * 0.8), pan: l + r ? Math.round(64 + 63 * (r - l) / (l + r)) : 64 };
+      return { lr: [l, r], v: Math.min(1, Math.max(l, r) / 0x3FFF), pan: l + r ? Math.round(64 + 63 * (r - l) / (l + r)) : 64 };
     }
     function psxWrite(a, d) {
       if (!psxs) psxInit();
@@ -2603,12 +2605,17 @@ var RGVGM = (function () {
           else if (k < 4) {
             // muitos drivers ligam a voz e só depois escrevem o volume: logo depois do KEY ON, vale para a própria nota
             var pv = psxVol(v), le = psxs.ch[v].lastEv;
-            if (t - psxs.kt[v] < 441 && le && le.t === psxs.kt[v]) { le.v = pv.v; le.pan = pv.pan; if (psxs.ch[v].on) psxs.ch[v].on.v = pv.v; }
-            else psxs.ch[v].setVol(pv.v);
+            if (t - psxs.kt[v] < 441 && le && le.t === psxs.kt[v]) { le.v = pv.v; le.pan = pv.pan; le.lr = pv.lr; if (psxs.ch[v].on) { psxs.ch[v].on.v = pv.v; psxs.ch[v].on.lr = pv.lr; } }
+            else { psxs.ch[v].setVol(pv.v, 0.5 / 127); psxs.ch[v].setLR(pv.lr, pv.pan); }
           }
         }
       } else if (a === 0x18C || a === 0x18E) {
-        for (var i = 0; i < 16; i++) if (d & (1 << i)) { var vv = i + (a === 0x18E ? 16 : 0); if (vv < 24 && psxs.on[vv]) { psxs.ch[vv].keyOff(); psxs.on[vv] = 0; } }
+        for (var i = 0; i < 16; i++) if (d & (1 << i)) {
+          var vv = i + (a === 0x18E ? 16 : 0); if (vv >= 24) continue;
+          if (psxs.on[vv]) { psxs.ch[vv].keyOff(); psxs.on[vv] = 0; }
+          // KEY OFF do jogo depois de o sample sem loop já ter acabado: vira um OFF de verdade (como no S-DSP)
+          else if (psxs.ended[vv] && REC) { REC.push({ c: psxs.ch[vv].id, t: t, k: 'off' }); psxs.ended[vv] = 0; }
+        }
       }
     }
     function psxKon(v, idx) {
@@ -2620,10 +2627,13 @@ var RGVGM = (function () {
       var rate = psxRate(v), vv = psxVol(v); if (rate <= 0) return;
       if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
       // ADSR da voz (registradores +8 e +A): ataque, decaimento, sustentação e o tempo que a nota leva para sumir depois de soltar
-      psxs.ch[v].keyOn(s, rate, vv.v, vv.pan, null, [psxs.r[v * 8 + 4], psxs.r[v * 8 + 5]]); psxs.on[v] = 1; psxs.kt[v] = t;
+      psxs.ch[v].keyOn(s, rate, vv.v, vv.pan, null, [psxs.r[v * 8 + 4], psxs.r[v * 8 + 5]]); psxs.on[v] = 1; psxs.kt[v] = t; psxs.ended[v] = 0;
+      if (psxs.ch[v].lastEv) psxs.ch[v].lastEv.lr = vv.lr;
+      if (psxs.ch[v].on) psxs.ch[v].on.lr = vv.lr;
       psxs.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
     }
-    function psxFrame() { for (var v = 0; v < 24; v++) if (psxs.on[v] && t >= psxs.until[v]) { psxs.ch[v].keyOff(psxs.until[v]); psxs.on[v] = 0; } }
+    // sample sem loop acabou: a voz cala sozinha (o jogo não mandou KEY OFF); 'auto' para a ida e volta não escrever um OFF
+    function psxFrame() { for (var v = 0; v < 24; v++) if (psxs.on[v] && t >= psxs.until[v]) { psxs.ch[v].keyOff(psxs.until[v], true); psxs.on[v] = 0; psxs.ended[v] = 1; } }
     // ── SPU do Nintendo DS (vem de 2SF): 16 canais de sample (PCM8, PCM16, IMA-ADPCM); 8-13 também onda quadrada, 14-15 ruído ──
     // comandos próprios: 0xE4 ss rr lo hi (escrita), 0xE6/E7/E8/E9 (parâmetros, loop, tamanho, timer do KEY ON), 0xE5 cc il ih 00 (canal liga)
     var ndss = null, NDSB = opts && opts.nds, NDS_K = { p: 0, ls: 0, ln: 0, tm: 0 };
@@ -4401,6 +4411,11 @@ var RGVGM = (function () {
           var ctl = b[0x100 + 0xF1];
           if (ctl & 1) rr.spcTimerHz = 8000 / (b[0x100 + 0xFA] || 256); else if (ctl & 2) rr.spcTimerHz = 8000 / (b[0x100 + 0xFB] || 256); else if (ctl & 4) rr.spcTimerHz = 64000 / (b[0x100 + 0xFC] || 256);
         }
+        // PSF feito pelo exportador do Tracker: a velocidade do tique vem na etiqueta rgtick (o [TAG] fica sem compressão no fim)
+        if (rk === 'psf') {
+          var tg = -1; for (var ti = b.length - 5; ti >= 16; ti--) if (b[ti] === 0x5B && b[ti + 1] === 0x54 && b[ti + 2] === 0x41 && b[ti + 3] === 0x47 && b[ti + 4] === 0x5D) { tg = ti; break; }
+          if (tg >= 0) { var tx = ''; for (var tj = tg; tj < b.length && tj < tg + 4096; tj++) tx += String.fromCharCode(b[tj]); var mt = /\nrgtick=([0-9.]+)/.exec(tx); if (mt && +mt[1] > 0) rr.psfOwnHz = +mt[1]; }
+        }
         ['title', 'game', 'author', 'system'].forEach(function (k) { if (cr.info[k]) rr.info[k] = cr.info[k]; });
         if (cr.rename) Object.keys(cr.rename).forEach(function (from) {
           var to = cr.rename[from], fix = function (x) { return typeof x === 'string' && x.indexOf(from) === 0 ? to + x.slice(from.length) : x; };
@@ -4971,7 +4986,7 @@ var RGMIDI = (function () {
     opllDrum: { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3) }
   };
   // canais de sample: tipo de instrumento do chip, volume máximo e se o chip toca numa taxa fixa (o sample é refeito nessa taxa)
-  function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : 'pcm') : null }; }
+  function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : 'pcm') : null, psx: !!opt.psx }; }
   // canal 2 do WonderSwan: onda ou PCM (modo voz), conforme o timbre da nota
   FAM.ws2 = { ins: 'psg', it: 22, nOff: 36, vmax: 15, vol: linV(15), alt: pcmFam(4, 15, { nOff: 48 }) };
 
@@ -5047,7 +5062,7 @@ var RGMIDI = (function () {
       case 'NDS': return { id: 0xd6, name: 'Nintendo DS', ch: chans(seq(16, 'Channel', 'C', pcmFam(59, 127, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'GBA': { var gn = 1; labels.forEach(function (l) { gn = Math.max(gn, numOf(l)); }); return { id: 0xd8, name: 'GBA MinMod', flags: 'channels=' + gn, ch: chans(seq(16, 'Channel', 'C', pcmFam(61, 255, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } }; }
       // PlayStation: sistema próprio do Tracker do blog (ID 0x52, não existe no Furnace oficial)
-      case 'SPU': return { id: 0x52, name: 'Sony PlayStation SPU', ch: chans(seq(24, 'Voice', 'V', pcmFam(4, 100, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
+      case 'SPU': return { id: 0x52, name: 'Sony PlayStation SPU', ch: chans(seq(24, 'Voice', 'V', pcmFam(4, 127, { pan: 'lr', psx: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'NES FDS': return { id: 0x8a, name: 'FDS', ch: chans([['FDS', 'FDS', 'fds']]), at: function () { return 0; } };
       case 'HuC6280': return { id: 0x05, name: 'PC Engine', ch: chans(seq(6, 'Channel', 'C', 'pce')), at: function (l) { return numOf(l) - 1; } };
       case 'K051649': case 'K052539': return { id: base === 'K052539' ? 0xb4 : 0xa1, name: base === 'K052539' ? 'SCC+' : 'SCC', ch: chans(seq(5, 'Channel', 'C', 'scc')), at: function (l) { return numOf(l) - 1; } };
@@ -5572,7 +5587,8 @@ var RGMIDI = (function () {
     // 50 Hz, 240 Hz, ou por tempo. Procura a taxa em que os ataques das notas caem em quadros inteiros
     // (ex.: Warp Room do Crash 3 roda a 50 Hz; a 60 Hz as notas tremiam até 8 ms).
     var hzPhase = 0;
-    if (!opts.hz && res.midi && res.midi.events) {
+    if (!opts.hz && res.psfOwnHz) hz = res.psfOwnHz;   // PSF do exportador do Tracker: a taxa vem na etiqueta
+    else if (!opts.hz && res.midi && res.midi.events) {
       var det = detectHz(res.midi.events, hz);
       if (det) { hz = det.hz; hzPhase = det.phase; }
     } else if (opts.hz) hz = opts.hz;
@@ -5639,7 +5655,7 @@ var RGMIDI = (function () {
     // RG: S-DSP com volume no passo exato do registrador: os degraus pequenos (menos de 2%) no meio de um crescendo
     // são jogados fora (encheriam o SPC), mas o valor em que o volume PARA fica (antes o crescendo parava 1 degrau abaixo)
     per.forEach(function (l, ch) {
-      var Fp = L.fam[ch]; if (!Fp || Fp.pan !== 'lr') return;
+      var Fp = L.fam[ch]; if (!Fp || Fp.pan !== 'lr' || Fp.psx) return;   // (PSF: 2 MB de RAM, guarda todos)
       var kept = null, out = [];
       for (var i = 0; i < l.length; i++) {
         var x = l[i];
@@ -5855,9 +5871,15 @@ var RGMIDI = (function () {
           for (var q = i; q <= jEnd; q++) if (l[q].e.k !== 'pitch') out.push(l[q]);
           // desliga o 03 com folga (o Furnace começa o deslize no início da linha/atraso e precisa chegar ao destino),
           // mas antes da próxima mudança de altura do canal
-          var fe = l[jEnd].f + 1 + ticks;
-          for (var q2 = jEnd + 1; q2 < l.length; q2++) { var kq = l[q2].e.k; if (kq === 'pitch' || kq === 'vib' || kq === 'glide') { fe = Math.min(fe, l[q2].f); break; } }
-          out.push({ f: fe, e: { k: 'glideEnd', c: x.e.c, t: l[jEnd].e.t } });
+          var fe = l[jEnd].f + 1 + ticks, cut = false;
+          for (var q2 = jEnd + 1; q2 < l.length; q2++) {
+            var kq = l[q2].e.k;
+            // a nota acaba (OFF) ou vem outra antes: não precisa desligar o 03 (a nota nova já desliga); escrever a nota de
+            // destino na linha do OFF apagava o OFF (ida e volta do PSF a 120 Hz, vibrato enorme lido como deslizes)
+            if ((kq === 'off' && !l[q2].e.auto) || kq === 'on' || kq === 'hit') { if (l[q2].f <= fe) cut = true; break; }
+            if (kq === 'pitch' || kq === 'vib' || kq === 'glide') { fe = Math.min(fe, l[q2].f); break; }
+          }
+          if (!cut) out.push({ f: fe, e: { k: 'glideEnd', c: x.e.c, t: l[jEnd].e.t } });
           cur = last; i = jEnd + 1; continue;
         }
         cur = x.e.n; out.push(x); i++;
@@ -5948,6 +5970,7 @@ var RGMIDI = (function () {
     // de 0,98 para 0,56); as notas continuam cada uma na sua linha (o limite de colisões vale igual)
     if (rowMode === 'editar' && nCont >= 200) contLim = cont1 + Math.max(20, nCont * 0.3);
     var maxCand = rowMode === 'editar' ? Math.max(16, Math.min(64, Math.round(hz * 0.08))) : 16;
+    if (opts.dbgF) per[opts.dbgF[0]].forEach(function (x) { if (x.f >= opts.dbgF[1] && x.f <= opts.dbgF[2]) console.log('ev', x.f, x.e.k, x.e.n != null ? x.e.n.toFixed(2) : '', x.e.auto ? 'auto' : ''); });
     var R = opts.rowFrames || 0, phase = 0, G;
     if (!R) {
       R = 1;
@@ -6088,7 +6111,12 @@ var RGMIDI = (function () {
     function panLR(p) { var q = Math.max(-1, Math.min(1, (p - 64) / 63)); return q >= 0 ? [Math.round(255 * (1 - q) / (1 + q)), 255] : [255, Math.round(255 * (1 + q) / (1 - q))]; }
     // com o L/R exato do chip: o lado maior é 255 e o outro o menor valor que, nas contas inteiras do Furnace
     // (vol*pan/127 truncado, pan = valor>>1), dá exatamente o volume original (antes truncava 3 -> 2 nos volumes baixos)
-    function panExact(lr) { var m = Math.max(lr[0], lr[1]); if (!m) return [255, 255]; return lr.map(function (x) { if (x >= m) return 255; var q = Math.ceil(x * 127 / m - 1e-9); return Math.min(254, q * 2); }); }
+    function panExact(lr) {
+      var m = Math.max(lr[0], lr[1]); if (!m) return [255, 255];
+      // PlayStation: o Furnace escreve (vol*3FFFh/127)*pan/255 em cada lado (14 bits)
+      if (F.psx) { var V = Math.floor(Math.round(m * 127 / 0x3FFF) * 0x3FFF / 127); return lr.map(function (x) { if (x >= m || !V) return 255; return Math.min(254, Math.ceil(x * 255 / V - 1e-9)); }); }
+      return lr.map(function (x) { if (x >= m) return 255; var q = Math.ceil(x * 127 / m - 1e-9); return Math.min(254, q * 2); });
+    }
     function setPanLR(cl, p, ex) { var lr = ex ? panExact(ex) : panLR(p); if (lr[0] !== st.panL) { cl.fx[0x81] = lr[0]; st.panL = lr[0]; } if (lr[1] !== st.panR) { cl.fx[0x82] = lr[1]; st.panR = lr[1]; } }
     function panPcm(p) { var l = Math.round(Math.min(1, (127 - p) / 64) * 15), r = Math.round(Math.min(1, p / 63) * 15); return (l << 4) | r; }
     // RG: afinação fina exata (antes: abaixo de 8/128 de semitom = 6 cents virava zero; vozes em uníssono ficavam até 10 cents
@@ -6102,14 +6130,16 @@ var RGMIDI = (function () {
     // a afinação fina que dá o MESMO valor do registrador original é escolhida pela conta exata do Furnace
     // (DivPitchTable: init/get, taxa central 8363 do formato 228). antes ficava até 1 unidade fora nas notas graves (2,5 cents)
     var snesTabs = {}, snesC4 = 0, snesOn = false;
+    // (PlayStation: a mesma tabela, com o relógio de 44100*32 e a taxa base de 44100 Hz)
     function snesTab(c4) {
-      if (snesTabs[c4]) return snesTabs[c4];
-      var dv = 131072 * (c4 / 8363) / 1024000, sh = 14, i;
+      var key = (F.psx ? 'p' : 's') + c4;
+      if (snesTabs[key]) return snesTabs[key];
+      var dv = 131072 * (c4 / 8363) / (F.psx ? 1411200 : 1024000), sh = 14, i;
       while (sh > 0) { if (Math.round(440 * Math.pow(2, ((sh - 5) * 12 + 3) / 12) * dv) <= 0x3fff) break; sh--; }
       var p = [], d = [];
       for (i = 0; i <= 12; i++) p.push(Math.round(440 * Math.pow(2, (i + (sh - 5) * 12 + 3) / 12) * dv));
       for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
-      return (snesTabs[c4] = { p: p, d: d, sh: sh });
+      return (snesTabs[key] = { p: p, d: d, sh: sh });
     }
     function snesGet(T, off) {
       var co = Math.max(0, off >> 7), fi = off & 127, ix = co % 12, oc = T.sh - Math.floor(co / 12), r = T.p[ix], d = T.d[ix];
@@ -6120,7 +6150,7 @@ var RGMIDI = (function () {
     splitPitch = function (n) {
       var q = splitPitch0(n);
       if (!snesOn || !snesC4 || (typeof self !== 'undefined' && self.RG_NOPTAB)) return q;
-      var T = snesTab(snesC4), want = 4096 * (snesC4Real / 32000) * Math.pow(2, (n - 60) / 12), best = q, be = 1e9;
+      var T = snesTab(snesC4), want = 4096 * (snesC4Real / (F.psx ? 44100 : 32000)) * Math.pow(2, (n - 60) / 12), best = q, be = 1e9;
       for (var f = Math.max(-127, q.f - 12); f <= Math.min(127, q.f + 12); f++) {
         var P = snesGet(T, ((q.b + 48) << 7) + f), er = Math.abs(P - want) + Math.abs(f - q.f) * 1e-3;
         if (er < be) { be = er; best = { b: q.b, f: f }; }
@@ -6252,7 +6282,11 @@ var RGMIDI = (function () {
             // SNES: fim de sample sem loop sem KEY OFF do jogo: a voz já cala sozinha; não escreve OFF
             if (e.auto && F.pan === 'lr') return;
             st.playing = false;
-            if (seenOn || (cl.note != null && cl.note !== 180)) {
+            if (!seenOn && !hasOn && cl.note != null && cl.note !== 180 && d <= (cl.d || 0)) {
+              // a nota da célula é só o destino de um deslize/legato (não um ataque): o OFF no mesmo instante ganha
+              // (antes o OFF sumia e a nota seguia soando; ida e volta do PSF a 120 Hz, fim do vibrato largo)
+              cl.note = 180; cl.d = d; if (d) cl.fx[0xED] = d; else delete cl.fx[0xED];
+            } else if (seenOn || (cl.note != null && cl.note !== 180)) {
               if (d > (cl.d || 0)) cl.fx[0xEC] = d; // acaba dentro da mesma linha
             } else if (!hasOn) {
               cl.note = 180; cl.d = d;

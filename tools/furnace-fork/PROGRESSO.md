@@ -658,3 +658,30 @@ mas a escrita nunca passa pelo registro do rgrip, então a importação não via
 KEY ON no tempo 0 para cada voz do $4C, com o sample lido da RAM do próprio arquivo (= RAM na partida).
 900 de 1044 SPCs do acervo começam assim. Sewer Surfin' voz 3 (baixo): 0,948 -> 0,984 (fiel), 0,989 (editar).
 Torchkas ($4C = 0) e idas e voltas 60/250 Hz iguais. rg-rip.js?v=6.
+
+## Ida e volta do PlayStation (PSF) com todos os efeitos (ideia do usuário, 2026-12-02)
+`tools/testes/ida-e-volta/rodar-psx.sh [Hz]`: projeto de teste com 28 seções (notas C-1..C-7, volume, arpejo, slides,
+portamento, vibrato e formas, tremolo, volume slide, pan 08/80/81/82, E1/E2, E5, EC/ED, retrigger, OFF/===, ADSR do SPU
+pelos macros EX1/EX2 — ataque linear/exp, decaimento, sustentação subindo/descendo, soltura —, macros de volume/arpejo/
+altura/pan, 24 vozes, velocidade, bateria sem loop) -> PSF -> importa -> PSF -> compara registradores do SPU.
+Primeira passada a 60 Hz: 26 de 28 seções diferentes. Consertos:
+- volume e pan: a importação usava a média dos dois lados x 0,8 e pan 0-127: a ida e volta saía com 63% do volume e o
+  pan arredondado. Agora esquerda/direita exatas de 14 bits (como o S-DSP): o maior lado é o volume (0-127) e o outro
+  vira 81/82 com a conta do Furnace ((vol*3FFFh/127)*pan/255). Volume da família SPU 100 -> 127.
+- altura: a mesma tabela exata do SNES (DivPitchTable), com relógio 44100*32 e base 44100 Hz (até 5 cents antes).
+- sample sem loop que acaba: o OFF virava KEY OFF escrito (agora "automático", como no S-DSP); KEY OFF do jogo depois
+  disso vira um OFF de verdade.
+- degraus pequenos de volume não são mais jogados fora no PSF (isso era para caber no SPC; o PSF tem 2 MB).
+- 120 Hz: OFF no mesmo instante do fim de um deslize sumia (a nota de destino do deslize ocupava a célula). Agora o
+  fim do deslize não é escrito se a nota acaba antes, e um OFF ganha de uma nota de destino/legato na mesma célula
+  (também nos outros chips: 6 de 70 VGMs mudaram só nisso — o OFF que faltava).
+- velocidade do tique: a importação de PSF ficava sempre em 60 Hz (120/250/500 Hz saíam errados). O exportador agora
+  grava a etiqueta `rgtick=` e a importação usa. PSF de jogos: todos os 9 do acervo escrevem no SPU exatamente a 60 ou
+  50 Hz (VSync, encaixe 0,99–1,00; o emulador resolve 250 Hz, conferido com o PSF de teste) — não precisam da busca de
+  tique rápido que o SNES precisou; a detecção 50/60 que já existia basta.
+Resultado: 60 Hz 28/28, 120 Hz 28/28, 250 Hz 28/28, 500 Hz 28/28. 1000 Hz: o projeto de teste não cabe (65536 linhas
+com linha de 1 tique, por causa do retrigger a cada tique) e o slide 02 rápido começa adiantado — limite conhecido.
+Jogos (original x importado -> exportado, 50 s): volume 0,45–0,63 -> 0,86–1,00 do original; semelhança igual ou maior
+(Resident Evil 3 0,932 -> 0,976; Tomba 0,891 -> 0,936; Yu-Gi-Oh 0,923 -> 0,956; Warp Room 0,986 -> 0,991).
+O que ainda falta e explica o resto: o reverb do SPU (o chip do Furnace não tem reverb) — candidato a próximo passo.
+Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Torchkas iguais ou um pouco melhores.
