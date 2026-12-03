@@ -83,10 +83,20 @@ sec('24 vozes juntas (acorde) e soltas em tempos diferentes', 34, r => { for (le
 sec('velocidade 0Fxx: 1, 2, 3, 12 (notas a cada linha)', 40, r => { const sp = [1, 2, 3, 12]; sp.forEach((s, k) => { put(0, r + k * 10, { note: C4 + (k % 2) * 7, ins: iSq, vol: 0x7F, fx: [[0x0F, s]] }); for (let j = 1; j < 10; j++) put(0, r + k * 10 + j, { note: C4 + ((k + j) % 3) * 4 }); }); put(0, r + 39, { fx: [[0x0F, SPEED]] }); });
 sec('bateria (sample sem loop) em C-4, C-5, C-3', 12, r => { put(0, r, { note: C4, ins: iHit, vol: 0x7F }); put(0, r + 4, { note: N(5, 0), ins: iHit }); put(0, r + 8, { note: N(3, 0), ins: iHit }); });
 
+// REV=1: projeto do reverb (tipo do sistema: Space Echo, a maior área entre os usados aqui)
+if (process.env.REV) {
+  cells.length = 0; sections.length = 0; row = 0;
+  sec('reverb 12xx: liga e desliga numa voz', 30, r => { put(0, r, { note: C4, ins: iHit, vol: 0x7F, fx: [[0x12, 1]] }); put(0, r + 10, { note: N(4, 7), ins: iHit }); put(0, r + 20, { note: C4, ins: iHit, fx: [[0x12, 0]] }); });
+  sec('reverb: duas vozes, só uma no reverb', 20, r => { put(0, r, { note: C4, ins: iSaw, vol: 0x60, fx: [[0x12, 1]] }); put(1, r + 2, { note: N(4, 4), ins: iSq, vol: 0x60 }); put(0, r + 10, { note: OFF }); put(1, r + 12, { note: OFF }); });
+  sec('volume do reverb 1Axx/1Bxx: 40/C0, 7F/7F, 00/40', 30, r => { put(0, r, { note: C4, ins: iHit, vol: 0x7F, fx: [[0x12, 1], [0x1A, 0x40], [0x1B, 0xC0]] }); put(0, r + 10, { note: N(4, 7), ins: iHit, fx: [[0x1A, 0x7F], [0x1B, 0x7F]] }); put(0, r + 20, { note: C4, ins: iHit, fx: [[0x1A, 0x00], [0x1B, 0x40]] }); });
+  sec('tipo do reverb 19xx: hall, studio pequeno, room', 36, r => { put(0, r, { note: C4, ins: iHit, vol: 0x7F, fx: [[0x12, 1], [0x1A, 0x30], [0x1B, 0x30], [0x19, 4]] }); put(0, r + 12, { note: C4, ins: iHit, fx: [[0x19, 1]] }); put(0, r + 24, { note: C4, ins: iHit, fx: [[0x19, 0]] }); });
+  sec('reverb com nota longa e vibrato', 24, r => { put(0, r, { note: C4, ins: iSine, vol: 0x7F, fx: [[0x12, 1], [0x04, 0x48]] }); put(0, r + 20, { fx: [[0x04, 0]] }); });
+}
+
 const spec = {
   sysId: 0x52, chans: NCH, system: 'PlayStation', hz: HZ, speed: SPEED, patLen: 64,
   names: Array.from({ length: NCH }, (_, i) => 'Canal ' + (i + 1)), shorts: Array.from({ length: NCH }, (_, i) => String(i + 1)),
-  flags: '', ins, smp, cells, sections, title: 'Teste PlayStation (todos os efeitos)'
+  flags: process.env.REV ? 'reverb=true\nreverbPreset=6\nreverbVolL=12288\nreverbVolR=12288' : '', ins, smp, cells, sections, title: 'Teste PlayStation (todos os efeitos)'
 };
 const out = process.argv[2] || 'teste-psx.fur';
 fs.writeFileSync(out, M.build(spec));

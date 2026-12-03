@@ -23,7 +23,8 @@ async function series(f) {
     }
     const row = [];
     for (let v = 0; v < NV; v++) row.push({ on: on[v], P: Math.min(0x3fff, reg[v * 8 + 2]), l: reg[v * 8] & 0x8000 ? -1 : reg[v * 8] & 0x7fff, r: reg[v * 8 + 1] & 0x8000 ? -1 : reg[v * 8 + 1] & 0x7fff, a1: reg[v * 8 + 4], a2: reg[v * 8 + 5] });
-    row.g = { mvl: reg[0xC0], mvr: reg[0xC1] };
+    row.g = { mvl: reg[0xC0], mvr: reg[0xC1], evl: reg[0xC2], evr: reg[0xC3], esa: reg[0xD1], rv: Array.from(reg.slice(0xE0, 0x100)).join(','), rvon: reg[0xD5] & 0x80 };
+    row.eon = reg[0xCC] | (reg[0xCD] << 16);
     S.push(row);
   }
   return { S, kon, koff };
@@ -68,6 +69,18 @@ async function series(f) {
       if (vMax > 1.5) prob.push(V + 'volume até ' + vMax.toFixed(1) + '/127 (em ' + tvMax.toFixed(2) + ' s: ' + vEx + ')');
       if (onDiff * STEP > 0.03) prob.push(V + 'soando/calado diferente por ' + (onDiff * STEP * 1000).toFixed(0) + ' ms');
     }
+    // globais e reverb por voz (só enquanto alguma voz soa no reverb)
+    let gd = {}, eonD = 0;
+    for (let t = sc.t0; t < sc.t1; t += STEP) {
+      const ia = Math.round(t / STEP), ib = ia + lagI; if (ib >= B.S.length || ib < 0) break;
+      const a = A.S[ia], b = B.S[ib];
+      const onA = a.reduce((m, x, v) => m | (x.on ? 1 << v : 0), 0), onB = b.reduce((m, x, v) => m | (x.on ? 1 << v : 0), 0);
+      if (((a.eon & onA) ^ (b.eon & onB)) && onA === onB) eonD++;
+      if (!(a.eon & onA) && !(b.eon & onB)) continue;
+      for (const k in a.g) if (a.g[k] !== b.g[k]) gd[k] = (gd[k] || 0) + 1;
+    }
+    if (eonD * STEP > 0.03) prob.push('reverb por voz (EON) diferente por ' + (eonD * STEP * 1000).toFixed(0) + ' ms');
+    for (const k in gd) if (gd[k] * STEP > 0.03) prob.push('global ' + k + ' diferente por ' + (gd[k] * STEP * 1000).toFixed(0) + ' ms');
     if (prob.length) nBad++;
     console.log((prob.length ? '✗ ' : '✓ ') + sc.name + ' (' + sc.t0.toFixed(1) + 's)' + (prob.length ? '\n    ' + prob.join('\n    ') : ''));
   });

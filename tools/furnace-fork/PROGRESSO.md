@@ -685,3 +685,24 @@ Jogos (original x importado -> exportado, 50 s): volume 0,45–0,63 -> 0,86–1,
 (Resident Evil 3 0,932 -> 0,976; Tomba 0,891 -> 0,936; Yu-Gi-Oh 0,923 -> 0,956; Warp Room 0,986 -> 0,991).
 O que ainda falta e explica o resto: o reverb do SPU (o chip do Furnace não tem reverb) — candidato a próximo passo.
 Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Torchkas iguais ou um pouco melhores.
+
+## Reverb do PlayStation (pedido do usuário, 2026-12-02)
+- Chip PSX do Furnace ganhou o reverb do SPU (fórmula do psx-spx, a 22050 Hz, área de trabalho no fim da RAM: ESA*8 até
+  7FFFFh; escrita no buffer só com o bit 7 do controle, a leitura sempre). Configuração no gerenciador de chips: liga,
+  tipo (os 10 exemplos da Sony: sala, estúdio P/M/G, salão, meio eco, eco espacial, eco caótico, atraso, desligado; ou
+  "próprio", vindo de uma importação), escrita no buffer e volume de saída E/D. Os samples não entram na área do reverb.
+- Efeitos: 12xx reverb na voz; 18xx escrita no buffer; 19xx tipo; 1Axx/1Bxx volume de saída (com sinal). Macro EX3 do
+  instrumento também liga/desliga (a importação usa o 12xx, que aparece na pauta).
+- Exportação PSF: os registradores do reverb saem no registro (comando E1 para 1C0h-1FEh). A área não vai zerada na
+  imagem (512KB pela transferência manual atrasavam o começo ~0,5 s; os players começam com a RAM zerada).
+- Importação: a configuração exata da música (ESA, 32 registradores, volumes) vira a configuração do chip quando a 1ª
+  voz vai para o reverb; voz que entra/sai do reverb (EON no KEY ON ou depois, muitos drivers escrevem a cada quadro)
+  vira 12xx; volume de saída mudando vira 1A/1B; configuração trocada para um dos 10 tipos vira 19xx.
+- Ida e volta do reverb (`REV=1 sh rodar-psx.sh`): 5/5 a 60, 120 e 250 Hz; a de sempre continua 28/28.
+- Jogos (original x importado -> exportado): 102 Dálmatas 0,970 -> 0,990, Hercules 0,928 -> 0,966, Tomba 0,936 -> 0,969,
+  Yu-Gi-Oh 0,956 -> 0,962; volume 0,86–0,94 -> 1,00–1,01 do original. Crash e Resident Evil (sem reverb) iguais.
+- `_refresh` do PSF: o leitor (aopsf) só olhava a região escrita no executável; agora a etiqueta da faixa manda.
+- Crash Team Racing: os arquivos estão como chegaram (só a etiqueta _refresh=60 foi acrescentada para o player). O
+  leitor da importação (aopsf) não roda o driver do jogo (HOWL, da Naughty Dog): ele inicializa, toca as primeiras
+  notas e fica parado escrevendo KEY ON vazio a cada quadro — a música nunca começa. O player usa o Highly
+  Experimental, que roda. Caminho: trocar o leitor de PSF da importação pelo Highly Experimental (pendente).

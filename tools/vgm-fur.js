@@ -663,6 +663,13 @@
     if (!res || !res.midi) throw new Error('VGM sem eventos (chame RGVGM.parse com {events:true, pcm:true}).');
     var L = opts.layout || layout(res);
     // eco do SNES (vem do SPC): configuração do chip; quais vozes ecoam vai em cada instrumento
+    // PlayStation: reverb do SPU com a configuração exata da música (registradores próprios, não um dos tipos prontos)
+    if (res.psxReverb && (res.psxReverb.volL || res.psxReverb.volR)) L.sys.forEach(function (sy) {
+      if (sy.id !== 0x52) return;
+      var P = res.psxReverb, f = ['reverb=true', 'reverbMaster=' + (P.master ? 'true' : 'false'), 'reverbPreset=-1', 'reverbBase=' + P.base,
+        'reverbRegs=' + P.regs.map(function (x) { return x.toString(16); }).join(','), 'reverbVolL=' + P.volL, 'reverbVolR=' + P.volR];
+      sy.flags = (sy.flags ? sy.flags + '\n' : '') + f.join('\n');
+    });
     if (res.snesEcho) L.sys.forEach(function (sy) {
       if (sy.id !== 0x87) return;
       // antiClick=false: o jogo só manda KEY OFF (soltura do próprio chip); o anti-clique do Furnace zerava o ADSR e forçava

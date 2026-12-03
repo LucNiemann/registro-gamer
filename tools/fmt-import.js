@@ -891,7 +891,16 @@ var RGFMT_MAKE = function (api) {
     if (I.tags._lib) addLib(I.tags._lib);
     chain = chain.then(function () { return I.exe.length ? inflate(I.exe) : null; }).then(function (x) { if (x) out.push(x); resv.push(I.res); });
     for (var k = 2; k < 10 && I.tags['_lib' + k]; k++) addLib(I.tags['_lib' + k]);
-    return chain.then(function () { return { sections: out, reserved: resv, tags: I.tags, ver: I.ver }; });
+    return chain.then(function () {
+      // PSF1 com _refresh (50/60): o aopsf só olha a região escrita no executável (Europa = 50 Hz). a faixa manda: a
+      // região do 1º executável é trocada para a que dá a mesma taxa (Crash Team Racing: lib da versão europeia, _refresh=60)
+      var rf = parseInt(I.tags._refresh, 10);
+      if (!depth && I.ver === 1 && (rf === 50 || rf === 60) && out.length && out[0].length > 0x90) {
+        var reg = rf === 50 ? 'Europe area' : 'North America area', x0 = out[0];
+        for (var q = 113; q < 0x800 && q < x0.length; q++) x0[q] = q - 113 < reg.length ? reg.charCodeAt(q - 113) : 0;
+      }
+      return { sections: out, reserved: resv, tags: I.tags, ver: I.ver };
+    });
   }
   // 2SF: cada seção é [deslocamento u32][tamanho u32][dados] sobre a ROM do DS; a área reservada traz blocos 'SAVE' (zlib) do estado salvo
   function ndsImage(ld, inflate) {

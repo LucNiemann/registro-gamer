@@ -10,5 +10,5 @@ const RGRIP=require(process.env.RIP||'/tmp/ripm/out/rgrip-dev.js');
  const R={log:new Float64Array(M.HEAPF64.buffer,M._rip_log(),cnt*4).slice(),blob:M.HEAPU8.slice(M._rip_blob(),M._rip_blob()+M._rip_blob_size()),info:{song:ld.tags.title||''},seconds:secs};
  const r=RGVGM.parse(d,{events:true,pcm:true,name:path.basename(f),rip:R});
  const o=RGFUR.build(r,Object.assign({lang:'pt'},process.env.ROWF?{rowFrames:+process.env.ROWF}:{},process.env.RM?{rowMode:process.env.RM}:{}));fs.writeFileSync(out+'.fur',o.bytes);
- console.log('hz',o.hz,'R',o.rowFramesAvg,'linhas',o.rows,'loop',JSON.stringify(o.autoLoop),'timbres',r.timbres.length,'ins',o.instruments);
+ if(r.psxReverb)console.log('reverb',JSON.stringify(r.psxReverb));console.log('hz',o.hz,'R',o.rowFramesAvg,'linhas',o.rows,'loop',JSON.stringify(o.autoLoop),'timbres',r.timbres.length,'ins',o.instruments);
 })();

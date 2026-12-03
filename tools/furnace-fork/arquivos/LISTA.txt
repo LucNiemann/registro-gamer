@@ -350,6 +350,7 @@ M	src/gui/settings.cpp
 M	src/gui/settings/allSettings.cpp
 M	src/gui/settings/loadSettings.cpp
 M	src/gui/songInfo.cpp
+M	src/gui/sysConf.cpp
 M	src/gui/tutorial.cpp
 M	src/log.cpp
 M	src/main.cpp
