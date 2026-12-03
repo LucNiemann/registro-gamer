@@ -706,3 +706,19 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   leitor da importação (aopsf) não roda o driver do jogo (HOWL, da Naughty Dog): ele inicializa, toca as primeiras
   notas e fica parado escrevendo KEY ON vazio a cada quadro — a música nunca começa. O player usa o Highly
   Experimental, que roda. Caminho: trocar o leitor de PSF da importação pelo Highly Experimental (pendente).
+
+## Leitor de PSF da importação: Highly Experimental (pedido do usuário, 2026-12-02)
+- Pesquisa: o padrão para tocar PSF continua sendo o Highly Experimental (Neill Corlett, mantido por kode54; foo_psf /
+  foo_input_psf 2.5.0 de 2026, player Cog). DuckStation/Mednafen são mais precisos como console, mas pedem a BIOS da
+  Sony; o HE traz a própria (hebios). Fonte usada: a cópia do HE dentro do Cog (losnoco/cog, atualizado em 12/2026),
+  em `tools/rip-src/he/` (GPLv3), com 2 ganchos: cada escrita na SPU vai para o registro (spu.c sh1) e o relógio das
+  escritas conta as amostras geradas (iop.c flush_sound). BIOS do HE comprimida com zlib (116 KB) no rg-rip.js.
+- Modo de compatibilidade: normal (o "rígido" do foo_psf calava o Warp Room do Crash 2 e parava o Crash Team Racing com
+  erro); se o emulador parar com erro, recomeça sozinho no "amigável".
+- Crash Team Racing: o aopsf travava o driver (HOWL) depois das primeiras notas; com o HE todas as 15 faixas tocam.
+  Original x importado -> exportado: Title Theme 0,984, Crash Cove 0,999, Mystery Caves 0,997.
+- Os outros jogos iguais ou melhores (Warp Room do Crash 2 0,991 -> 0,999). Idas e volta 28/28 e reverb 5/5 a 60, 120 e
+  250 Hz com o leitor novo.
+- Cuidado nas medições: o áudio de referência precisa respeitar o _refresh (CTR: lib europeia + _refresh=60); sem isso
+  a referência sai a 50 Hz e a comparação cai para 0,47 sem a importação ter nada de errado.
+- rg-rip.js?v=7.

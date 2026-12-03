@@ -9,7 +9,23 @@
 #include <emscripten.h>
 #include <stdlib.h>
 extern "C" {
-#include "aopsf/psx_external.h"
+// PlayStation: Highly Experimental (Neill Corlett / kode54, a versão do player Cog), no lugar do aopsf, que não rodava
+// alguns drivers (Crash Team Racing parava depois das primeiras notas)
+// (protótipos à mão: os tipos do emuconfig.h brigam com os do vio2sf)
+extern "C" {
+int psx_init(void); unsigned psx_get_state_size(unsigned char version); void psx_clear_state(void* state, unsigned char version);
+void* psx_get_iop_state(void* state); void psx_set_refresh(void* state, unsigned refresh);
+int psx_execute(void* state, int cycles, short* sound_buf, unsigned* sound_samples, unsigned event_mask);
+void* iop_get_r3000_state(void* state); void iop_upload_to_ram(void* state, unsigned address, const void* src, unsigned len);
+void iop_set_compat(void* state, unsigned char compat); void r3000_setreg(void* state, int regnum, unsigned value);
+void bios_set_image(unsigned char* image, unsigned size);
+}
+#define IOP_COMPAT_HARSH 1
+#define R3000_REG_GEN 0
+#define R3000_REG_PC 64
+#include "he/hebios_z.h"
+#include "zlib.h"
+#include <strings.h>
 }
 #include "2sftowav/src/vio2sf/desmume/types.h"
 #include "2sftowav/src/vio2sf/desmume/state.h"
@@ -86,7 +102,7 @@ extern "C" void rg_spc_dump(const void* dspv) {
 extern "C" { double rg_spu_samples = 0; uint32_t rg_voice_mask = 0xFFFFFF; }
 extern "C" EMSCRIPTEN_KEEPALIVE void rip_voice_mask(unsigned m) { rg_voice_mask = m; }
 static uint16_t PSXR[256];
-static PSX_STATE* PSX = 0;
+static unsigned char* PSX = 0; static int PSXREF = 0; static bool PSXFIRST = true; static unsigned char* HEBIOS = 0; static int PSXERR = 0; static int PSXCOMPAT = 0; static std::vector<std::vector<unsigned char> > PSXSEC;
 static std::vector<short> AUD; static int KEEPAUD = 0;
 extern "C" void rg_psx_spu(const unsigned char* ram, uint32_t a, uint16_t d) {
   double t = rg_spu_samples / 44100.0;
@@ -145,14 +161,71 @@ EMSCRIPTEN_KEEPALIVE int nds_run(unsigned char* rom, int romSize, unsigned char*
   state_deinit(&core);
   return (int)L.size() / 4;
 }
-EMSCRIPTEN_KEEPALIVE int psf_begin() { if (PSX) free(PSX); PSX = (PSX_STATE*) calloc(1, psx_get_state_size(1)); return PSX ? 1 : 0; }
-EMSCRIPTEN_KEEPALIVE int psf_section(const unsigned char* b, int len, int first) { return PSX && psf_load_section(PSX, b, len, first) == 0 ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int psf_begin() {
+  if (!HEBIOS) {
+    HEBIOS = (unsigned char*) malloc(HEBIOS_RAW); uLongf n = HEBIOS_RAW;
+    if (uncompress(HEBIOS, &n, hebios_z, sizeof hebios_z) != Z_OK || n != HEBIOS_RAW) return 0;
+    bios_set_image(HEBIOS, HEBIOS_RAW);
+    if (psx_init()) return 0;
+  }
+  if (PSX) free(PSX);
+  PSX = (unsigned char*) malloc(psx_get_state_size(1)); if (!PSX) return 0;
+  psx_clear_state(PSX, 1); PSXREF = 0; PSXFIRST = true; PSXSEC.clear();
+  return 1;
+}
+static int psf_load_exe(const unsigned char* b, int len);
+// uma seção (executável de PlayStation) do PSF: a _lib primeiro, a faixa depois (como o psflib do Cog/foo_psf)
+EMSCRIPTEN_KEEPALIVE int psf_section(const unsigned char* b, int len, int first) {
+  if (!PSX || len < 0x800) return 0;
+  PSXSEC.push_back(std::vector<unsigned char>(b, b + len));
+  return psf_load_exe(b, len);
+}
+static int psf_load_exe(const unsigned char* b, int len) {
+  uint32_t addr = (b[0x18] | (b[0x19] << 8) | (b[0x1A] << 16) | ((uint32_t)b[0x1B] << 24)) & 0x1FFFFF, size = len - 0x800;
+  if (addr < 0x10000 || size > 0x1F0000 || addr + size > 0x200000) return 0;
+  void* iop = psx_get_iop_state(PSX);
+  iop_upload_to_ram(iop, addr, b + 0x800, size);
+  if (!PSXREF) {
+    if (!strncasecmp((const char*) b + 113, "Japan", 5)) PSXREF = 60;
+    else if (!strncasecmp((const char*) b + 113, "Europe", 6)) PSXREF = 50;
+    else if (!strncasecmp((const char*) b + 113, "North America", 13)) PSXREF = 60;
+  }
+  if (PSXFIRST) {
+    void* cpu = iop_get_r3000_state(iop);
+    r3000_setreg(cpu, R3000_REG_PC, b[0x10] | (b[0x11] << 8) | (b[0x12] << 16) | ((uint32_t)b[0x13] << 24));
+    r3000_setreg(cpu, R3000_REG_GEN + 29, b[0x30] | (b[0x31] << 8) | (b[0x32] << 16) | ((uint32_t)b[0x33] << 24));
+    PSXFIRST = false;
+  }
+  return 1;
+}
+EMSCRIPTEN_KEEPALIVE int psf_error() { return PSXERR; }
+EMSCRIPTEN_KEEPALIVE void psf_compat(int c) { PSXCOMPAT = c; }   // 0 normal (padrão; o rígido calava o Warp Room e parava o Crash Team Racing), 1 rígido, 2 amigável
+static int psf_run1(double seconds);
+// modo normal primeiro; se o emulador parar com erro, recomeça no amigável
 EMSCRIPTEN_KEEPALIVE int psf_run(double seconds) {
-  L.clear(); BLOB.clear(); SMPS.clear(); rg_base = 0; rg_rate = 1; rg_spu_samples = 0; memset(PSXR, 0, sizeof PSXR);
-  if (!PSX || psf_start(PSX) != 1) return -1;
+  int r = psf_run1(seconds);
+  if (PSXERR < 0 && PSXCOMPAT != 2 && PSX) {
+    int c0 = PSXCOMPAT;
+    psx_clear_state(PSX, 1); PSXREF = 0; PSXFIRST = true;
+    for (size_t i = 0; i < PSXSEC.size(); i++) psf_load_exe(PSXSEC[i].data(), (int)PSXSEC[i].size());
+    PSXCOMPAT = 2; r = psf_run1(seconds); PSXCOMPAT = c0;
+  }
+  return r;
+}
+static int psf_run1(double seconds) {
+  PSXERR = 0; L.clear(); BLOB.clear(); SMPS.clear(); rg_base = 0; rg_rate = 1; rg_spu_samples = 0; memset(PSXR, 0, sizeof PSXR);
+  if (!PSX) return -1;
+  if (PSXREF) psx_set_refresh(PSX, PSXREF);
+  iop_set_compat(psx_get_iop_state(PSX), PSXCOMPAT);
   static int16_t buf[4096]; long total = (long)(seconds * 44100);
   AUD.clear();
-  for (long done = 0; done < total; done += 1024) { if (psf_gen(PSX, buf, 1024) < 0) break; if (KEEPAUD) AUD.insert(AUD.end(), buf, buf + 2048); }
+  for (long done = 0; done < total; ) {
+    unsigned n = 1024;
+    int rc = psx_execute(PSX, 0x7FFFFFFF, buf, &n, 0);
+    if (rc < 0) { PSXERR = rc; break; }
+    if (KEEPAUD) AUD.insert(AUD.end(), buf, buf + 2 * n);
+    done += n ? n : 1;
+  }
   return (int)L.size() / 4;
 }
 EMSCRIPTEN_KEEPALIVE int rip_open(const unsigned char* data, int size) {
