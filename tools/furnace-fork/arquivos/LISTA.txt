@@ -337,6 +337,7 @@ M	src/gui/fontzlib.cpp
 M	src/gui/gui.cpp
 M	src/gui/gui.h
 M	src/gui/guiConst.cpp
+M	src/gui/insEdit/amiga.cpp
 M	src/gui/insEdit/insTabFM.cpp
 M	src/gui/newFilePicker.cpp
 M	src/gui/orders.cpp

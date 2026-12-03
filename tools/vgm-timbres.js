@@ -1094,7 +1094,7 @@ var RGVGM = (function () {
       if (drum) { ev.noise = { ck: 'drum', d: s.drum }; ev.dn = 12 * Math.log2(playRate / (s.r0 || s.rate)); }
       REC.push(ev);
       this.lastEv = ev; this.lastTb = tbObj;
-      this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum, dn: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : null };
+      this.on = { s: s, rate: playRate, n: note, v: vol, drum: drum, dn: drum ? 60 + 12 * Math.log2(playRate / (s.r0 || s.rate)) : null }; this.rel = null;
     };
     // RG: troca de sample sem novo ataque (o jogo muda o SRCN do S-DSP no meio da nota): timbre novo, mesma nota soando
     PCMChan.prototype.swap = function (s, playRate, env) {
@@ -1109,20 +1109,22 @@ var RGVGM = (function () {
       REC.push(ev);
       o.s = s; o.n = note; o.drum = drum; if (drum) o.dn = ev.n;
     };
-    PCMChan.prototype.keyOff = function (at, auto) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off', auto: !!auto }); this.on = null; };
+    PCMChan.prototype.keyOff = function (at, auto) { if (this.on && REC) REC.push({ c: this.id, t: at != null ? at : t, k: 'off', auto: !!auto }); /* RG: PSX: a altura muda durante a soltura (RE3 MAIN20): segue até 2 s */ this.rel = this.on && this.relPitch && !auto ? { o: this.on, t: at != null ? at : t } : null; this.on = null; };
     var pcmOutOfOrder = false;
     PCMChan.prototype.setRate = function (r) {
-      var o = this.on; if (!o || !REC || !r) return;
+      var o = this.on, rel = false;
+      if (!o && this.rel) { if (t - this.rel.t > 88200) this.rel = null; else { o = this.rel.o; rel = true; } }
+      if (!o || !REC || !r) return;
       // RG: sample de bateria cuja altura o driver muda depois de disparar (SNES do Torchkas, voz 2 aos 78 s: 0x1001 no
       // KEY ON e 0x100C logo depois, 5–7 cents): segue a altura em relação ao natural (C-4 = 60) — só onde ligado
       if (o.drum) {
         if (!this.drumPitch) return;
         var dn = 60 + 12 * Math.log2(r / (o.s.r0 || o.s.rate));
-        if (Math.abs(dn - o.dn) > 0.005) { REC.push({ c: this.id, t: t, k: 'pitch', n: dn, drum: true }); o.dn = dn; }
+        if (Math.abs(dn - o.dn) > 0.005) { REC.push(rel ? { c: this.id, t: t, k: 'pitch', n: dn, drum: true, rel: true } : { c: this.id, t: t, k: 'pitch', n: dn, drum: true }); o.dn = dn; }
         return;
       }
       var n = o.s.base + 12 * Math.log2(r / (o.s.r0 || o.s.rate));
-      if (Math.abs(n - o.n) > 0.05) { REC.push({ c: this.id, t: t, k: 'pitch', n: n }); o.n = n; }
+      if (Math.abs(n - o.n) > 0.05) { REC.push(rel ? { c: this.id, t: t, k: 'pitch', n: n, rel: true } : { c: this.id, t: t, k: 'pitch', n: n }); o.n = n; }
     };
     PCMChan.prototype.setVol = function (v, eps) { var o = this.on; if (!o || !REC) return; if (Math.abs(v - o.v) > (eps || 0.02)) { REC.push({ c: this.id, t: t, k: 'vol', v: v }); o.v = v; } };
     // RG: volume esquerda/direita exato durante a nota (S-DSP): o crescendo do driver muda os dois lados em passos diferentes
@@ -1206,7 +1208,7 @@ var RGVGM = (function () {
       }
       return { data: out, loop: loopOff >= 0 ? (loopOff >> 4) * 28 : -1 };
     }
-    function psxInit() { psxs = { r: new Uint16Array(256), ch: pcmChanSet('SPU', 24, 'Voz'), on: new Uint8Array(24), until: new Float64Array(24), kt: new Float64Array(24).fill(-1e9), ended: new Uint8Array(24) }; }
+    function psxInit() { psxs = { r: new Uint16Array(256), ch: pcmChanSet('SPU', 24, 'Voz'), on: new Uint8Array(24), until: new Float64Array(24), kt: new Float64Array(24).fill(-1e9), ended: new Uint8Array(24), adsrPend: new Float64Array(24).fill(-1), adsrCur: new Uint16Array(48) }; psxs.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); c.relPitch = true; }); /* RG: percussão com glissando (RE3 MAIN20, voz 2) */ }
     function psxRate(v) { return 44100 * Math.min(0x3FFF, psxs.r[v * 8 + 2]) / 4096; }
     // volume da voz; 0,8: com o envelope (ADSR) original a nota fica no nível cheio (o padrão do Furnace caía à metade
     // no decaimento, por isso era 1,4); medido contra o aopsf: volume ~1,0
@@ -1224,13 +1226,16 @@ var RGVGM = (function () {
         var v = a >> 4, k = a & 15;
         if (v < 24 && psxs.on[v]) {
           if (k === 4) psxs.ch[v].setRate(psxRate(v));
+          // envelope mudando com a nota tocando (no acervo, sempre 50 ms ou mais depois do KEY ON): conferido no fim do
+          // quadro — se vier KEY ON logo em seguida, era o envelope da próxima nota (vai no instrumento dela)
+          else if (k === 8 || k === 10) { if (psxs.adsrPend[v] < 0) psxs.adsrPend[v] = t; }
           else if (k < 4) {
             // muitos drivers ligam a voz e só depois escrevem o volume: logo depois do KEY ON, vale para a própria nota
             var pv = psxVol(v), le = psxs.ch[v].lastEv;
             if (t - psxs.kt[v] < 441 && le && le.t === psxs.kt[v]) { le.v = pv.v; le.pan = pv.pan; le.lr = pv.lr; if (psxs.ch[v].on) { psxs.ch[v].on.v = pv.v; psxs.ch[v].on.lr = pv.lr; } }
             else { psxs.ch[v].setVol(pv.v, 0.5 / 127); psxs.ch[v].setLR(pv.lr, pv.pan); }
           }
-        }
+        } else if (v < 24 && k === 4 && psxs.ch[v].rel) psxs.ch[v].setRate(psxRate(v));   // altura mudando na soltura
       } else if (a === 0x198 || a === 0x19A) {
         // voz tocando que entra ou sai do reverb (muitos drivers escrevem o EON logo depois do KEY ON, ou a cada quadro)
         if (!psxs.eon) psxs.eon = new Uint8Array(24);
@@ -1297,6 +1302,7 @@ var RGVGM = (function () {
       if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
       // ADSR da voz (registradores +8 e +A): ataque, decaimento, sustentação e o tempo que a nota leva para sumir depois de soltar
       psxs.ch[v].keyOn(s, rate, vv.v, vv.pan, null, [psxs.r[v * 8 + 4], psxs.r[v * 8 + 5]]); psxs.on[v] = 1; psxs.kt[v] = t; psxs.ended[v] = 0;
+      psxs.adsrCur[v * 2] = psxs.r[v * 8 + 4]; psxs.adsrCur[v * 2 + 1] = psxs.r[v * 8 + 5]; psxs.adsrPend[v] = -1;
       if (psxs.ch[v].lastEv) psxs.ch[v].lastEv.lr = vv.lr;
       if (psxs.ch[v].on) psxs.ch[v].on.lr = vv.lr;
       psxs.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
@@ -1310,6 +1316,21 @@ var RGVGM = (function () {
           if (same) { if (psxs.rvPreset !== pk) { psxFx(0, 0x19, pk, true); psxs.rvPreset = pk; } break; }
         }
         t = tNow;
+      }
+      for (var av = 0; av < 24; av++) {
+        var ap = psxs.adsrPend[av]; if (ap < 0 || t - ap < 44) continue;
+        psxs.adsrPend[av] = -1;
+        // (a voz pode ter sido solta logo depois: a soltura nova vale para ela — o caso mais comum, trocar a soltura e
+        // mandar KEY OFF no mesmo quadro)
+        if (psxs.kt[av] >= ap) continue;
+        var tSave = t; t = ap; pcmOutOfOrder = true;
+        for (var aw = 0; aw < 2; aw++) {
+          var nv = psxs.r[av * 8 + 4 + aw], ov = psxs.adsrCur[av * 2 + aw];
+          if ((nv ^ ov) & 0xFF00) psxFx(av, 0x20 + aw * 2, nv >> 8);
+          if ((nv ^ ov) & 0xFF) psxFx(av, 0x21 + aw * 2, nv & 0xFF);
+          psxs.adsrCur[av * 2 + aw] = nv;
+        }
+        t = tSave;
       }
       psxFrame0();
     }

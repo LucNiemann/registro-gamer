@@ -1,5 +1,5 @@
 // Importa um PSF (como o Tracker faz) e grava o .fur: node psffull.js A.psf saida(sem .fur) [segundos]
-const fs=require('fs'),path=require('path'),zlib=require('zlib');global.window=global;global.self=global;
+const fs=require('fs'),path=require('path'),zlib=require('zlib');global.window=global;global.self=global;if(process.env.NODP)global.RG_NODRUMPITCH=1;
 eval(fs.readFileSync(process.env.VM||'/home/claude/niemann333/registro-gamer/chiptune-player/vgm-midi.js','utf8')+';global.RGVGM=RGVGM;global.RGFUR=window.RGFUR;');
 const RGRIP=require(process.env.RIP||'/tmp/ripm/out/rgrip-dev.js');
 (async()=>{const M=await RGRIP();const f=process.argv[2],out=process.argv[3],secs=+process.argv[4]||120;
@@ -9,6 +9,6 @@ const RGRIP=require(process.env.RIP||'/tmp/ripm/out/rgrip-dev.js');
  const cnt=M._psf_run(Math.min(secs,RGVGM.fmt.psfSecs(ld.tags)||secs));
  const R={log:new Float64Array(M.HEAPF64.buffer,M._rip_log(),cnt*4).slice(),blob:M.HEAPU8.slice(M._rip_blob(),M._rip_blob()+M._rip_blob_size()),info:{song:ld.tags.title||''},seconds:secs};
  const r=RGVGM.parse(d,{events:true,pcm:true,name:path.basename(f),rip:R});
- const o=RGFUR.build(r,Object.assign({lang:'pt'},process.env.ROWF?{rowFrames:+process.env.ROWF}:{},process.env.RM?{rowMode:process.env.RM}:{}));fs.writeFileSync(out+'.fur',o.bytes);
- if(r.psxReverb)console.log('reverb',JSON.stringify(r.psxReverb));console.log('hz',o.hz,'R',o.rowFramesAvg,'linhas',o.rows,'loop',JSON.stringify(o.autoLoop),'timbres',r.timbres.length,'ins',o.instruments);
+ const o=RGFUR.build(r,Object.assign({lang:'pt'},process.env.ROWF?{rowFrames:+process.env.ROWF}:{},process.env.RM?{rowMode:process.env.RM}:{},process.env.NOSNAP?{noSnap:1}:{},process.env.DBGLOOP?{dbgLoop:console.log}:{}));fs.writeFileSync(out+'.fur',o.bytes);
+ if(r.psxReverb)console.log('reverb',JSON.stringify(r.psxReverb));console.log('seg',Math.min(secs,RGVGM.fmt.psfSecs(ld.tags)||secs),'hz',o.hz,'R',o.rowFramesAvg,'linhas',o.rows,'loop',JSON.stringify(o.autoLoop),'timbres',r.timbres.length,'ins',o.instruments);
 })();

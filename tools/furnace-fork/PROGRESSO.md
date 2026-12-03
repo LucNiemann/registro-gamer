@@ -722,3 +722,29 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Cuidado nas medições: o áudio de referência precisa respeitar o _refresh (CTR: lib europeia + _refresh=60); sem isso
   a referência sai a 50 Hz e a comparação cai para 0,47 sem a importação ter nada de errado.
 - rg-rip.js?v=7.
+
+## PSF: aba PlayStation, envelope no meio da nota e conferência do acervo (pedido do usuário, 2026-12-03)
+- Aba "PlayStation" no editor de instrumentos (aparece quando o projeto tem o chip do PS1): envelope próprio (ADSR) com
+  5 controles verticais (A, D, SL, S, R), desenho da curva simulada, modos de ataque/sustentação/soltura, os valores
+  ADSR1/ADSR2 em hexadecimal e o reverb por instrumento (o canal decide / ligado / desligado, macro EX3).
+- Efeitos 20xx-23xx: envelope (ADSR1/ADSR2, byte alto e baixo) trocado com a nota tocando. Correção honesta: a varredura
+  que dizia "47% das faixas" contava a escrita do envelope da PRÓXIMA nota logo antes do KEY ON; de verdade, 1 de 417
+  faixas muda o envelope no meio da nota (Crash 3, Warp Room, aos 20 s). Ida e volta 29/29 (seção nova incluída).
+- Conferência (42 faixas de 8 jogos, original x importado -> exportado, nos dois modos). Três problemas reais achados:
+  1. Glissando sumia: a altura que muda depois do ataque só era seguida em sample tonal; em percussão (RE3 MAIN20) e
+     durante a soltura (depois do KEY OFF a altura continua deslizando) se perdia. Agora a SPU segue os dois (até 2 s
+     de soltura; não entra na escolha da linha). MAIN20 0,916 -> 0,959.
+  2. Loop falso: a detecção só conferia se a 1ª volta reaparecia na 2ª; a 2ª volta do RE3 MAIN2A acrescenta vozes aos
+     16-20 s e o loop aos 15 s cortava tudo. Agora confere também ao contrário (2ª volta sem ataques que a 1ª não tem,
+     até 5% + 2). MAIN2A 0,917 -> 0,990. As 156 músicas de outros formatos (SPC, NSF, GBS, HES, KSS...) do teste de
+     loop deram o mesmo loop de antes.
+  3. "Para editar" a 60 Hz: o encaixe das notas na grade (1 quadro = 16,7 ms) deslocava demais; agora só encaixa com
+     folga de até 10 ms (a 120 Hz ou mais continua igual). Tiny Tiger 0,923 -> 0,997, Chinese Wall 0,928 -> 0,997,
+     Toystore 0,947 -> 0,993.
+- Medição corrigida: a comparação usava 30 s do original, mas a importação para na duração da etiqueta (Yu-Gi-Oh: 12 s +
+  10 s de fade); o "0,79" do Yu-Gi-Oh 34 era isso (0,975 na janela certa).
+- Média das 42: fiel 0,978 -> 0,983, "para editar" 0,961 -> 0,982 (parte da subida do fiel é a medição corrigida).
+- Limites que ficam: CTR "N.Oxide Leaves" (0,873; frase repetida com final diferente aos 27 s e tempo que escorrega
+  ~12 ms por volta), CTR Menu no "para editar" (0,913), RE3 MAIN16 (0,943).
+- Regressões: ida e volta PSX 29/29 a 60/120/250 Hz, reverb 5/5, SNES 34/34, 34/34, 33/34 (como antes), Sewer Surfin' e
+  Torchkas byte a byte iguais nos dois modos, 60 VGMs idênticos.

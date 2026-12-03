@@ -580,6 +580,16 @@
       T0 = T1;
       var covered = F - P - T0;
       if (covered < P * 0.5) return;
+      // e ao contrário: a 2ª volta não pode ter ataques que a 1ª não tem (RE3 MAIN2A: a 2ª passagem acrescenta vozes aos
+      // 16-20 s; o loop aos 15 s repetia só a 1ª e cortava o resto)
+      var ex = 0, exN = 0;
+      evs.forEach(function (e) {
+        if (e.f < T0 + P) return; exN++;
+        var g = e.f - P;
+        if (!(has.has(g + '|' + e.k) || has.has((g - 1) + '|' + e.k) || has.has((g + 1) + '|' + e.k) || (tol2 && (has.has((g - 2) + '|' + e.k) || has.has((g + 2) + '|' + e.k))))) ex++;
+      });
+      if (dbg) dbg('P', P, 'extras na 2a volta', ex, 'de', exN);
+      if (ex > exN * 0.05 + 2) return;
       var end = T0 + P;
       if (!best || end < best.end - 2 || (Math.abs(end - best.end) <= 2 && P < best.P)) best = { start: T0, end: end, P: P, covered: covered };
     });
@@ -1044,7 +1054,7 @@
     // em que essa perda a mais fica em até 20% das mudanças
     // (só canais de sample: altura e volume vêm direto dos registradores da voz; nos de FM/PSG o volume passa por macros
     // e envelopes do instrumento, e testando com o libvgm linhas menores pioraram alguns)
-    var cont = per.map(function (l, ch) { var o = { pitch: [], vol: [] }; if (!L.fam[ch] || L.fam[ch].ins !== 'smp') return o; l.forEach(function (x) { if (x.e.k === 'pitch' || x.e.k === 'vol') o[x.e.k].push(x.f); }); return o; });
+    var cont = per.map(function (l, ch) { var o = { pitch: [], vol: [] }; if (!L.fam[ch] || L.fam[ch].ins !== 'smp') return o; l.forEach(function (x) { if ((x.e.k === 'pitch' && !x.e.rel) || x.e.k === 'vol') o[x.e.k].push(x.f); }); return o; });   /* altura na soltura (PSX) não decide a linha */
     var nCont = 0; cont.forEach(function (o) { nCont += o.pitch.length + o.vol.length; });
     var contLim = 0, cont1 = 0;
     function contLoss(Rr, p) {
@@ -1123,7 +1133,7 @@
           }
         }
         if (opts.dbgRows) console.log('editar grade', JSON.stringify(best), 'tol', gridTol);
-        if (best) { G = prepG(best.n > 1 ? mkGroove(best.P, best.n) : [best.P]); R = G[0]; snapTol = opts.noSnap ? 0 : gridTol; gridPh = best.ph; }
+        if (best) { G = prepG(best.n > 1 ? mkGroove(best.P, best.n) : [best.P]); R = G[0]; snapTol = (opts.noSnap || gridTol * 1000 / hz > 10) ? 0 : gridTol; /* a 60 Hz 1 quadro = 16,7 ms: encaixar desloca demais */ gridPh = best.ph; }
       }
     }
     function Rf0(g) { return g.P / g.length; }
@@ -1464,7 +1474,7 @@
             }
           } else if (e.k === 'pitch') {
             if (st.note < 0) return;
-            if (seenOn || hasPitch || hasOn) lastPitch = e.n + st.add;
+            if (seenOn || hasPitch || hasOn || cl.note === 180) lastPitch = e.n + st.add;   // OFF na linha: a altura (soltura) vai na seguinte
             else { setPitch(cl, e.n + st.add, d, true); hasPitch = true; }
           } else if (e.k === 'pan' && F.pan) {
             if (F.pan === 'lr') { if (!hasOn && d * 2 >= rowLen) { lastPan = e; return; } lastPan = null; setPanLR(cl, e.pan, e.lr); return; }

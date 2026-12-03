@@ -49,7 +49,7 @@ async function series(f) {
       if (envBad) prob.push(V + 'ADSR diferente em ' + envBad + ' nota(s) (' + envEx + ')');
       const fa2 = A.koff[v].filter(t => t >= sc.t0 && t < sc.t1).length, fb2 = B.koff[v].filter(t => t - lag >= sc.t0 && t - lag < sc.t1).length;
       if (fa2 !== fb2) prob.push(V + 'KEY OFF ' + fa2 + ' x ' + fb2);
-      let n = 0, cents = 0, cMax = 0, tMax = 0, vMax = 0, tvMax = 0, vEx = '', onDiff = 0;
+      let n = 0, cents = 0, cMax = 0, tMax = 0, vMax = 0, tvMax = 0, vEx = '', onDiff = 0, envD = 0, envX = '';
       for (let t = sc.t0; t < sc.t1; t += STEP) {
         const ia = Math.round(t / STEP), ib = ia + lagI; if (ib >= B.S.length || ib < 0) break;
         const a = A.S[ia][v], b = B.S[ib][v];
@@ -57,6 +57,8 @@ async function series(f) {
         if (a.on !== b.on && !near(A, ia, x => x.on) && !near(B, ib, x => x.on)) onDiff++;
         if (!a.on || !b.on) continue;
         n++;
+        // envelope (ADSR) valendo durante a nota (muda no meio com 20xx-23xx)
+        if ((a.a1 !== b.a1 || a.a2 !== b.a2) && !near(A, ia, x => x.a1 + ',' + x.a2) && !near(B, ib, x => x.a1 + ',' + x.a2)) { envD++; envX = a.a1.toString(16) + '/' + a.a2.toString(16) + ' x ' + b.a1.toString(16) + '/' + b.a2.toString(16); }
         if (a.P && b.P && !near(A, ia, x => x.P) && !near(B, ib, x => x.P)) { const c = Math.abs(1200 * Math.log2(b.P / a.P)); cents += c; if (c > cMax) { cMax = c; tMax = t; } }
         if (!near(A, ia, x => x.l + ',' + x.r) && !near(B, ib, x => x.l + ',' + x.r)) {
           // volume em 1/128 do máximo (o volume do canal do Furnace vai de 0 a 127)
@@ -67,6 +69,7 @@ async function series(f) {
       if (n && cents / n > 1) prob.push(V + 'altura média ' + (cents / n).toFixed(1) + ' cents (máx ' + cMax.toFixed(0) + ')');
       else if (cMax > 15) prob.push(V + 'altura máx ' + cMax.toFixed(0) + ' cents (em ' + tMax.toFixed(2) + ' s)');
       if (vMax > 1.5) prob.push(V + 'volume até ' + vMax.toFixed(1) + '/127 (em ' + tvMax.toFixed(2) + ' s: ' + vEx + ')');
+      if (envD * STEP > 0.03) prob.push(V + 'ADSR no meio da nota diferente por ' + (envD * STEP * 1000).toFixed(0) + ' ms (' + envX + ')');
       if (onDiff * STEP > 0.03) prob.push(V + 'soando/calado diferente por ' + (onDiff * STEP * 1000).toFixed(0) + ' ms');
     }
     // globais e reverb por voz (só enquanto alguma voz soa no reverb)
