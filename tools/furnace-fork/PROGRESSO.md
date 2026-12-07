@@ -748,3 +748,37 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   ~12 ms por volta), CTR Menu no "para editar" (0,913), RE3 MAIN16 (0,943).
 - Regressões: ida e volta PSX 29/29 a 60/120/250 Hz, reverb 5/5, SNES 34/34, 34/34, 33/34 (como antes), Sewer Surfin' e
   Torchkas byte a byte iguais nos dois modos, 60 VGMs idênticos.
+
+## VGM do Mega Drive (YM2612 + SN76489): ida e volta com todos os efeitos (pedido do usuário, 2026-12-06)
+- Projeto de teste `tools/testes/ida-e-volta/genesis.js` (47 seções: notas, volume, arpejo, slides, portamento, vibrato,
+  tremolo, pan, E1/E2/E5/EC/ED/0C, OFF/release/legato, todos os efeitos de FM 10-63, macros, DAC, SN com ruído) →
+  VGM → importação (`vgmfull.js`, o conversor do Tracker) → VGM → comparação de registradores (`cmpvgm.js`).
+  `sh rodar-genesis.sh [Hz]`. Resultado: 47/47 a 60, 120 e 250 Hz (no começo eram 35 seções diferentes).
+- Consertado no conversor:
+  - FM: o instrumento era uma "foto" do KEY ON; feedback, algoritmo, MULT, DT, TL de moduladores, AR/DR/D2R/SL/RR,
+    AM, RS, SSG-EG, FMS/AMS trocados no meio da nota se perdiam. Agora viram 11/12-15/16/19-1D/50-5F/61-63 (com 1
+    quadro de espera: escrita logo antes de um KEY ON é do instrumento da nota seguinte), e na nota seguinte com o
+    mesmo instrumento os valores voltam (o Furnace só recarrega o instrumento quando o número muda).
+  - LFO (0x22) vira 10xy global; o Furnace começa com o LFO ligado (0x22 = 8).
+  - Volume do FM em passos de TL (antes amplitude > 0,01: abaixo de ~-35 dB o volume travava).
+  - Tudo que muda no meio da nota (FM e SN) ia 1 quadro atrasado: agora vale a hora da última escrita no quadro.
+  - Altura exata: SN (tabela do Furnace com interpolação e "easy noise") e YM2612 (fnum com arredondamento e bloco)
+    calculados ao contrário; antes 1-3 cents fora em toda música e período do SN 1 abaixo.
+  - SN: macro de volume em passos de 2 dB (era linear); ruído na frequência do canal 3 (o macro apagava o 20 1x);
+    período 0 = mudo no PSG da Sega (cabeçalho 0x2B); a regra "adianta 1 quadro" do PSG estava errada (notas 1 tique antes).
+  - DAC: taxa do stream vira a altura da nota, sample em loop e 0x94 (parar) vira OFF.
+  - VGM do Furnace em tique rápido: o campo "rate" do cabeçalho (até 300 Hz) é o tique da importação e da leitura dos
+    envelopes; envelopes reamostrados para o tique da música (Gauntlet IV: detectado a 120 Hz, o envelope tocava 2x mais
+    rápido); depois do fim do macro o volume volta a valer pela coluna.
+  - Modo fiel: nenhuma colisão de notas (antes 0,4% das notas podiam sumir; Thunder Force IV). Música longa demais para 1
+    quadro por linha continua com a regra antiga. Sewer Surfin' fiel: 977 -> 1065 linhas; "Para editar" idêntico.
+- Consertado no fork: efeito de TL (12-15xx) em todos os FM (YM2612, YM2151, YM2203, YM2608, YM2610/B, TX81Z, canal 3
+  estendido) aplicava o volume do canal conferindo o operador errado (no algoritmo 4 a portadora S2 ficava com o valor cru).
+- Músicas reais (16 do acervo, registradores comparados em trechos de 10 s, original x importado -> exportado):
+  1056 -> 217 diferenças; Columns, Dangerous Seed e Golden Axe II ficaram iguais; After Burner II 360 -> 1.
+  O que sobra é principalmente driver que escreve fora da grade de 60 Hz (Thunder Force IV, Gauntlet IV).
+- "Para editar" no projeto de teste: 12 seções (por desenho: retrigger de 1 tique, velocidade 1, vibrato tique a tique
+  não cabem em linha de vários quadros); avaliar esse modo com músicas reais.
+- Regressões: PSX 29/29 (60/250 Hz), reverb 5/5, SNES 34/34, 34/34, 33/34 (como antes), Torchkas igual nos dois modos,
+  Sewer igual no "Para editar". As 60 VGMs convertem sem erro; 37 mudaram (FM/PSG): os outros chips ficam para as
+  próximas famílias (AY, OPL, OPM com OKI, NES, GB...).

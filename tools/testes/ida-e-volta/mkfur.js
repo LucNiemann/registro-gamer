@@ -34,6 +34,18 @@ function insBlock(w, I) {
   var a;
   w.s(I.it); w.tag('NA'); a = w.n; w.s(0); w.str(I.name); patchS(w, a);
   if (I.smp != null) { w.tag('SM'); a = w.n; w.s(0); w.s(I.smp); w.c(2); w.c(0); patchS(w, a); }
+  if (I.fm) {
+    // FM (OPN/OPM): ordem dos operadores do Furnace (registradores +0, +8, +4, +12 aparecem como 1, 2, 3, 4)
+    var F = I.fm, en = 0; F.ops.forEach(function (o, k) { if (!o.off) en |= 16 << k; });
+    w.tag('FM'); a = w.n; w.s(0);
+    w.c(en | 4); w.c(((F.alg & 7) << 4) | (F.fb & 7)); w.c(((F.ams & 3) << 3) | (F.fms & 7)); w.c(0x20); w.c(0);
+    F.ops.forEach(function (o) {
+      w.c(((o.dt & 7) << 4) | (o.mult & 15)); w.c(o.tl & 127); w.c(((o.rs & 3) << 6) | (o.ar & 31));
+      w.c((o.am ? 128 : 0) | (o.dr & 31)); w.c((2 << 5) | (o.d2r & 31)); w.c(((o.sl & 15) << 4) | (o.rr & 15));
+      w.c(o.ssg & 15); w.c(0);
+    });
+    patchS(w, a);
+  }
   if (I.sn) {
     var n = I.sn;
     w.tag('SN'); a = w.n; w.s(0);
@@ -98,7 +110,8 @@ function build(S) {
   w.s(S.ins.length); w.s(0); w.s(S.smp.length);
   w.i(pats.length);
   var k;
-  for (k = 0; k < 32; k++) w.c(k === 0 ? S.sysId : 0);
+  var SY = S.systems || [{ id: S.sysId, flags: S.flags }];
+  for (k = 0; k < 32; k++) w.c(k < SY.length ? SY[k].id : 0);
   for (k = 0; k < 32; k++) w.c(64);
   for (k = 0; k < 32; k++) w.c(0);
   var flagPtr = w.n; for (k = 0; k < 32; k++) w.i(0);
@@ -120,7 +133,7 @@ function build(S) {
   w.s(150); w.s(150);
   w.str(''); w.str(''); w.c(0); w.c(0); w.c(0); w.c(0);
   w.str(S.system || ''); w.str(''); w.str(''); w.str(''); w.str(''); w.str('');
-  w.f(1); w.f(0); w.f(1);
+  SY.forEach(function () { w.f(1); w.f(0); w.f(1); });
   w.i(0); w.c(1);
   for (k = 0; k < 8; k++) w.c(0);
   w.c(1); for (k = 0; k < 16; k++) w.c(k === 0 ? S.speed : 0);
@@ -128,7 +141,7 @@ function build(S) {
   var adirPtr = w.n; w.i(0); w.i(0); w.i(0);
   w.end(ib);
   for (k = 0; k < 3; k++) { w.patchI(adirPtr + k * 4, w.n); var ab = w.block('ADIR'); w.i(0); w.end(ab); }
-  if (S.flags) { w.patchI(flagPtr, w.n); var fbk = w.block('FLAG'); w.str(S.flags + '\n'); w.end(fbk); }
+  SY.forEach(function (y, j) { if (y.flags) { w.patchI(flagPtr + j * 4, w.n); var fbk = w.block('FLAG'); w.str(y.flags + '\n'); w.end(fbk); } });
   S.ins.forEach(function (I, j) { w.patchI(insPtr + j * 4, w.n); insBlock(w, I); });
   S.smp.forEach(function (s, j) { w.patchI(smpPtr + j * 4, w.n); sampleBlock(w, s); });
   pats.forEach(function (p, j) { w.patchI(patPtr + j * 4, w.n); var pb = w.block('PATN'); w.c(0); w.c(p.ch); w.s(p.idx); w.str(''); w.bytes(p.body); w.end(pb); });

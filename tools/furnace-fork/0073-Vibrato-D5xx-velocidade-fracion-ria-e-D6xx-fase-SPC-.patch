@@ -1,7 +1,7 @@
 From b046b9958f6024c875a9688b2fa0e76e151b13f7 Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Wed, 2 Dec 2026 15:46:15 -0300
-Subject: [PATCH 73/78] =?UTF-8?q?Vibrato:=20D5xx=20(velocidade=20fracion?=
+Subject: [PATCH 73/79] =?UTF-8?q?Vibrato:=20D5xx=20(velocidade=20fracion?=
  =?UTF-8?q?=C3=A1ria)=20e=20D6xx=20(fase);=20SPC:=20vibrato=20feito=20pelo?=
  =?UTF-8?q?=20driver=20($86/$87,=20tabelas=20no=20pool);=20constantes=20do?=
  =?UTF-8?q?=20driver=20no=20.asm?=

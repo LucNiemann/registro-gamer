@@ -1,0 +1,195 @@
+From 1b9eeabfde4dd7ac6f7f4c6dc9689a9d783200fc Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 21:30:39 -0300
+Subject: [PATCH 79/79] =?UTF-8?q?FM:=20efeito=20de=20TL=20(12-15xx)=20apli?=
+ =?UTF-8?q?cava=20o=20volume=20do=20canal=20no=20operador=20errado=20(KVS?=
+ =?UTF-8?q?=20com=20o=20=C3=ADndice=20da=20tela,=20n=C3=A3o=20o=20do=20reg?=
+ =?UTF-8?q?istrador);=20TX81Z:=20troca=20de=20algoritmo=20conferia=20o=20o?=
+ =?UTF-8?q?perador=20errado?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/engine/platform/arcade.cpp     | 2 +-
+ src/engine/platform/genesis.cpp    | 2 +-
+ src/engine/platform/genesisext.cpp | 2 +-
+ src/engine/platform/tx81z.cpp      | 4 ++--
+ src/engine/platform/ym2203.cpp     | 2 +-
+ src/engine/platform/ym2203ext.cpp  | 2 +-
+ src/engine/platform/ym2608.cpp     | 2 +-
+ src/engine/platform/ym2608ext.cpp  | 2 +-
+ src/engine/platform/ym2610.cpp     | 2 +-
+ src/engine/platform/ym2610b.cpp    | 2 +-
+ src/engine/platform/ym2610bext.cpp | 2 +-
+ src/engine/platform/ym2610ext.cpp  | 2 +-
+ 12 files changed, 13 insertions(+), 13 deletions(-)
+
+diff --git a/src/engine/platform/arcade.cpp b/src/engine/platform/arcade.cpp
+index e189dba..b79a1f0 100644
+--- a/src/engine/platform/arcade.cpp
++++ b/src/engine/platform/arcade.cpp
+@@ -783,7 +783,7 @@ int DivPlatformArcade::dispatch(DivCommand c) {
+       op.tl=c.value2;
+       if (!op.enable) {
+         rWrite(baseAddr+ADDR_TL,127|(op.ksr?128:0));
+-      } else if (KVS(c.chan,c.value)) {
++      } else if (KVS(c.chan,orderedOps[c.value])) {
+         rWrite(baseAddr+ADDR_TL,(127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127))|(op.ksr?128:0));
+       } else {
+         rWrite(baseAddr+ADDR_TL,op.tl|(op.ksr?128:0));
+diff --git a/src/engine/platform/genesis.cpp b/src/engine/platform/genesis.cpp
+index 8c27fbd..124e81d 100644
+--- a/src/engine/platform/genesis.cpp
++++ b/src/engine/platform/genesis.cpp
+@@ -1433,7 +1433,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+       if (isMuted[c.chan] || !op.enable) {
+         rWrite(baseAddr+ADDR_TL,127);
+       } else {
+-        if (KVS(c.chan,c.value)) {
++        if (KVS(c.chan,orderedOps[c.value])) {
+           rWrite(baseAddr+ADDR_TL,127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127));
+         } else {
+           rWrite(baseAddr+ADDR_TL,op.tl);
+diff --git a/src/engine/platform/genesisext.cpp b/src/engine/platform/genesisext.cpp
+index b14a510..622339a 100644
+--- a/src/engine/platform/genesisext.cpp
++++ b/src/engine/platform/genesisext.cpp
+@@ -269,7 +269,7 @@ int DivPlatformGenesisExt::dispatch(DivCommand c) {
+       op.tl=c.value2;
+       if (isOpMuted[ch] || !op.enable) {
+         rWrite(baseAddr+0x40,127);
+-      } else if (KVS(2,c.value)) {
++      } else if (KVS(2,orderedOps[c.value])) {
+         rWrite(baseAddr+0x40,127-VOL_SCALE_LOG_BROKEN(127-op.tl,opChan[ch].outVol&0x7f,127));
+       } else {
+         rWrite(baseAddr+0x40,op.tl);
+diff --git a/src/engine/platform/tx81z.cpp b/src/engine/platform/tx81z.cpp
+index e66b664..ba0fd80 100644
+--- a/src/engine/platform/tx81z.cpp
++++ b/src/engine/platform/tx81z.cpp
+@@ -805,7 +805,7 @@ int DivPlatformTX81Z::dispatch(DivCommand c) {
+       for (int i=0; i<4; i++) {
+         unsigned short baseAddr=chanOffs[c.chan]|opOffs[i];
+         DivInstrumentFM::Operator& op=chan[c.chan].state.op[i];
+-        if (KVS(c.chan,c.value)) {
++        if (KVS(c.chan,i)) {
+           rWrite(baseAddr+ADDR_TL,(127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127))|(op.ksr?128:0));
+         } else {
+           rWrite(baseAddr+ADDR_TL,op.tl|(op.ksr?128:0));
+@@ -844,7 +844,7 @@ int DivPlatformTX81Z::dispatch(DivCommand c) {
+       if (isMuted[c.chan] || !op.enable) {
+         rWrite(baseAddr+ADDR_TL,127|(op.ksr?128:0));
+       } else {
+-        if (KVS(c.chan,c.value)) {
++        if (KVS(c.chan,orderedOps[c.value])) {
+           rWrite(baseAddr+ADDR_TL,(127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127))|(op.ksr?128:0));
+         } else {
+           rWrite(baseAddr+ADDR_TL,op.tl|(op.ksr?128:0));
+diff --git a/src/engine/platform/ym2203.cpp b/src/engine/platform/ym2203.cpp
+index 6060fa2..f09bc7b 100644
+--- a/src/engine/platform/ym2203.cpp
++++ b/src/engine/platform/ym2203.cpp
+@@ -980,7 +980,7 @@ int DivPlatformYM2203::dispatch(DivCommand c) {
+       if (isMuted[c.chan] || !op.enable) {
+         rWrite(baseAddr+ADDR_TL,127);
+       } else {
+-        if (KVS(c.chan,c.value)) {
++        if (KVS(c.chan,orderedOps[c.value])) {
+           rWrite(baseAddr+ADDR_TL,127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127));
+         } else {
+           rWrite(baseAddr+ADDR_TL,op.tl);
+diff --git a/src/engine/platform/ym2203ext.cpp b/src/engine/platform/ym2203ext.cpp
+index 9e09e6c..e99d6ee 100644
+--- a/src/engine/platform/ym2203ext.cpp
++++ b/src/engine/platform/ym2203ext.cpp
+@@ -221,7 +221,7 @@ int DivPlatformYM2203Ext::dispatch(DivCommand c) {
+       op.tl=c.value2;
+       if (isOpMuted[ch] || !op.enable) {
+         rWrite(baseAddr+0x40,127);
+-      } else if (KVS(2,c.value)) {
++      } else if (KVS(2,orderedOps[c.value])) {
+         rWrite(baseAddr+0x40,127-VOL_SCALE_LOG_BROKEN(127-op.tl,opChan[ch].outVol&0x7f,127));
+       } else {
+         rWrite(baseAddr+0x40,op.tl);
+diff --git a/src/engine/platform/ym2608.cpp b/src/engine/platform/ym2608.cpp
+index ee32026..788dd5f 100644
+--- a/src/engine/platform/ym2608.cpp
++++ b/src/engine/platform/ym2608.cpp
+@@ -1472,7 +1472,7 @@ int DivPlatformYM2608::dispatch(DivCommand c) {
+       if (isMuted[c.chan] || !op.enable) {
+         rWrite(baseAddr+ADDR_TL,127);
+       } else {
+-        if (KVS(c.chan,c.value)) {
++        if (KVS(c.chan,orderedOps[c.value])) {
+           rWrite(baseAddr+ADDR_TL,127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127));
+         } else {
+           rWrite(baseAddr+ADDR_TL,op.tl);
+diff --git a/src/engine/platform/ym2608ext.cpp b/src/engine/platform/ym2608ext.cpp
+index 48e0332..d0966fe 100644
+--- a/src/engine/platform/ym2608ext.cpp
++++ b/src/engine/platform/ym2608ext.cpp
+@@ -256,7 +256,7 @@ int DivPlatformYM2608Ext::dispatch(DivCommand c) {
+       op.tl=c.value2;
+       if (isOpMuted[ch] || !op.enable) {
+         rWrite(baseAddr+0x40,127);
+-      } else if (KVS(2,c.value)) {
++      } else if (KVS(2,orderedOps[c.value])) {
+         rWrite(baseAddr+0x40,127-VOL_SCALE_LOG_BROKEN(127-op.tl,opChan[ch].outVol&0x7f,127));
+       } else {
+         rWrite(baseAddr+0x40,op.tl);
+diff --git a/src/engine/platform/ym2610.cpp b/src/engine/platform/ym2610.cpp
+index 30ee311..a4fda10 100644
+--- a/src/engine/platform/ym2610.cpp
++++ b/src/engine/platform/ym2610.cpp
+@@ -1407,7 +1407,7 @@ int DivPlatformYM2610::dispatch(DivCommand c) {
+       if (isMuted[c.chan] || !op.enable) {
+         rWrite(baseAddr+ADDR_TL,127);
+       } else {
+-        if (KVS(c.chan,c.value)) {
++        if (KVS(c.chan,orderedOps[c.value])) {
+           rWrite(baseAddr+ADDR_TL,127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127));
+         } else {
+           rWrite(baseAddr+ADDR_TL,op.tl);
+diff --git a/src/engine/platform/ym2610b.cpp b/src/engine/platform/ym2610b.cpp
+index 68dcb07..931a19f 100644
+--- a/src/engine/platform/ym2610b.cpp
++++ b/src/engine/platform/ym2610b.cpp
+@@ -1476,7 +1476,7 @@ int DivPlatformYM2610B::dispatch(DivCommand c) {
+       if (isMuted[c.chan] || !op.enable) {
+         rWrite(baseAddr+ADDR_TL,127);
+       } else {
+-        if (KVS(c.chan,c.value)) {
++        if (KVS(c.chan,orderedOps[c.value])) {
+           rWrite(baseAddr+ADDR_TL,127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127));
+         } else {
+           rWrite(baseAddr+ADDR_TL,op.tl);
+diff --git a/src/engine/platform/ym2610bext.cpp b/src/engine/platform/ym2610bext.cpp
+index 3d20281..5a9fe10 100644
+--- a/src/engine/platform/ym2610bext.cpp
++++ b/src/engine/platform/ym2610bext.cpp
+@@ -252,7 +252,7 @@ int DivPlatformYM2610BExt::dispatch(DivCommand c) {
+       op.tl=c.value2;
+       if (isOpMuted[ch] || !op.enable) {
+         rWrite(baseAddr+0x40,127);
+-      } else if (KVS(2,c.value)) {
++      } else if (KVS(2,orderedOps[c.value])) {
+         rWrite(baseAddr+0x40,127-VOL_SCALE_LOG_BROKEN(127-op.tl,opChan[ch].outVol&0x7f,127));
+       } else {
+         rWrite(baseAddr+0x40,op.tl);
+diff --git a/src/engine/platform/ym2610ext.cpp b/src/engine/platform/ym2610ext.cpp
+index f21f70b..a981551 100644
+--- a/src/engine/platform/ym2610ext.cpp
++++ b/src/engine/platform/ym2610ext.cpp
+@@ -252,7 +252,7 @@ int DivPlatformYM2610Ext::dispatch(DivCommand c) {
+       op.tl=c.value2;
+       if (isOpMuted[ch] || !op.enable) {
+         rWrite(baseAddr+0x40,127);
+-      } else if (KVS(2,c.value)) {
++      } else if (KVS(2,orderedOps[c.value])) {
+         rWrite(baseAddr+0x40,127-VOL_SCALE_LOG_BROKEN(127-op.tl,opChan[ch].outVol&0x7f,127));
+       } else {
+         rWrite(baseAddr+0x40,op.tl);
+-- 
+2.43.0
+

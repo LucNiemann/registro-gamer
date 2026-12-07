@@ -49,7 +49,9 @@
     opm:   { ins: 'fm', it: 33, nOff: 48, vmax: 127, vol: fmVol, pan: 'fm' },
     opl:   { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75), pan: null },
     opll:  { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3), pan: null },
-    sn:    { ins: 'psg', it: 0, nOff: 24, vmax: 15, vol: snVol, early: 1 },
+    // early: 0 — o Furnace atual escreve o SN no mesmo tique da nota e o leitor registra a nota na hora certa; adiantar um
+    // quadro deixava todas as notas do PSG 1 tique antes (ida e volta do Mega Drive: 17 ms a 60 Hz, arpejo fora de fase a 250 Hz)
+    sn:    { ins: 'psg', it: 0, nOff: 24, vmax: 15, vol: snVol, early: 0 },
     ay:    { ins: 'psg', it: 6, nOff: 48, vmax: 15, vol: dbV(15, 1.5) },
     ay8930:{ ins: 'psg', it: 7, nOff: 48, vmax: 31, vol: dbV(31, 0.75) },
     gb:    { ins: 'psg', it: 2, nOff: 48, vmax: 15, vol: linV(15) },
@@ -293,6 +295,16 @@
   }
   // corpo de um instrumento (tipo + blocos); usado no .fui e dentro do .fur
   // x: { it: tipo do Furnace, wave: índice da wavetable, smp: índice do sample, vmax }
+  // RG: envelopes do PSG são gravados a res.envHz passos/s; o macro do Furnace anda 1 passo por tique da música. Com
+  // tique diferente (ex.: música detectada a 120 Hz, envelope gravado a 60) o macro tocava 2x mais rápido e a nota
+  // acabava antes (Gauntlet IV no Mega Drive): reamostra para o tique
+  var envScale = 1;
+  function envRs(a) {
+    if (!a || envScale === 1 || !a.length) return a;
+    var n = Math.max(1, Math.round(a.length * envScale)), o = [];
+    for (var k = 0; k < n; k++) o.push(a[Math.min(a.length - 1, Math.floor(k / envScale))]);
+    return o;
+  }
   function insBody(w, t, name, x) {
     x = x || {};
     var a;
@@ -362,17 +374,21 @@
       }
       if (type === 17) { w.tag('N1'); a = w.n; w.s(0); w.i(x.wave != null ? x.wave : -1); w.c(t.np ? t.np.pos : 0); w.c(t.np ? Math.min(252, t.np.len) : 32); w.c(1); w.c(0); patchS(w, a); }
       var vmax = x.vmax || (type === 5 ? 31 : type === 7 ? 31 : type === 15 ? 32 : 15); // PC Engine e AY8930: 0 a 31; FDS: 0 a 32
-      var vols = (t.env || [1]).slice(0, 255).map(function (v) { return Math.max(0, Math.min(vmax, Math.round(v * vmax))); });
+      // SN76489: volume em passos de 2 dB (o macro do Furnace soma em dB com o da coluna); antes era linear e o
+      // decaimento saía rápido demais (ida e volta do Mega Drive, coluna de volume F a 0)
+      var vols = envRs(t.env || [1]).slice(0, 255).map(function (v) { return t.chipKind === 'sn' ? snVol(v) : Math.max(0, Math.min(vmax, Math.round(v * vmax))); });
       while (vols.length > 1 && vols[vols.length - 1] === vols[vols.length - 2]) vols.pop();
       var mac = [];
       if (!(vols.length === 1 && vols[0] === vmax)) mac.push([0, vols]);
       if (t.wave === 'pulse' && (t.chipKind === 'nes' || t.chipKind === 'gb' || t.chipKind === 'ay8930' || t.chipKind === 'vrc6')) {
         var a89 = t.chipKind === 'ay8930', v6 = t.chipKind === 'vrc6';  // AY8930: largura do pulso de 0 a 8 vai no macro EX1 do Furnace; VRC6: 0 a 7
-        var d = (t.duty || []).slice(0, 255).map(function (v) { return v < 0 ? (a89 ? 4 : v6 ? 7 : 2) : (a89 ? Math.min(8, v) : v6 ? v & 7 : v & 3); });
+        var d = envRs(t.duty || []).slice(0, 255).map(function (v) { return v < 0 ? (a89 ? 4 : v6 ? 7 : 2) : (a89 ? Math.min(8, v) : v6 ? v & 7 : v & 3); });
         while (d.length > 1 && d[d.length - 1] === d[d.length - 2]) d.pop();
         if (d.length) mac.push([a89 ? 5 : 2, d]);
       }
-      if (t.wave === 'noise' && (t.chipKind === 'sn' || t.chipKind === 'nes')) mac.push([2, [t.nmode === 'periodic' ? (t.chipKind === 'sn' ? 0 : 1) : (t.chipKind === 'sn' ? 1 : 0)]]);
+      // SN76489: o macro "duty" é o modo inteiro do ruído (bit 0 = branco, bit 1 = usa a frequência do canal 3); sem o
+      // bit 1 o macro desfazia o 20 1x da nota (ruído na frequência do canal 3 virava taxa fixa)
+      if (t.wave === 'noise' && (t.chipKind === 'sn' || t.chipKind === 'nes')) mac.push([2, [(t.nmode === 'periodic' ? (t.chipKind === 'sn' ? 0 : 1) : (t.chipKind === 'sn' ? 1 : 0)) | (t.chipKind === 'sn' && t.c3 ? 2 : 0)]]);
       if (x.wave != null && type !== 17) mac.push([3, [x.wave]]);
       if (type === 20) mac.push([3, [t.wave === 'noise' ? (t.nmode === 'periodic' ? 2 : 0) : 5]]); // POKEY: 5 = tom puro
       if (type === 6 || type === 7) mac.push([3, [t.wave === 'noise' ? 2 : 1]]);                      // AY: 1 = tom, 2 = ruído
@@ -694,6 +710,12 @@
     // (ex.: Warp Room do Crash 3 roda a 50 Hz; a 60 Hz as notas tremiam até 8 ms).
     var hzPhase = 0;
     if (!opts.hz && res.psfOwnHz) hz = res.psfOwnHz;   // PSF do exportador do Tracker: a taxa vem na etiqueta
+    else if (!opts.hz && res.rateHz > 60 && res.rateHz <= 300 && res.midi && res.midi.events && (function () {
+      // VGM do Furnace em tique rápido: o campo "rate" do cabeçalho é o tique; vale se as escritas caem nessa grade
+      var tsR = [], lr = -1;
+      res.midi.events.forEach(function (e) { if (e.k !== 'on' && e.k !== 'pitch' && e.k !== 'vol' && e.k !== 'off') return; var tw = e.t / 44100; if (Math.abs(tw - lr) > 0.0001) tsR.push(tw); lr = tw; });
+      return tsR.length >= 20 && hzFit(tsR, res.rateHz).fit >= 0.75;
+    })()) hz = res.rateHz;
     else if (!opts.hz && res.midi && res.midi.events) {
       var det = detectHz(res.midi.events, hz);
       if (det) { hz = det.hz; hzPhase = det.phase; }
@@ -731,6 +753,7 @@
       }
     }
     var spt = 44100 / hz;
+    envScale = res.envHz ? hz / res.envHz : 1; if (Math.abs(envScale - 1) < 0.01) envScale = 1;
     var pcmData = (typeof RGVGM !== 'undefined' && RGVGM.pcmData) ? RGVGM.pcmData : function () { return null; };
     var pcmBrr = (typeof RGVGM !== 'undefined' && RGVGM.pcmBrr) ? RGVGM.pcmBrr : function () { return null; };
 
@@ -862,7 +885,7 @@
       // PSG
       if (t.type !== 'psg') return null;
       var wi = t.wave === 'wave' && !fam.lynx ? waveIdx(t) : null;
-      key = 'g' + fam.it + '|' + t.wave + '|' + t.nmode + '|' + (wi == null ? '' : wi) + '|' + (t.mk && fam.lynx ? t.mk.duty + ':' + t.mk.lfsr : '') + '|' + (t.env || []).map(function (v) { return Math.round(v * fam.vmax); }).join(',') + '|' + (t.duty || []).join(',');
+      key = 'g' + fam.it + '|' + t.wave + '|' + t.nmode + (t.c3 ? ':c3' : '') + '|' + (wi == null ? '' : wi) + '|' + (t.mk && fam.lynx ? t.mk.duty + ':' + t.mk.lfsr : '') + '|' + (t.env || []).map(function (v) { return Math.round(v * fam.vmax); }).join(',') + '|' + (t.duty || []).join(',');
       if (insBy[key] == null) {
         insBy[key] = insList.length;
         // Lynx: o som vem do LFSR (realimentação no macro de duty, valor inicial no EX1), não de uma wavetable
@@ -876,7 +899,7 @@
     function hitIns(id) {
       if (hitSmp[id] != null) return hitSmp[id];
       var p = res.pcm && res.pcm[id]; if (!p) return (hitSmp[id] = null);
-      var si = addSample('dac:' + id, function () { return { data: p.data, rate: p.rate, c4: p.rate, u8: true, loop: -1, name: tr('Bateria ', 'Drum ') + (smpList.length + 1) }; });
+      var si = addSample('dac:' + id, function () { return { data: p.data, rate: p.rate, c4: p.rate, u8: true, loop: p.loop ? 0 : -1, name: tr('Bateria ', 'Drum ') + (smpList.length + 1) }; });
       hitSmp[id] = insList.length; insList.push({ t: null, name: tr('Bateria ', 'Drum ') + (cnt.dac = (cnt.dac || 0) + 1), x: { kind: 'smp', it: 4, smp: si } });
       return hitSmp[id];
     }
@@ -1083,7 +1106,10 @@
       for (var cand = maxCand; cand >= 2; cand--) {
         var Gc = prepG([cand]), p = bestPhase(Gc);
         if (opts.dbgRows) console.log('R', cand, 'col', collisions(Gc, p), '/', (nOn * 0.004).toFixed(1), 'cont', contLoss(cand, p), '/', contLim, 'nCont', nCont, 'cont1', cont1);
-        if (collisions(Gc, p) <= nOn * 0.004 && contLoss(cand, p) <= contLim && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
+        // modo fiel: nenhuma nota pode cair na mesma linha de outra (a 2ª sumiria); antes aceitava 0,4% (Thunder Force IV
+        // perdia notas do PSG com linha de 4 quadros). "Para editar" continua aceitando; música longa demais para 1 quadro
+        // por linha (mais de 65536) também (Wolfenstein 3-D, Going After Hitler)
+        if (collisions(Gc, p) <= (rowMode === 'fiel' && totalF <= 256 * 256 ? 0 : nOn * 0.004) && contLoss(cand, p) <= contLim && Math.ceil(totalF / cand) <= 256 * 256) { R = cand; break; }
       }
       G = prepG([R]);
       // linha fracionária: só se deixa bem menos notas fora do começo da linha
@@ -1252,9 +1278,60 @@
       if (oc > 0) { r = (r >> oc) + ((r >> (oc - 1)) & 1); d = (d >> oc) + ((d >> (oc - 1)) & 1); } else if (oc < 0) return 0x3fff;
       return r + ((d * fi) >> 7);
     }
+    // SN76489: o Furnace tira o período de uma tabela (12 semitons numa oitava alta, deslocada com arredondamento e
+    // interpolada linearmente pelo E5) e, nas notas mais agudas (período < 16), usa a "easy noise" (1 período por
+    // semitom). A nota e o E5 saem da mesma conta ao contrário, para dar o período original exato (Mega Drive, ida e volta)
+    var snTabs = {}, snOn = false;
+    function snTab(clk, div) {
+      var key = clk + ':' + div; if (snTabs[key]) return snTabs[key];
+      var sh = 0, i;
+      while (sh < 14) { if (Math.round(clk / (27.5 * Math.pow(2, ((sh - 4) * 12 + 3) / 12)) / div) <= 0x3ff) break; sh++; }
+      var p = [], d = [];
+      for (i = 0; i <= 12; i++) p.push(Math.round(clk / (27.5 * Math.pow(2, (i + (sh - 5) * 12 + 3) / 12)) / div));
+      for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
+      var thr = Math.round(128 * 12 * Math.log2((clk / (16 * div)) / 27.5)) - 384 + 64 + 60 * 128;
+      return (snTabs[key] = { p: p, d: d, sh: sh, thr: thr });
+    }
+    function snGet(T, off) {
+      if (off > T.thr) { var ez = ((16 << 7) - (off - T.thr)) >> 7; return ez < 0 ? 0 : ez; }
+      var co = Math.max(0, off >> 7), fi = off & 127, ix = co % 12, oc = Math.floor(co / 12) - T.sh, r = T.p[ix], d = T.d[ix];
+      if (oc > 0) { r = (r >> oc) + ((r >> (oc - 1)) & 1); d = (d >> oc) + ((d >> (oc - 1)) & 1); } else if (oc < 0) return 0x3ff;
+      var v = r + ((d * fi) >> 7); return v > 1023 ? 1023 : v < 0 ? 0 : v;
+    }
+    // YM2612 (FM do Mega Drive): no modo linear o Furnace faz fnum = round(440·2^((nota·128+E5+384-7680)/1536)·9437184/
+    // relógio), desloca pelo bloco da oitava (truncando) e ajusta nas fronteiras. A nota e o E5 saem da mesma conta ao
+    // contrário, para dar a frequência original (antes ficava 1-3 cents fora em toda música de Mega Drive)
+    var fmOn = false, chSys = [];
+    L.sys.forEach(function (sy) { for (var k = 0; k < sy.n; k++) chSys.push(sy.id); });
+    function fmOut(off) {
+      var clk = 315000000 / 88 * 15 / 7, fb = 9437184, r = fb / clk;
+      var bf = Math.round(440 * Math.pow(2, (off + 384 - 7680) / 1536) * r);
+      var bb = Math.trunc(440 * Math.pow(2, 0.25) * r), bt = Math.trunc(880 * Math.pow(2, 0.25) * r);
+      while (bt > 2047) { bt >>= 1; bb >>= 1; }
+      var blk = Math.trunc(((off >> 7) - 60) / 12); if (blk < 0) blk = 0; if (blk > 7) blk = 7;
+      bf >>= blk; if (bf < 0) bf = 0;
+      while (bf > 0 && bf < bb && blk > 0) { bf <<= 1; blk--; }
+      if (bf > bt) { while (blk < 7 && bf > bt) { bf >>= 1; blk++; } if (bf > 2047) bf = 2047; }
+      return bf * Math.pow(2, blk);
+    }
     var splitPitch0 = splitPitch;
     splitPitch = function (n) {
       var q = splitPitch0(n);
+      if (fmOn && !(typeof self !== 'undefined' && self.RG_NOFMTAB)) {
+        var wantF = 440 * Math.pow(2, (n - 69) / 12) * 2097152 * 144 / (315000000 / 88 * 15 / 7), off0 = ((q.b + st.nOff) << 7) + q.f, bo = off0, be2 = 1e9;
+        for (var oo = off0 - 12; oo <= off0 + 12; oo++) { var ev2 = Math.abs(fmOut(oo) / wantF - 1) * 1e6 + Math.abs(oo - off0) * 1e-3; if (ev2 < be2) { be2 = ev2; bo = oo; } }
+        var fo = bo - ((q.b + st.nOff) << 7);
+        if (fo >= -127 && fo <= 127) return { b: q.b, f: fo };
+        return q;
+      }
+      if (snOn && !st.snFixed && !(typeof self !== 'undefined' && self.RG_NOPTAB)) {
+        var Ts = snTab(3579545, 64), wantP = Math.round(3579545 / (32 * 440 * Math.pow(2, (n - 69) / 12))), bs = q, bsE = 1e9, q0 = q.b * 128 + q.f;
+        for (var bb = q.b - 1; bb <= q.b + 1; bb++) for (var ff = -127; ff <= 127; ff++) {
+          var Pp = snGet(Ts, ((bb + st.nOff) << 7) + ff), er2 = Math.abs(Pp - wantP) * 1e6 + Math.abs(bb * 128 + ff - q0);
+          if (er2 < bsE) { bsE = er2; bs = { b: bb, f: ff }; }
+        }
+        return bs;
+      }
       if (!snesOn || !snesC4 || (typeof self !== 'undefined' && self.RG_NOPTAB)) return q;
       var T = snesTab(snesC4), want = 4096 * (snesC4Real / (F.psx ? 44100 : 32000)) * Math.pow(2, (n - 60) / 12), best = q, be = 1e9;
       for (var f = Math.max(-127, q.f - 12); f <= Math.min(127, q.f + 12); f++) {
@@ -1267,7 +1344,8 @@
     for (c = 0; c < L.chans; c++) {
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
       splitExact = isPCM;
-      snesOn = F.pan === 'lr'; snesC4 = 0;
+      snesOn = F.pan === 'lr'; snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
+      fmOn = F === FAM.fm && chSys[c] === 0x83;
       var isAY = F === FAM.ay || F === FAM.ay8930;
       // no Furnace o PSG (SN76489) soa 2 oitavas acima do FM para a mesma nota escrita (convenção herdada do DefleMask):
       // escreve 2 oitavas abaixo para soar na altura original
@@ -1280,7 +1358,7 @@
         var P = pos(F.early && x.f > 0 ? x.f - 1 : x.f);
         if (P.r > lastRow) return;
         var l = rows.get(P.r); if (!l) rows.set(P.r, l = []);
-        l.push({ e: x.e, d: P.d, ins: x.ins });
+        l.push({ e: x.e, d: P.d, ins: x.ins, f: x.f });
       });
       var keys = Array.from(rows.keys()).sort(function (a, b) { return a - b; });
       var carry = { pitch: null, vol: null };
@@ -1321,7 +1399,12 @@
             st.G = G; st.nOff = G.nOff; st.add = 0;
             // sample da nota (para a afinação exata do SNES)
             if (F.pan === 'lr' && ins != null && insList[ins] && insList[ins].x.smp != null && smpList[insList[ins].x.smp]) { var sm0 = smpList[insList[ins].x.smp]; snesC4Real = sm0.c4 || sm0.rate; snesC4 = Math.round(snesC4Real * 8363 / 8372); }
-            if (e.k === 'hit') { n = 60; }
+            if (e.k === 'hit') {
+              n = 60;
+              // DAC por stream: a taxa do disparo é a altura (C-4 = taxa do sample)
+              var hp = e.rate && res.pcm && res.pcm[e.id];
+              if (hp && hp.rate && Math.abs(e.rate - hp.rate) > hp.rate * 0.003) n = 60 + 12 * Math.log2(e.rate / hp.rate);
+            }
             else {
               var tb = e.tb;
               if (isPCM || G !== F) {
@@ -1362,6 +1445,7 @@
                 vol = isEnv ? F.vol(e0 > 0.01 ? Math.min(1, e.v / e0) : e.v) : F.vol(e.v);
               }
             }
+            st.snFixed = fixedNoise;
             var p = splitPitch(n);
             cl.note = clampNote(p.b + (fixedNoise ? 48 : st.nOff)); cl.ins = ins; if (vol >= 0) { cl.vol = vol; st.vol = vol; }
             cl.d = d;
@@ -1372,18 +1456,23 @@
             else if (drum && st.fine !== 0 && isPCM) { cl.fx[0xE5] = 0x80; st.fine = 0; }
             if (st.leg) { cl.fx[0xEA] = 0; st.leg = false; }
             if (st.porta) { cl.fx[0x03] = 0; st.porta = false; }   // nota nova: desliga o portamento (senão ela deslizaria)
+            // FM (OPN): o Furnace só recarrega o instrumento quando o número muda; com o mesmo instrumento, o que um
+            // efeito mudou (feedback, TL, envelope...) continua valendo na nota nova: volta ao valor do instrumento
+            if (e.fxBase && st.insCur === ins) for (var fk0 in st.fx) if (e.fxBase[fk0] != null && st.fx[fk0] !== e.fxBase[fk0]) cl.fx[fk0] = e.fxBase[fk0];
+            st.insCur = ins;
             st.fx = {};   // o instrumento da nota redefine ruído/eco/modulação/inversão
             if (F.pan && e.pan != null && e.k !== 'hit') {
               if (F.pan === 'lr') setPanLR(cl, e.pan, e.lr);
               else { var pv = F.pan === 'fm' ? panOf(e.pan) : panPcm(e.pan); if (pv !== st.pan) { cl.fx[0x08] = pv; st.pan = pv; } }
             }
-            if (e.tb && e.tb.type === 'fm' && e.tb.lfo != null && F === FAM.fm) {
+            if (!e.fxBase && e.tb && e.tb.type === 'fm' && e.tb.lfo != null && F === FAM.fm) {
               var lv = e.tb.lfo < 0 ? 0 : 0x10 | (e.tb.lfo & 7);
               if (lv !== lfoNow) { cl.fx[0x10] = lv; lfoNow = lv; }
             }
             // bateria de sample no SNES: a altura pode mudar depois (eventos 'pitch' com drum), relativa a C-4
             st.note = drum && !(F.pan === 'lr' && G.ins === 'smp' && !G.fixed) ? -1 : p.b; seenOn = true; lastPitch = null; lastVol = null;
             st.playing = true;
+            st.onF = x.f; st.envLen = isEnv && e.tb && e.tb.env && e.tb.env.length ? Math.round(e.tb.env.length * envScale) : 0; st.envLast = st.envLen ? e.tb.env[st.envLen - 1] : 1;
           } else if (e.k === 'off') {
             // SNES: fim de sample sem loop sem KEY OFF do jogo: a voz já cala sozinha; não escreve OFF
             if (e.auto && F.pan === 'lr') return;
@@ -1399,9 +1488,15 @@
               if (d) cl.fx[0xED] = d;
             }
           } else if (e.k === 'vol') {
-            // no PSG o envelope do timbre (macro de volume) já faz essas mudanças durante a nota
-            if (isEnv && st.playing) return;
-            var v2 = (st.G || F).vol(e.v); if (v2 < 0) return;
+            // no PSG o envelope do timbre (macro de volume) já faz essas mudanças durante a nota; depois do último passo
+            // do macro o volume volta a valer pela coluna, relativo a esse último passo (o macro guarda até 90 passos: a
+            // 250 Hz são só 0,36 s e o resto da queda se perdia; ida e volta do Mega Drive, coluna de volume F a 0)
+            var vRel = e.v;
+            if (isEnv && st.playing) {
+              if (!st.envLen || x.f == null || x.f - st.onF < st.envLen) return;
+              vRel = st.envLast > 0.001 ? Math.min(1, e.v / st.envLast) : e.v;
+            }
+            var v2 = (st.G || F).vol(vRel); if (v2 < 0) return;
             // S-DSP: o crescendo do driver muda o volume várias vezes por linha; vale o volume do meio da linha
             // (o 1º da linha atrasava a subida e a voz soava ~7% mais baixa)
             if (F.pan === 'lr' && hasVol && !seenOn && !hasOn && d * 2 < rowLen) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } lastVol = null; }
@@ -1562,7 +1657,7 @@
           if (mask & 1) pw.c(x.note);
           if (mask & 2) pw.c(x.ins);
           if (mask & 4) pw.c(x.vol);
-          codes.forEach(function (cd) { pw.c(cd); pw.c(x.fx[cd]); });
+          codes.forEach(function (cd) { pw.c(cd & 0xFF); pw.c(x.fx[cd]); });   // chave > 0xFF: mesmo efeito em outro operador (16xy, 50-55xy)
         }
         pw.c(0xFF);
         var body = pw.out(), key = Array.prototype.join.call(body, ',');

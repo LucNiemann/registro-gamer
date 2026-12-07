@@ -277,6 +277,7 @@ M	src/engine/filePlayer.h
 M	src/engine/macroInt.cpp
 M	src/engine/pitchTable.cpp
 M	src/engine/platform/amiga.h
+M	src/engine/platform/arcade.cpp
 M	src/engine/platform/ay.cpp
 M	src/engine/platform/ay.h
 M	src/engine/platform/es5506.cpp
@@ -285,6 +286,7 @@ M	src/engine/platform/fds.cpp
 M	src/engine/platform/fds.h
 M	src/engine/platform/genesis.cpp
 M	src/engine/platform/genesis.h
+M	src/engine/platform/genesisext.cpp
 M	src/engine/platform/mmc5.cpp
 M	src/engine/platform/mmc5.h
 M	src/engine/platform/n163.cpp
@@ -301,11 +303,18 @@ M	src/engine/platform/sms.cpp
 M	src/engine/platform/sms.h
 M	src/engine/platform/snes.cpp
 M	src/engine/platform/snes.h
+M	src/engine/platform/tx81z.cpp
 M	src/engine/platform/vrc6.cpp
 M	src/engine/platform/vrc6.h
+M	src/engine/platform/ym2203.cpp
+M	src/engine/platform/ym2203ext.cpp
 M	src/engine/platform/ym2608.cpp
 M	src/engine/platform/ym2608.h
 M	src/engine/platform/ym2608ext.cpp
+M	src/engine/platform/ym2610.cpp
+M	src/engine/platform/ym2610b.cpp
+M	src/engine/platform/ym2610bext.cpp
+M	src/engine/platform/ym2610ext.cpp
 M	src/engine/playback.cpp
 A	src/engine/rgBT.cpp
 A	src/engine/rgDn.cpp
