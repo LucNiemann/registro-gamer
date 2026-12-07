@@ -68,7 +68,7 @@ Build web: `emcmake cmake` + `emmake make furnace` → copiar `furnace.js` e `fu
 - **AY** (ROM → "ZX Spectrum AY"): ay.cpp + aydrv.asm (Z80 em $4100, pilha logo abaixo). ZXAYEMUL v3, um AY,
   períodos convertidos para 1773400 Hz, mesmo esquema de passos do KSS a 50 Hz. Registro até $FFFF (~48 KB).
   11/11 demos de AY-3-8910 cabem: 0,95-0,99 no gme. Se não couber, o erro sugere VGM ou KSS.
-- Player: .hes vai para o Game Music Emu (chip-players.js aceita "hes"); .kss continua no NEZplug; .ay já tocava.
+- Player: .hes vai para o Game Music Emu (o motor do player aceita "hes"); .kss continua no NEZplug; .ay já tocava.
   Gadget do PC aceita .hes (o do celular já aceitava). Studio mostra HES / KSS / AY nos formatos de volta.
 - Traduções em po/pt_BR.po.
 

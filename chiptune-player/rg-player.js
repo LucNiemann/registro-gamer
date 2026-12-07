@@ -1807,7 +1807,7 @@
   window.RG = { measure: measureTrack, state: function () { return { cur: cur, ring: { rendered: ring.rendered, played: ring.played, under: ring.under }, ctx: ctx && ctx.state }; },
                 level: function () { if (!analyser) return 0; var b = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(b); var s = 0; for (var i = 0; i < b.length; i++) s += b[i] * b[i]; return Math.sqrt(s / b.length); } };
 
-  // Remove o service worker antigo (ele redirecionava o chip-core.wasm para um arquivo inexistente)
+  // Remove o service worker antigo (ele redirecionava o motor antigo para um arquivo inexistente)
   try {
     if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); });
   } catch (e) {}
