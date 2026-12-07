@@ -1619,6 +1619,16 @@ var RGVGM = (function () {
     }
     // LFO do OPN (0x22) é do chip todo: vai como efeito global 10xy (o Furnace começa com ele ligado, 0x22 = 8)
     function fmLfo(chip, id, tt) {
+      // RG: YM2151: LFO (velocidade 17xx, forma 18xx, profundidade AM 1Exx e PM 1Fxx) e ruído do canal 8 (10xx), na ordem do tempo
+      if (chip.kind === 'opm') {
+        var R1 = chip.regs[0], ls = chip.lfoSentO || (chip.lfoSentO = {});
+        [[0x17, R1[0x18]], [0x18, R1[0x1B] & 3], [0x1E, chip.amd || 0], [0x1F, chip.pmd || 0]].forEach(function (x) {
+          if (ls[x[0]] !== x[1]) { ls[x[0]] = x[1]; REC.push({ c: id, t: tt, k: 'fx', fx: x[0], v: x[1], g: 1 }); }
+        });
+        var nz = R1[0x0F] & 0x80 ? (R1[0x0F] & 0x1F) + 1 : 0;
+        if (ls.nz !== nz) { ls.nz = nz; REC.push({ c: chip.chip + ' · FM 8', t: tt, k: 'fx', fx: 0x10, v: nz }); }
+        return;
+      }
       if (chip.kind !== 'opn' || /2203/.test(chip.chip)) return;
       var l = chip.regs[0][0x22], lv = (l & 8) ? 0x10 | (l & 7) : 0;
       if (lv !== chip.lfoSent) { chip.lfoSent = lv; REC.push({ c: id, t: tt, k: 'fx', fx: 0x10, v: lv, g: 1 }); }
@@ -3146,7 +3156,8 @@ var RGVGM = (function () {
       // banco: bits do registrador 0x86 (máscara e deslocamento vêm do cabeçalho)
       spcm.bshift = (spcm.ifr & 0x0F) || 12; spcm.bmask = 0x70 | ((spcm.ifr >> 16) & 0xFC);
     }
-    function spcmRate(c) { return spcm.clock / 128 * spcm.r[0x07 + 8 * c] / 128; }
+    // (o endereço anda em 8.8: cada saída, a cada 128 ciclos, soma delta/256 — com /128 todo sample saía uma oitava acima)
+    function spcmRate(c) { return spcm.clock / 128 * spcm.r[0x07 + 8 * c] / 256; }
     function spcmWrite(a, d) {
       a &= 0x7FF; if (a >= 0x100) return;
       var old = spcm.r[a]; spcm.r[a] = d;
@@ -3167,10 +3178,24 @@ var RGVGM = (function () {
             return { data: out, loop: loops && lp >= st && lp < en ? lp - st : -1 };
           }, spcm.clock / 128);
           var vl = spcm.r[0x02 + 8 * c] & 0x7F, vr = spcm.r[0x03 + 8 * c] & 0x7F;
-          spcm.ch[c].keyOn(s, spcmRate(c), Math.max(vl, vr) / 127, vl + vr ? Math.round(64 + 63 * (vr - vl) / (vl + vr)) : 64);
+          spcm.ch[c].keyOn(s, Math.max(spcmRate(c), spcm.clock / 128 / 1024), Math.max(vl, vr) / 127, vl + vr ? Math.round(64 + 63 * (vr - vl) / (vl + vr)) : 64);
+          // RG: L e R exatos (o SegaPCM tem volume independente em cada lado)
+          var sle = spcm.ch[c].lastEv; if (sle && sle.t === t) { sle.lr = [vl, vr]; sle.raw = spcm.r[0x07 + 8 * c]; } if (spcm.ch[c].on) spcm.ch[c].on.lr = [vl, vr];
         } else if (!now && was) spcm.ch[c].keyOff();
-      } else if (reg === 0x07) spcm.ch[c].setRate(spcmRate(c));
-      else if (reg === 0x02 || reg === 0x03) spcm.ch[c].setVol(Math.max(spcm.r[0x02 + 8 * c] & 0x7F, spcm.r[0x03 + 8 * c] & 0x7F) / 127);
+      } else if (reg === 0x07) {
+        var nRec = REC ? REC.length : 0;
+        spcm.ch[c].setRate(Math.max(spcmRate(c), spcm.clock / 128 / 1024));   // (delta 0 = parado: altura finita bem grave, o 20xx leva o 0)
+        // delta cru junto (o conversor usa no modo fiel); logo depois do KEY ON vale para a própria nota
+        if (REC && REC.length > nRec && REC[REC.length - 1].k === 'pitch') REC[REC.length - 1].raw = d;
+        else { var sle3 = spcm.ch[c].lastEv; if (sle3 && sle3.k === 'on' && t - sle3.t < 441) sle3.raw = d; }
+      }
+      else if (reg === 0x02 || reg === 0x03) {
+        var svl = spcm.r[0x02 + 8 * c] & 0x7F, svr = spcm.r[0x03 + 8 * c] & 0x7F;
+        // volume logo depois do KEY ON (o driver liga e depois escreve) vale para a própria nota
+        var sle2 = spcm.ch[c].lastEv;
+        if (sle2 && sle2.k === 'on' && t - sle2.t < 441 && spcm.ch[c].on) { sle2.v = Math.max(svl, svr) / 127; sle2.lr = [svl, svr]; sle2.pan = svl + svr ? Math.round(64 + 63 * (svr - svl) / (svl + svr)) : 64; spcm.ch[c].on.v = sle2.v; spcm.ch[c].on.lr = [svl, svr]; }
+        else { spcm.ch[c].setVol(Math.max(svl, svr) / 127, 0.5 / 127); if (svl + svr) spcm.ch[c].setLR([svl, svr], Math.round(64 + 63 * (svr - svl) / (svl + svr))); }
+      }
     }
 
     // ── K053260 (Konami): 4 canais, PCM de 8 bits ou ADPCM de 4 bits ──
@@ -5284,7 +5309,7 @@ var RGMIDI = (function () {
     opllDrum: { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3) }
   };
   // canais de sample: tipo de instrumento do chip, volume máximo e se o chip toca numa taxa fixa (o sample é refeito nessa taxa)
-  function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : 'pcm') : null, psx: !!opt.psx }; }
+  function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : 'pcm') : null, psx: !!opt.psx, raw20: !!opt.raw20 }; }
   // canal 2 do WonderSwan: onda ou PCM (modo voz), conforme o timbre da nota
   FAM.ws2 = { ins: 'psg', it: 22, nOff: 36, vmax: 15, vol: linV(15), alt: pcmFam(4, 15, { nOff: 48 }) };
 
@@ -5385,7 +5410,7 @@ var RGMIDI = (function () {
       case 'SAA1099': return { id: 0x97, name: 'SAA1099', ch: chans(seq(6, 'PSG', 'S', 'saa')), at: function (l) { return numOf(l) - 1; } };
       case 'Pokey': return { id: 0x94, name: 'POKEY', ch: chans(seq(4, 'Channel', 'C', 'pokey')), at: function (l) { return numOf(l) - 1; } };
       case 'X1-010': return { id: 0xb0, name: 'X1-010', ch: chans(seq(16, 'Channel', 'C', 'x1')), at: function (l) { return numOf(l) - 1; } };
-      case 'SegaPCM': return { id: 0x9b, name: 'SegaPCM', ch: chans(seq(16, 'PCM', 'P', pcmFam(39, 127, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
+      case 'SegaPCM': return { id: 0x9b, name: 'SegaPCM', ch: chans(seq(16, 'PCM', 'P', pcmFam(39, 127, { pan: 'lr', raw20: true }))), at: function (l) { return numOf(l) - 1; } };
       case 'OKIM6295': return { id: 0xaa, name: 'MSM6295', ch: chans(seq(4, 'ADPCM', 'A', pcmFam(36, 8, { fixed: 8000, db: 3 }))), at: function (l) { return numOf(l) - 1; } };
       case 'K053260': return { id: 0xcc, name: 'K053260', ch: chans(seq(4, 'PCM', 'P', pcmFam(50, 127, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'RF5C68': case 'RF5C164': return { id: 0x95, name: 'RF5C68', ch: chans(seq(8, 'PCM', 'P', pcmFam(42, 255, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
@@ -5628,7 +5653,10 @@ var RGMIDI = (function () {
       var b8 = new Uint8Array(n); for (var j = 0; j < n; j++) b8[j] = (s.data[j] - 128) & 255; w.bytes(b8);
     } else {
       var b16 = new Uint8Array(n * 2);
-      for (var q = 0; q < n; q++) { var v = Math.max(-32768, Math.min(32767, Math.round(s.data[q] * 32767))); b16[q * 2] = v & 255; b16[q * 2 + 1] = (v >> 8) & 255; }
+      // RG: sample de 8 bits (SegaPCM e cia: todo valor é múltiplo de 1/128) vai na escala exata de 32768: com 32767 o Furnace,
+      // ao voltar para 8 bits, arredondava parte dos bytes um abaixo (o sample saía diferente do original)
+      var sc8 = 32768; for (var q8 = 0; q8 < n; q8++) { var y8 = s.data[q8] * 128; if (Math.abs(y8 - Math.round(y8)) > 1e-4) { sc8 = 32767; break; } }
+      for (var q = 0; q < n; q++) { var v = Math.max(-32768, Math.min(32767, Math.round(s.data[q] * sc8))); b16[q * 2] = v & 255; b16[q * 2 + 1] = (v >> 8) & 255; }
       w.bytes(b16);
     }
     w.end(at);
@@ -6246,6 +6274,7 @@ var RGMIDI = (function () {
     // ~100 ms e saíam em 3 degraus, um "som estranho"). velocidade 03xx = 1/32 de semitom por tique (altura linear, x4)
     per.forEach(function (l, ch) {
       var Fg = L.fam[ch]; if (!Fg || Fg.pan !== 'lr') return;
+      if (Fg.raw20 && opts.rowMode !== 'editar') return;   // SegaPCM no fiel: o delta cru de cada quadro já é exato
       var out = [], i = 0, cur = null;
       while (i < l.length) {
         var x = l[i], k = x.e.k;
@@ -6448,14 +6477,18 @@ var RGMIDI = (function () {
             // h2[k] = notas a até gridTol quadros de k (circular)
             var h2 = new Array(P).fill(0);
             for (var k = 0; k < P; k++) for (var t = -gridTol; t <= gridTol; t++) h2[k] += h[((k + t) % P + P) % P];
-            var bsc = -1, bph = 0;
-            for (var ph = 0; ph < P; ph++) { var sc = 0; Gq.st.forEach(function (o) { sc += h2[(ph + o) % P]; }); if (sc > bsc) { bsc = sc; bph = ph; } }
+            var bsc = -1, bph = 0, scs = [];
+            for (var ph = 0; ph < P; ph++) { var sc = 0; Gq.st.forEach(function (o) { sc += h2[(ph + o) % P]; }); scs.push(sc); if (sc > bsc) { bsc = sc; bph = ph; } }
+            // RG: entre as fases quase empatadas (a tolerância de 1 quadro deixa 3 vizinhas com a mesma conta), a que tem mais
+            // notas exatamente no começo da linha: senão tudo saía com atraso ED05 (ida e volta do arcade, modo para editar)
+            var bex = -1;
+            if (!res.format || res.format === 'VGM') for (var ph2 = 0; ph2 < P; ph2++) { if (scs[ph2] < bsc * 0.95) continue; var ex = 0; Gq.st.forEach(function (o) { ex += h[(ph2 + o) % P]; }); if (ex > bex) { bex = ex; bph = ph2; } }
             var Rq = P / n;
             if (opts.dbgRows > 1 && bsc >= allOn.length * 0.3) console.log('  grade', P, n, Rq.toFixed(3), (bsc / allOn.length).toFixed(3));
             if (bsc >= allOn.length * 0.9 && (!best || Rq > best.R + 0.25 || (Math.abs(Rq - best.R) <= 0.25 && bsc > best.sc))) best = { R: Rq, P: P, n: n, sc: bsc, ph: bph };
           }
         }
-        if (opts.dbgRows) console.log('editar grade', JSON.stringify(best), 'tol', gridTol);
+        if (opts.dbgRows) { console.log('editar grade', JSON.stringify(best), 'tol', gridTol); if (best) { var hh = new Array(best.P).fill(0); allOn.forEach(function (f) { hh[f % best.P]++; }); console.log('  h', hh.join(' '), 'hzPhase', hzPhase); } }
         if (best) { G = prepG(best.n > 1 ? mkGroove(best.P, best.n) : [best.P]); R = G[0]; snapTol = (opts.noSnap || gridTol * 1000 / hz > 10) ? 0 : gridTol; /* a 60 Hz 1 quadro = 16,7 ms: encaixar desloca demais */ gridPh = best.ph; }
       }
     }
@@ -6557,7 +6590,13 @@ var RGMIDI = (function () {
     // RG: no YM2151 o E5 do Furnace anda o dobro (1/64 de semitom: medido na ida e volta do Golden Axe, as notas saíam 8 cents
     // abaixo, e com DT2 o timbre mudava): a afinação fina vai pela metade
     var fineScale = 1;
-    function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); if (!splitExact && Math.abs(f) < 8) f = 0; if (fineScale !== 1) f = Math.round(f * fineScale); return { b: b, f: f }; }
+    function splitPitch(n) {
+      var b = Math.round(n);
+      // YM2151: o KF do chip anda 1/64 de semitom, o mesmo passo do E5 aqui: vai exato (antes o fino abaixo de 6 cents virava
+      // zero e canais desafinados de propósito no OutRun/After Burner saíam 2-3 cents fora)
+      if (fineScale !== 1) return { b: b, f: Math.round((n - b) * 128 * fineScale) };
+      var f = Math.round((n - b) * 128); if (!splitExact && Math.abs(f) < 8) f = 0; return { b: b, f: f };
+    }
     // RG: SNES: o Furnace tira a altura (registrador de 14 bits) de uma tabela por sample com arredondamentos próprios;
     // a afinação fina que dá o MESMO valor do registrador original é escolhida pela conta exata do Furnace
     // (DivPitchTable: init/get, taxa central 8363 do formato 228). antes ficava até 1 unidade fora nas notas graves (2,5 cents)
@@ -6572,6 +6611,21 @@ var RGMIDI = (function () {
       for (i = 0; i <= 12; i++) p.push(Math.round(440 * Math.pow(2, (i + (sh - 5) * 12 + 3) / 12) * dv));
       for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
       return (snesTabs[key] = { p: p, d: d, sh: sh });
+    }
+    var spcmTabs = {};
+    function spcmTab(c4) {
+      if (spcmTabs[c4]) return spcmTabs[c4];
+      var dv = 32768 * (c4 / 8363) / 4000000, sh = 14, i;
+      while (sh > 0) { if (Math.round(440 * Math.pow(2, ((sh - 5) * 12 + 3) / 12) * dv) <= 0xff) break; sh--; }
+      var p = [], d = [];
+      for (i = 0; i <= 12; i++) p.push(Math.round(440 * Math.pow(2, (i + (sh - 5) * 12 + 3) / 12) * dv));
+      for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
+      return (spcmTabs[c4] = { p: p, d: d, sh: sh });
+    }
+    function spcmGet(T, off) {
+      var co = Math.max(0, off >> 7), fi = off & 127, ix = co % 12, oc = T.sh - Math.floor(co / 12), r = T.p[ix], d = T.d[ix];
+      if (oc > 0) { r = (r >> oc) + ((r >> (oc - 1)) & 1); d = (d >> oc) + ((d >> (oc - 1)) & 1); } else if (oc < 0) return 0xff;
+      var v = r + ((d * fi) >> 7); return v > 0xff ? 0xff : v;
     }
     function snesGet(T, off) {
       var co = Math.max(0, off >> 7), fi = off & 127, ix = co % 12, oc = T.sh - Math.floor(co / 12), r = T.p[ix], d = T.d[ix];
@@ -6632,6 +6686,17 @@ var RGMIDI = (function () {
         }
         return bs;
       }
+      // RG: SegaPCM: delta de 8 bits tirado da mesma tabela do Furnace (freq, divisor 32768, máximo FFh, relógio 4 MHz):
+      // a nota e o E5 que dão o delta original (no modo para editar; no fiel o 20xx já leva o delta cru)
+      if (F.raw20 && snesC4 && isFinite(n) && !(typeof self !== 'undefined' && self.RG_NOPTAB)) {
+        var Tp = spcmTab(snesC4), wantD = 256 * (snesC4Real / (4000000 / 128)) * Math.pow(2, (n - 60) / 12), bp = q, bpE = 1e9, qp0 = q.b * 128 + q.f;
+        if (wantD >= 255.5) return q;
+        for (var bb2 = q.b - 1; bb2 <= q.b + 1; bb2++) for (var ff2 = -127; ff2 <= 127; ff2++) {
+          var Dp = spcmGet(Tp, ((bb2 + st.nOff) << 7) + ff2), er3 = Math.abs(Dp - wantD) * 1e6 + Math.abs(bb2 * 128 + ff2 - qp0);
+          if (er3 < bpE) { bpE = er3; bp = { b: bb2, f: ff2 }; }
+        }
+        return bp;
+      }
       if (!snesOn || !snesC4 || (typeof self !== 'undefined' && self.RG_NOPTAB)) return q;
       var T = snesTab(snesC4), want = 4096 * (snesC4Real / (F.psx ? 44100 : 32000)) * Math.pow(2, (n - 60) / 12), best = q, be = 1e9;
       for (var f = Math.max(-127, q.f - 12); f <= Math.min(127, q.f + 12); f++) {
@@ -6645,7 +6710,7 @@ var RGMIDI = (function () {
       fineScale = L.fam[c] === FAM.opm ? 0.5 : 1;
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
       splitExact = isPCM;
-      snesOn = F.pan === 'lr'; snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
+      snesOn = F.pan === 'lr' && !F.raw20; /* (a tabela de altura do S-DSP não vale para o SegaPCM) */ snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
       fmOn = F === FAM.fm && chSys[c] === 0x83;
       var isAY = F === FAM.ay || F === FAM.ay8930;
       // no Furnace o PSG (SN76489) soa 2 oitavas acima do FM para a mesma nota escrita (convenção herdada do DefleMask):
@@ -6668,7 +6733,8 @@ var RGMIDI = (function () {
         var p = splitPitch(n);
         if (p.b !== st.note && st.note >= 0 && allowLegato) {
           if (!st.leg) { cl.fx[0xEA] = 0xFF; st.leg = true; }
-          cl.note = clampNote(p.b + st.nOff); st.note = p.b;
+          // (SegaPCM: nota abaixo de zero não pode virar "sem nota": as alturas seguintes eram ignoradas com o delta dando a volta)
+          cl.note = clampNote(p.b + st.nOff); st.note = F.raw20 ? Math.max(0, p.b) : p.b;
           if (d) { cl.fx[0xED] = d; cl.d = d; }
         }
         if (p.f !== st.fine && (p.b === st.note)) { cl.fx[0xE5] = 0x80 + p.f; st.fine = p.f; }
@@ -6685,6 +6751,9 @@ var RGMIDI = (function () {
         var lastOffC = false;
         var hasPitch = false, hasVol = false, lastPitch = null, lastVol = null, lastPan = null, lastPE = false, lastGlide = null, seenOn = false, rowLen = G[r % G.length];
         var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide || carry.off) ? cell(c, r) : null;
+        // RG: SegaPCM no modo fiel: a altura vai também como frequência crua (20xx, o delta do chip): a tabela de notas do
+        // Furnace arredonda o delta para 1 abaixo ou acima, e nos deltas baixos isso é até 1 semitom (ida e volta do arcade)
+        var rawUse = F.raw20 && opts.rowMode !== 'editar', rawNote = null, rawPitch = null;
         if (carry.off && !hasOn && cl && cl.note == null) { cl.note = 180; st.playing = false; }
         if (carry.pe && st.porta) endPorta(cl);
         if (carry.glide && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) evs = [{ e: carry.glide, d: 0 }].concat(evs);
@@ -6692,6 +6761,7 @@ var RGMIDI = (function () {
         if (carry.pan && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) setPanLR(cl, carry.pan.pan, carry.pan.lr);
         evs.forEach(function (x) {
           var e = x.e, d = x.d;
+          if (rawUse && e.raw != null) { if (e.k === 'on') { rawNote = e.raw; rawPitch = null; } else if (e.k === 'pitch') rawPitch = e.raw; }
           if (e.k === 'on' || e.k === 'hit') {
             lastOffC = false;   // ataque depois do OFF no mesmo quadro: o OFF não vai para a linha seguinte
             if (x.ins == null) return;   // timbre que este canal não aceita
@@ -6892,10 +6962,16 @@ var RGMIDI = (function () {
           }
         });
         // o que ficou do quadro anterior entra no começo desta linha (se a linha não tem o seu)
+        if (rawUse && cl) {
+          var rw = lastPitch != null ? rawNote : (rawPitch != null ? rawPitch : rawNote);
+          if (rw == null && !hasOn && carry.pitch != null && !hasPitch && cl.note !== 180) rw = carry.raw;
+          if (rw != null && (hasOn || hasPitch || (carry.pitch != null && !hasOn))) cl.fx[0x20] = rw;
+        }
         if (!hasOn && cl) {
           if (carry.pitch != null && !hasPitch && cl.note !== 180) setPitch(cl, carry.pitch, 0, true);   // OFF nesta linha: a altura que sobrou não vira nota por cima dele (Gauntlet IV)
           if (carry.vol != null && !hasVol && carry.vol !== st.vol) { cl.vol = carry.vol; st.vol = carry.vol; }
         }
+        carry.raw = lastPitch != null ? rawPitch : null;
         carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE; carry.glide = lastGlide; carry.off = lastOffC;
       };
       for (var ki = 0; ki < keys.length; ki++) {

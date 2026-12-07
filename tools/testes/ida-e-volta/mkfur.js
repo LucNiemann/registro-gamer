@@ -42,7 +42,7 @@ function insBlock(w, I) {
     F.ops.forEach(function (o) {
       w.c(((o.dt & 7) << 4) | (o.mult & 15)); w.c(o.tl & 127); w.c(((o.rs & 3) << 6) | (o.ar & 31));
       w.c((o.am ? 128 : 0) | (o.dr & 31)); w.c((2 << 5) | (o.d2r & 31)); w.c(((o.sl & 15) << 4) | (o.rr & 15));
-      w.c(o.ssg & 15); w.c(0);
+      w.c(o.ssg & 15); w.c(((o.dt2 || 0) & 3) << 3);   // DT2 (YM2151) nos bits 3-4 do último byte
     });
     patchS(w, a);
   }

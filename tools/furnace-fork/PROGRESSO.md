@@ -846,3 +846,23 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   (o driver segura a nota 0,33 s antes). Só no FM e só no modo para editar; SNES/PSX ficam como estavam.
 - Regressões: Mega Drive 47/47 a 60/120/250 Hz; lotes reais sem mudança; PSX 29/29, reverb 5/5, SNES 34/34; Sewer e
   Torchkas idênticos nos dois modos; 58/60 VGMs convertem.
+
+## Arcade Sega: YM2151 + SegaPCM, ida e volta com todos os efeitos (2026-12-07)
+- Projeto de teste novo (arcade.js, 49 seções: FM do YM2151 com DT2, LFO 17/18/1E/1F, ruído 10xx, PMS/AMS; SegaPCM com
+  notas, volume, pan L/R, 20xx, slides, vibrato, 90xx, macros, 16 canais), comparador próprio (cmparc.js: registradores
+  do YM2151 e do SegaPCM, conteúdo do sample pela ROM) e rodar-arcade.sh.
+- Resultado: 0 de 49 seções diferentes a 60, 120 e 250 Hz (e com o YM2151 a 4 MHz). Antes: LFO, ruído e todo o SegaPCM.
+- Consertos:
+  - YM2151: LFO (velocidade, forma, profundidade AM e PM) e ruído do canal 8 saem como efeitos na ordem do tempo;
+    afinação fina exata em 1/64 de semitom (o passo do KF; antes o fino abaixo de 6 cents caía: OutRun/After Burner
+    com canais desafinados de propósito ficavam 2-3 cents fora).
+  - SegaPCM: a taxa era o dobro (o endereço anda em 8.8: delta/256, não /128) e tudo tocava uma oitava acima; L e R
+    exatos (pan 81/82); sample de 8 bits na escala exata (antes bytes saíam 1 abaixo); no modo fiel o delta cru vai
+    também em 20xx; no "Para editar" a nota e o E5 saem da tabela do próprio Furnace (delta exato); delta dando a volta
+    e delta 0 não travam mais o conversor (laço infinito com altura -Infinity).
+  - "Para editar": entre fases da grade quase empatadas, a que tem mais notas no começo exato da linha (antes tudo saía
+    com atraso ED05); só VGM.
+- Músicas reais de arcade (16, cmparc): 118 de 118 trechos diferentes -> 5 (rufos do SegaPCM a cada 15,9 ms no
+  Super Hang-On, sem tique fixo, e o fim girado do loop).
+- Regressões: Mega Drive 47/47 a 60/120/250 Hz e "Para editar" como antes; lotes reais sem mudança; PSX 29/29, reverb
+  5/5, SNES 34/34; Sewer e Torchkas idênticos nos dois modos; 58/60 VGMs convertem.

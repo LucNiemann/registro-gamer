@@ -232,6 +232,16 @@ var RGVGM = (function () {
     }
     // LFO do OPN (0x22) é do chip todo: vai como efeito global 10xy (o Furnace começa com ele ligado, 0x22 = 8)
     function fmLfo(chip, id, tt) {
+      // RG: YM2151: LFO (velocidade 17xx, forma 18xx, profundidade AM 1Exx e PM 1Fxx) e ruído do canal 8 (10xx), na ordem do tempo
+      if (chip.kind === 'opm') {
+        var R1 = chip.regs[0], ls = chip.lfoSentO || (chip.lfoSentO = {});
+        [[0x17, R1[0x18]], [0x18, R1[0x1B] & 3], [0x1E, chip.amd || 0], [0x1F, chip.pmd || 0]].forEach(function (x) {
+          if (ls[x[0]] !== x[1]) { ls[x[0]] = x[1]; REC.push({ c: id, t: tt, k: 'fx', fx: x[0], v: x[1], g: 1 }); }
+        });
+        var nz = R1[0x0F] & 0x80 ? (R1[0x0F] & 0x1F) + 1 : 0;
+        if (ls.nz !== nz) { ls.nz = nz; REC.push({ c: chip.chip + ' · FM 8', t: tt, k: 'fx', fx: 0x10, v: nz }); }
+        return;
+      }
       if (chip.kind !== 'opn' || /2203/.test(chip.chip)) return;
       var l = chip.regs[0][0x22], lv = (l & 8) ? 0x10 | (l & 7) : 0;
       if (lv !== chip.lfoSent) { chip.lfoSent = lv; REC.push({ c: id, t: tt, k: 'fx', fx: 0x10, v: lv, g: 1 }); }
@@ -1759,7 +1769,8 @@ var RGVGM = (function () {
       // banco: bits do registrador 0x86 (máscara e deslocamento vêm do cabeçalho)
       spcm.bshift = (spcm.ifr & 0x0F) || 12; spcm.bmask = 0x70 | ((spcm.ifr >> 16) & 0xFC);
     }
-    function spcmRate(c) { return spcm.clock / 128 * spcm.r[0x07 + 8 * c] / 128; }
+    // (o endereço anda em 8.8: cada saída, a cada 128 ciclos, soma delta/256 — com /128 todo sample saía uma oitava acima)
+    function spcmRate(c) { return spcm.clock / 128 * spcm.r[0x07 + 8 * c] / 256; }
     function spcmWrite(a, d) {
       a &= 0x7FF; if (a >= 0x100) return;
       var old = spcm.r[a]; spcm.r[a] = d;
@@ -1780,10 +1791,24 @@ var RGVGM = (function () {
             return { data: out, loop: loops && lp >= st && lp < en ? lp - st : -1 };
           }, spcm.clock / 128);
           var vl = spcm.r[0x02 + 8 * c] & 0x7F, vr = spcm.r[0x03 + 8 * c] & 0x7F;
-          spcm.ch[c].keyOn(s, spcmRate(c), Math.max(vl, vr) / 127, vl + vr ? Math.round(64 + 63 * (vr - vl) / (vl + vr)) : 64);
+          spcm.ch[c].keyOn(s, Math.max(spcmRate(c), spcm.clock / 128 / 1024), Math.max(vl, vr) / 127, vl + vr ? Math.round(64 + 63 * (vr - vl) / (vl + vr)) : 64);
+          // RG: L e R exatos (o SegaPCM tem volume independente em cada lado)
+          var sle = spcm.ch[c].lastEv; if (sle && sle.t === t) { sle.lr = [vl, vr]; sle.raw = spcm.r[0x07 + 8 * c]; } if (spcm.ch[c].on) spcm.ch[c].on.lr = [vl, vr];
         } else if (!now && was) spcm.ch[c].keyOff();
-      } else if (reg === 0x07) spcm.ch[c].setRate(spcmRate(c));
-      else if (reg === 0x02 || reg === 0x03) spcm.ch[c].setVol(Math.max(spcm.r[0x02 + 8 * c] & 0x7F, spcm.r[0x03 + 8 * c] & 0x7F) / 127);
+      } else if (reg === 0x07) {
+        var nRec = REC ? REC.length : 0;
+        spcm.ch[c].setRate(Math.max(spcmRate(c), spcm.clock / 128 / 1024));   // (delta 0 = parado: altura finita bem grave, o 20xx leva o 0)
+        // delta cru junto (o conversor usa no modo fiel); logo depois do KEY ON vale para a própria nota
+        if (REC && REC.length > nRec && REC[REC.length - 1].k === 'pitch') REC[REC.length - 1].raw = d;
+        else { var sle3 = spcm.ch[c].lastEv; if (sle3 && sle3.k === 'on' && t - sle3.t < 441) sle3.raw = d; }
+      }
+      else if (reg === 0x02 || reg === 0x03) {
+        var svl = spcm.r[0x02 + 8 * c] & 0x7F, svr = spcm.r[0x03 + 8 * c] & 0x7F;
+        // volume logo depois do KEY ON (o driver liga e depois escreve) vale para a própria nota
+        var sle2 = spcm.ch[c].lastEv;
+        if (sle2 && sle2.k === 'on' && t - sle2.t < 441 && spcm.ch[c].on) { sle2.v = Math.max(svl, svr) / 127; sle2.lr = [svl, svr]; sle2.pan = svl + svr ? Math.round(64 + 63 * (svr - svl) / (svl + svr)) : 64; spcm.ch[c].on.v = sle2.v; spcm.ch[c].on.lr = [svl, svr]; }
+        else { spcm.ch[c].setVol(Math.max(svl, svr) / 127, 0.5 / 127); if (svl + svr) spcm.ch[c].setLR([svl, svr], Math.round(64 + 63 * (svr - svl) / (svl + svr))); }
+      }
     }
 
     // ── K053260 (Konami): 4 canais, PCM de 8 bits ou ADPCM de 4 bits ──
