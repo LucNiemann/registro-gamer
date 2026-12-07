@@ -156,17 +156,33 @@ export default {
 const MM_HOSTS = /^(chiptune\.app|gifx\.co|api\.modarchive\.org|modland\.com|ftp\.modland\.com)$/;
 async function ponteMM(req, url, h) {
   if (req.method !== 'GET') return new Response('', { status: 405, headers: h });
-  if (!h['Access-Control-Allow-Origin']) return new Response('', { status: 403 });
+  // ?diag=1: abre numa aba e mostra o que o servidor do chiptune.app respondeu (só o começo; para achar problemas)
+  const diag = url.searchParams.get('diag') === '1';
+  if (!diag && !h['Access-Control-Allow-Origin']) return new Response('', { status: 403 });
   let alvo;
   try { alvo = new URL(url.searchParams.get('u') || ''); } catch (e) { return new Response('', { status: 400, headers: h }); }
   if (alvo.protocol !== 'https:' || !MM_HOSTS.test(alvo.hostname)) return new Response('', { status: 403, headers: h });
   if (alvo.hostname === 'chiptune.app' && !/^\/api\/(browse|search)$/.test(alvo.pathname)) return new Response('', { status: 403, headers: h });
   const api = alvo.hostname === 'chiptune.app';
-  const r = await fetch(alvo.href, { headers: { 'User-Agent': 'RegistroGamer/1.0 (+https://lucniemanngames.blogspot.com)' },
-    cf: { cacheEverything: true, cacheTtl: api ? 3600 : 86400 } });
+  // o servidor dele (também atrás da Cloudflare) recusa pedidos que não parecem de navegador
+  const cab = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept': api ? 'application/json, text/plain, */*' : '*/*',
+    'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+    'Referer': 'https://chiptune.app/browse',
+  };
+  if (api) cab['Origin'] = 'https://chiptune.app';
+  let r;
+  try { r = await fetch(alvo.href, { headers: cab, cf: { cacheEverything: true, cacheTtl: api ? 3600 : 86400 } }); }
+  catch (e) { return new Response(diag ? 'falhou: ' + e : '', { status: 502, headers: h }); }
+  if (diag) {
+    const t = await r.text();
+    const ver = ['server', 'content-type', 'cf-ray', 'cf-mitigated', 'cf-cache-status', 'access-control-allow-origin'].map(k => k + ': ' + (r.headers.get(k) || '-')).join('\n');
+    return new Response('status: ' + r.status + '\n' + ver + '\n\n' + t.slice(0, 600), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
   const out = new Headers(h);
   out.set('Content-Type', r.headers.get('Content-Type') || 'application/octet-stream');
-  out.set('Cache-Control', api ? 'public, max-age=3600' : 'public, max-age=86400');
+  out.set('Cache-Control', r.ok ? (api ? 'public, max-age=3600' : 'public, max-age=86400') : 'no-store');
   return new Response(r.body, { status: r.status, headers: out });
 }
 
