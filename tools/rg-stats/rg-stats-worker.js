@@ -11,6 +11,8 @@
 // (informados pelo Cloudflare), navegador/aparelho, idioma, tamanho da tela e quanto tempo a página ficou aberta
 // e visível (o navegador avisa a cada 30 s enquanto a aba está à vista). Robôs conhecidos são ignorados.
 // Visitas com mais de 400 dias são apagadas sozinhas.
+//
+// Também serve de ponte (rota /mm) para o acervo do chiptune.app no Chiptune Player (veja ponteMM lá embaixo).
 
 const ORIGENS = [/^https:\/\/[a-z0-9-]+\.blogspot\.com$/, /^https:\/\/[a-z0-9-]+\.blogspot\.com\.br$/, /^https:\/\/lucniemann\.github\.io$/, /^https:\/\/niemann333\.github\.io$/];
 const ROBO = /bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|monitor|curl|wget|python|httpclient|facebookexternalhit|embedly|whatsapp|telegram/i;
@@ -71,6 +73,8 @@ export default {
     const url = new URL(req.url);
     const h = cors(req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...h, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' } });
+    // ---------- ponte para o acervo do chiptune.app (Matt Montag's Chip Player Archive) ----------
+    if (url.pathname === '/mm') return ponteMM(req, url, h);
     if (!env.DB) return new Response('Falta vincular o banco D1 com o nome DB.', { status: 500 });
     await init(env);
 
@@ -144,6 +148,27 @@ export default {
     return new Response('rg-stats', { headers: { 'Content-Type': 'text/plain' } });
   }
 };
+
+// ---------- ponte para o acervo do chiptune.app ----------
+// O servidor do chiptune.app não responde a pedidos vindos de outros sites (o blog), mas responde ao Worker.
+// Só repassa leitura (GET) da lista de pastas e da busca do chiptune.app e dos arquivos de música nos servidores
+// que o acervo dele usa, e só para o blog e o GitHub Pages do Registro Gamer. Nada é gravado aqui.
+const MM_HOSTS = /^(chiptune\.app|gifx\.co|api\.modarchive\.org|modland\.com|ftp\.modland\.com)$/;
+async function ponteMM(req, url, h) {
+  if (req.method !== 'GET') return new Response('', { status: 405, headers: h });
+  if (!h['Access-Control-Allow-Origin']) return new Response('', { status: 403 });
+  let alvo;
+  try { alvo = new URL(url.searchParams.get('u') || ''); } catch (e) { return new Response('', { status: 400, headers: h }); }
+  if (alvo.protocol !== 'https:' || !MM_HOSTS.test(alvo.hostname)) return new Response('', { status: 403, headers: h });
+  if (alvo.hostname === 'chiptune.app' && !/^\/api\/(browse|search)$/.test(alvo.pathname)) return new Response('', { status: 403, headers: h });
+  const api = alvo.hostname === 'chiptune.app';
+  const r = await fetch(alvo.href, { headers: { 'User-Agent': 'RegistroGamer/1.0 (+https://lucniemanngames.blogspot.com)' },
+    cf: { cacheEverything: true, cacheTtl: api ? 3600 : 86400 } });
+  const out = new Headers(h);
+  out.set('Content-Type', r.headers.get('Content-Type') || 'application/octet-stream');
+  out.set('Cache-Control', api ? 'public, max-age=3600' : 'public, max-age=86400');
+  return new Response(r.body, { status: r.status, headers: out });
+}
 
 // ---------- números para o painel ----------
 async function dados(env, url) {
