@@ -807,3 +807,23 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   acima de 22 kHz, canal 6 com DAC ligado, divisa entre trechos, atraso por melhor pareamento, loop "girado" no fim.
 - Regressões: Mega Drive 47/47 a 60/120/250 Hz; PSX 29/29, reverb 5/5; SNES 34/34, 34/34, 33/34; Sewer e Torchkas
   idênticos nos dois modos; 60 VGMs convertem.
+
+## Mega Drive: DAC e PSG nas músicas que o usuário ouviu (2026-12-06)
+- Ferramentas novas: dacsim.js (simula o DAC do YM2612 das escritas 2A/8n/E0 e dos streams 90-95 e compara o volume em
+  janelas de 20 ms) e dachits.js (lista as batidas: seek, tamanho, taxa medida, streams).
+- Alien 3 (Main Title Part 2): o DAC herdava o volume da última nota de FM do canal 6 (o Furnace multiplica o sample
+  pelo volume do canal) e ficava 12 dB mais baixo a partir dos 6 s. Batida do DAC agora sai com volume 7F.
+- Bubble and Squeak (Neon City): bumbo e caixa ficam juntos no banco e o driver só religa o DAC, sem seek. DAC desligado
+  (2B) encerra a batida; escrita depois de pausa (DAC religado ou > 10 ms parado) é batida nova a partir do ponteiro.
+  Diferença de volume: 84,5% das janelas -> 35% (o resto é o arredondamento de 1/60 s em batidas de 43 ms).
+- Sonic 1 (Green Hill): cada disparo com a taxa em que tocou (o mesmo sample a 7,9 e 23 kHz) e OFF onde o jogo parou;
+  DAC religado no meio da batida com mudança de taxa > 10% vira batida nova (o VGM otimizado tira o E0 redundante);
+  batida de menos de 8 bytes sai (o driver escreve 1 byte no seek e só toca na nota seguinte); OFF não é gravado quando
+  outra batida começa logo em seguida (no mesmo quadro ele matava a nova). 38% -> 0,6%. Streets of Rage: 16% -> 3,9%.
+- Chimbal do Sonic 1 cortando cedo: o driver escreve a rajada do tique 0,6 ms antes da fronteira de 1/60 s do VGM e o
+  envelope perdia o 2º quadro. O leitor mede onde as escritas de registrador se juntam e põe a fronteira logo antes da
+  rajada (só VGM de 60/s; o do Furnace e os rips ficam como estavam). Lotes de 16 e 20 músicas: sem mudança no comparador.
+- Golden Axe (arcade, YM2151): registradores conferidos nota a nota (altura em cents com o clock de 4 MHz, operadores,
+  LFO) nos 8 canais: iguais no modo fiel; diferenças só inaudíveis (DT1 "-0", KC 0 por 8 ms antes da nota no canal 1).
+- Regressões: Mega Drive 47/47 a 60/120/250 Hz; PSX 29/29, reverb 5/5; SNES 34/34; Sewer e Torchkas idênticos;
+  58/60 VGMs convertem (as 2 do Legacy of the Wizard não têm notas, como na versão publicada).

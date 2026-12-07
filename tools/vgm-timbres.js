@@ -2702,8 +2702,12 @@ var RGVGM = (function () {
     // vibrato e os cortes rápidos se perdiam; ida e volta do Mega Drive). VGM comum (0, 50 ou 60) continua a 60/s
     var rate0 = ver >= 0x101 ? u32(b, 0x24) : 0;
     FRAME = rate0 > 60 && rate0 <= 300 && !(opts && opts.frame60) ? 44100 / rate0 : 735;   // até 300 Hz (IMF do DOS a 560/700 Hz fica em 60)
-    var p = hdrLen, t = 0, nextFrame = Math.floor(FRAME), frameK = 1, end = b.length, guard = 0;
-    var dacSeek = null, dacLast = -1e9, dacSeen = false, streamChip = {};
+    // RG: fase do tique do jogo. O driver escreve tudo de um tique em rajada, mas a rajada nem sempre começa na fronteira
+    // de 1/60 s do VGM: no Sonic 1 ela começa 0,6 ms antes, e a fronteira cortava o tique ao meio (o volume do 2º quadro do
+    // chimbal caía no 1º e a nota acabava um quadro antes). Mede onde as escritas se juntam e põe a fronteira logo antes
+    var PH = (opts && opts.noPhase) || (typeof self !== 'undefined' && self.RG_NOPHASE) ? 0 : tickPhase(b, hdrLen, FRAME);
+    var p = hdrLen, t = 0, nextFrame = Math.floor(FRAME) + PH, frameK = 1, end = b.length, guard = 0;
+    var dacSeek = null, dacPtr = null, dacLast = -1e9, dacSeen = false, streamChip = {};
     var PCM = opts && opts.pcm ? { bank: [], blocks: [], ids: {}, streamFreq: {}, streamBank: {} } : null;
     // PWM do 32X: o som sai como um fluxo de valores (como o DAC); vira 8 bits centrado em 128 para recortar igual
     var PW = PCM && hclk(0x70) ? { v: new Uint8Array(1 << 16), t: new Float64Array(1 << 16), n: 0, seeks: [], cyc: 0, L: 0, R: 0 } : null;
@@ -2745,13 +2749,20 @@ var RGVGM = (function () {
       }
       DS.st = null;
     }
-    function dacEnd() {
+    function dacEnd(seguida) {   // seguida: outra batida começa logo em seguida (ela corta esta; um OFF no mesmo quadro a mataria)
       if (!PCM || !dacCur) return;
       var c = dacCur; dacCur = null;
-      if (c.n < 8) return;
+      // batida de menos de 8 bytes não soa (o Sonic 1 escreve 1 byte no seek e só toca na nota seguinte): sai dos eventos
+      if (c.n < 8) { if (c.ev && REC) { var ix = REC.lastIndexOf(c.ev); if (ix >= 0) REC.splice(ix, 1); if (dacHit.last === c.id) { dacHit.last = null; dacLast = -1e9; } } return; }
       var info = PCM.ids[c.id] || (PCM.ids[c.id] = { start: c.start, len: 0, rates: [] });
       if (c.n > info.len) info.len = c.n;
       if (c.t1 > c.t0) info.rates.push((c.n - 1) * 44100 / (c.t1 - c.t0));
+      // RG: cada disparo com a taxa em que tocou (o driver do Sonic toca o mesmo bumbo a 14,7 e a 7,9 kHz: é a altura) e
+      // OFF onde o jogo parou de escrever (antes: uma taxa só por sample e o sample tocava até o fim)
+      if (c.ev && REC && c.t1 > c.t0 && c.n >= 8) {
+        var rt = (c.n - 1) * 44100 / (c.t1 - c.t0); c.ev.rate = rt;
+        if (!seguida) { REC.push({ c: 'YM2612 · DAC', t: c.t1 + 44100 / rt, k: 'off', dacEnd: true }); pcmOutOfOrder = true; }
+      }
     }
     // RG: disparo por stream (0x93/0x95) traz a taxa (a altura da nota) e o loop; 0x94 com o sample ainda soando = OFF
     var dacLoopIds = {}, dacAct = null;
@@ -2762,7 +2773,8 @@ var RGVGM = (function () {
       if (!dacSeen) { dacSeen = true; mchan('YM2612 · DAC', 'YM2612', 'DAC (samples)', 'dac'); }
       if (loop) dacLoopIds[id] = true;
       dacAct = rate ? { t0: t, end: loop ? 1e15 : t + (len || 0) * 44100 / rate } : null;
-      REC.push(rate ? { c: 'YM2612 · DAC', t: t, k: 'hit', id: id, rate: rate, loop: !!loop } : { c: 'YM2612 · DAC', t: t, k: 'hit', id: id });
+      var hev = rate ? { c: 'YM2612 · DAC', t: t, k: 'hit', id: id, rate: rate, loop: !!loop } : { c: 'YM2612 · DAC', t: t, k: 'hit', id: id };
+      REC.push(hev); return hev;
     }
     function dacStop() {
       if (REC && dacAct && t < dacAct.end - 1) REC.push({ c: 'YM2612 · DAC', t: t, k: 'off' });
@@ -2776,7 +2788,7 @@ var RGVGM = (function () {
         col.pft = col.ft; col.ft = nextFrame;
         // fronteira = floor(k × quadro): com quadro fracionário (120 Hz = 367,5 amostras) o tique gravado arredondado
         // nunca cai antes dela (antes duas escritas seguidas às vezes caíam no mesmo quadro e uma se perdia)
-        nextFrame = Math.floor(++frameK * FRAME);
+        nextFrame = Math.floor(++frameK * FRAME) + PH;
         if (REC) for (var fk in fm) if (fm[fk].mcur.length || fm[fk].mext) fmFrame(fm[fk]);
         if (REC) for (var ok in opl) if (opl[ok].mcur.length) oplFrame(opl[ok]);
         if (nes) nesFrame();
@@ -2870,7 +2882,16 @@ var RGVGM = (function () {
         if (c === 0xC4) { if (qs) qsWrite(b[p + 3], (b[p + 1] << 8) | b[p + 2]); p += 4; continue; }
         if (c === 0xE1) { if (c352) c352Write((b[p + 1] << 8) | b[p + 2], (b[p + 3] << 8) | b[p + 4]); p += 5; continue; }
         if (c === 0xB9) { aa = b[p + 1]; if (huc && !(aa & 0x80)) hucWrite(aa & 0x7F, b[p + 2]); p += 3; continue; }
-        if (c === 0x52 || c === 0x53) { if (fm.ym2612) opnWrite(fm.ym2612, c - 0x52, b[p + 1], b[p + 2]); p += 3; continue; }
+        if (c === 0x52 || c === 0x53) {
+          if (fm.ym2612) opnWrite(fm.ym2612, c - 0x52, b[p + 1], b[p + 2]);
+          // RG: DAC desligado (2B) encerra a batida que tocava: o som para ali (Bubble and Squeak corta o bumbo assim)
+          if (c === 0x52 && b[p + 1] === 0x2B && !(b[p + 2] & 0x80) && dacCur) dacEnd();
+          // DAC religado com a batida ainda tocando: candidato a nota nova sem seek (o VGM otimizado tira o E0 quando o
+          // ponteiro já está no lugar; o Sonic 1 toca o bumbo a 7,9 kHz e segue no sample seguinte a 23 kHz). Só vira batida
+          // nova se a taxa mudar depois (abaixo, nas escritas)
+          if (c === 0x52 && b[p + 1] === 0x2B && (b[p + 2] & 0x80) && dacCur && dacCur.n >= 32) dacCur.cand = { n: dacCur.n, t1: dacCur.t1, ptr: dacPtr, tw: -1 };
+          p += 3; continue;
+        }
         if (c === 0x54) { if (fm.ym2151) opmWrite(fm.ym2151, b[p + 1], b[p + 2]); p += 3; continue; }
         if (c === 0x55) { var aa = b[p + 1]; if (fm.ym2203) { if (aa < 0x10) ssg.ym2203.r[aa] = b[p + 2]; else opnWrite(fm.ym2203, 0, aa, b[p + 2]); } p += 3; continue; }
         if (c === 0x56 || c === 0x57) { aa = b[p + 1]; if (fm.ym2608) { if (c === 0x57 && aa < 0x10) y08b.write(aa, b[p + 2]); else if (c === 0x56 && aa === 0x10) y08Rhythm(b[p + 2]); if (c === 0x56 && aa < 0x10) ssg.ym2608.r[aa] = b[p + 2]; else if (aa >= 0x20 || c === 0x56) opnWrite(fm.ym2608, c - 0x56, aa, b[p + 2]); } p += 3; continue; }
@@ -2883,17 +2904,36 @@ var RGVGM = (function () {
         if (c === 0x63) { advance(882); p++; continue; }
         if (c >= 0x70 && c <= 0x7F) { advance((c & 15) + 1); p++; continue; }
         if (c >= 0x80 && c <= 0x8F) {
+          // RG: sem seek, o driver pode seguir para o sample seguinte do banco (Bubble and Squeak guarda bumbo e caixa juntos e
+          // só religa o DAC): escrita depois de uma pausa (DAC religado ou mais de 10 ms sem escrever) é uma batida nova, daqui
+          // (se a batida anterior foi só um ou dois bytes antes da pausa, como o Sonic 1 faz ao preparar o sample, ela é esta mesma)
+          if (dacSeek === null && dacPtr !== null && fm.ym2612 && fm.ym2612.dac && (!dacCur || t - dacCur.t1 > 441)) dacSeek = dacCur && dacCur.n < 8 ? dacCur.start : dacPtr;
           if (dacSeek !== null) {
-            dacHit('o' + dacSeek);
-            if (PCM && fm.ym2612 && fm.ym2612.dac) { dacEnd(); dacCur = { id: 'o' + dacSeek, start: dacSeek, n: 0, t0: t, t1: t }; }
-            dacSeek = null;
+            var hev0 = dacHit('o' + dacSeek);
+            if (PCM && fm.ym2612 && fm.ym2612.dac) { dacEnd(true); dacCur = { id: 'o' + dacSeek, start: dacSeek, n: 0, t0: t, t1: t, ev: hev0 }; }
+            dacPtr = dacSeek; dacSeek = null;
           }
           if (dacCur) { dacCur.n++; dacCur.t1 = t; }
+          if (dacCur && dacCur.cand) {
+            var cd = dacCur.cand;
+            if (cd.tw < 0) cd.tw = t;
+            if (dacCur.n - cd.n >= 48) {
+              dacCur.cand = null;
+              var rB = cd.t1 > dacCur.t0 ? (cd.n - 1) * 44100 / (cd.t1 - dacCur.t0) : 0, rA = t > cd.tw ? (dacCur.n - cd.n - 1) * 44100 / (t - cd.tw) : 0;
+              if (rB > 0 && rA > 0 && Math.abs(rA / rB - 1) > 0.1) {
+                var nTot = dacCur.n, tNow = t;
+                dacCur.n = cd.n; dacCur.t1 = cd.t1; dacEnd(true);
+                t = cd.tw; var hev1 = dacHit('o' + cd.ptr); t = tNow; pcmOutOfOrder = true;
+                dacCur = { id: 'o' + cd.ptr, start: cd.ptr, n: nTot - cd.n, t0: cd.tw, t1: tNow, ev: hev1 };
+              }
+            }
+          }
+          if (dacPtr !== null) dacPtr++;
           if (DS && fm.ym2612 && fm.ym2612.dac) dsPush(t, bankByte(DS.ptr));
           if (DS) DS.ptr++;
           advance(c & 15); p++; continue;
         }
-        if (c === 0xE0) { dacSeek = u32(b, p + 1); dacEnd(); if (DS) { DS.ptr = dacSeek; DS.seeks.push(t); } p += 5; continue; }
+        if (c === 0xE0) { dacSeek = u32(b, p + 1); dacEnd(!!dacCur && t - dacCur.t1 < 441); if (DS) { DS.ptr = dacSeek; DS.seeks.push(t); } p += 5; continue; }
         if (c === 0x90) { streamChip[b[p + 1]] = (b[p + 2] & 0x80) ? -1 : b[p + 2]; p += 5; continue; } // bit 7 = 2º chip (lido na 2ª passada)
         if (c === 0x91) { if (PCM) PCM.streamBank[b[p + 1]] = b[p + 2]; strm[b[p + 1]] = b[p + 2]; p += 5; continue; }
         if (c === 0x92) { if (PCM) PCM.streamFreq[b[p + 1]] = u32(b, p + 2); strmF[b[p + 1]] = u32(b, p + 2); p += 6; continue; }
@@ -3259,6 +3299,41 @@ var RGVGM = (function () {
   }
 
   // recorta o fluxo do DAC em pedaços (um por batida); pedaços iguais viram o mesmo sample
+  // fase das rajadas de escrita (amostras, <= 0): 0 se as escritas já começam na fronteira ou não se juntam
+  function tickPhase(b, p, FR) {
+    if (FR !== 735) return 0;   // só VGM comum de 60/s (o do Furnace já escreve na fronteira do tique)
+    var NB = 49, h = new Float64Array(NB), t = 0, n = 0, L = { 0x4F: 2, 0x50: 2, 0x61: 3, 0x62: 1, 0x63: 1, 0x68: 12, 0x90: 5, 0x91: 5, 0x92: 6, 0x93: 11, 0x94: 2, 0x95: 5 };
+    var end = b.length, guard = 0, lastT = -1;
+    while (p < end && guard++ < 4000000) {
+      var c = b[p];
+      if (c === 0x66) break;
+      if (c === 0x67) { p += 7 + ((b[p + 3] | (b[p + 4] << 8) | (b[p + 5] << 16) | (b[p + 6] << 24)) & 0x7fffffff); continue; }
+      if (c === 0x61) { t += b[p + 1] | (b[p + 2] << 8); p += 3; continue; }
+      if (c === 0x62) { t += 735; p++; continue; }
+      if (c === 0x63) { t += 882; p++; continue; }
+      if (c >= 0x70 && c <= 0x7F) { t += (c & 15) + 1; p++; continue; }
+      if (c >= 0x80 && c <= 0x8F) { t += c & 15; p++; continue; }
+      var len = L[c] || (c >= 0x30 && c <= 0x3F ? 2 : c >= 0x40 && c <= 0x5F ? 3 : c >= 0xA0 && c <= 0xBF ? 3 : c >= 0xC0 && c <= 0xDF ? 4 : c >= 0xE0 ? 5 : 1);
+      // escrita de registrador (sem o DAC 2A): uma por instante (o que importa é onde a rajada está)
+      if (((c >= 0x50 && c <= 0x5F) || (c >= 0xA0 && c <= 0xBF) || c === 0x4F) && !(c === 0x52 && b[p + 1] === 0x2A) && t !== lastT) {
+        h[Math.floor((t % 735) / 15)]++; n++; lastT = t;
+      }
+      p += len;
+    }
+    if (n < 200) return 0;
+    // a maior faixa vazia (< 0,5% das escritas) do círculo: a rajada começa logo depois dela
+    var lim = n * 0.005, best = 0, bestEnd = -1;
+    for (var s0 = 0; s0 < NB; s0++) {
+      if (h[s0] > lim) continue;
+      var k = 0; while (k < NB && h[(s0 + k) % NB] <= lim) k++;
+      if (k > best) { best = k; bestEnd = (s0 + k) % NB; }
+    }
+    if (best < NB / 3 || bestEnd < 0) return 0;   // escritas espalhadas: sem fase
+    var st = bestEnd * 15;   // início da rajada (dentro do quadro)
+    if (st <= 735 / 2) return 0;   // começa na fronteira (ou depois dela): nada a mudar
+    return st - 735 - 4;   // fronteira um pouco antes da rajada
+  }
+
   function dacSegments(DS) {
     var n = DS.n, v = DS.v, tt = DS.t, k;
     var ord = false;

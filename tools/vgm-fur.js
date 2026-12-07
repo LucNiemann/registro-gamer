@@ -760,7 +760,7 @@
     // batidas do DAC: recortes do fluxo (res.dacHits) quando existirem; senão os 'hit' dos eventos
     var events = res.midi.events;
     if (res.dacHits && res.dacHits.length) {
-      events = events.filter(function (e) { return e.k !== 'hit'; })
+      events = events.filter(function (e) { return e.k !== 'hit' && !e.dacEnd; })   // (o OFF de fim de disparo é dos disparos do jogo, não dos recortes)
         .concat(res.dacHits.map(function (h) { return { c: 'YM2612 · DAC', t: h.t, k: 'hit', id: h.id }; }))
         .sort(function (a, b) { return a.t - b.t; });
     }
@@ -1477,6 +1477,9 @@
             if (F.pan === 'lr' && ins != null && insList[ins] && insList[ins].x.smp != null && smpList[insList[ins].x.smp]) { var sm0 = smpList[insList[ins].x.smp]; snesC4Real = sm0.c4 || sm0.rate; snesC4 = Math.round(snesC4Real * 8363 / 8372); }
             if (e.k === 'hit') {
               n = 60;
+              // o DAC do YM2612 não tem volume, mas o Furnace multiplica o sample pelo volume do canal 6 ao tocar: sem 7F na
+              // batida, o DAC herdava o volume da última nota de FM do canal 6 (Alien 3 ficava baixo a partir dos 6 s)
+              if (/YM2612 · DAC/.test(e.c)) vol = 0x7F;
               // DAC por stream: a taxa do disparo é a altura (C-4 = taxa do sample)
               var hp = e.rate && res.pcm && res.pcm[e.id];
               if (hp && hp.rate && Math.abs(e.rate - hp.rate) > hp.rate * 0.003) n = 60 + 12 * Math.log2(e.rate / hp.rate);
