@@ -3,7 +3,8 @@
  *
  * Roda dentro do iframe do gadget (player.html). Uma única página e um
  * único AudioContext para todos os formatos:
- *   • Chip Player JS (chip-core.wasm): VGM/VGZ, SPC, NSF, GBS, AY, MOD/S3M/XM/IT, SID, MIDI
+ *   • Chip Player JS (chip-core.wasm): VGM/VGZ, SPC, NSF, GBS, AY, MOD/S3M/XM/IT, SID, MUS (C64), MIDI,
+ *     MDX (Sharp X68000) e V2M (Farbrausch) — estes dois em chip-players-extra.js
  *   • Players de Juergen Wothke: PSF (PS1), GSF (GBA), USF (N64), 2SF (DS), KSS (MSX)
  *   • ASAP: SAP (Atari 8-bit)
  *   • Áudio gravado (MP3, WAV, OGG, FLAC, M4A/AAC, OPUS, WEBM...): decodificador do próprio navegador;
@@ -49,7 +50,7 @@
   var NOSOUND_END_MS = 15000;       // faixa que nunca soou
   var DEFAULT_LEN_MS = 180000;      // duração padrão quando o arquivo não informa
 
-  var EXT_CHIP = /\.(vgm|vgz|gym|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mid|midi|smf)$/i;
+  var EXT_CHIP = /\.(vgm|vgz|gym|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
   var EXT_WOTHKE = {
     psx: /\.(psf|minipsf|psf2|minipsf2)$/i,
     gsf: /\.(gsf|minigsf)$/i,
@@ -444,7 +445,19 @@
     if (!chipPlayersPromise) chipPlayersPromise = loadScript(BASE + 'chip-players.js?v=2').then(function () { return self.RGChipPlayers; });
     return chipPlayersPromise;
   }
+  // MDX (Sharp X68000) e V2M (Farbrausch): players num pacote à parte, só baixado quando um arquivo desses é aberto
+  var chipExtraPromise = null;
+  function loadChipPlayersFor(cls) {
+    if (cls !== 'MDXPlayer' && cls !== 'V2MPlayer') return loadChipPlayers();
+    if (!chipExtraPromise) chipExtraPromise = loadScript(BASE + 'chip-players-extra.js?v=1').then(function () { return self.RGChipPlayersExtra; });
+    return Promise.all([loadChipPlayers(), chipExtraPromise]).then(function (a) {
+      var P = {}, k; for (k in a[0]) P[k] = a[0][k]; for (k in a[1]) P[k] = a[1][k]; return P;
+    });
+  }
   function chipClassFor(ext) {
+    if (ext === 'mdx') return 'MDXPlayer';
+    if (ext === 'v2m') return 'V2MPlayer';
+    if (ext === 'mus') return 'SIDPlayer';      // MUS = Compute's Sidplayer (Commodore 64), tocado pelo motor do SID
     if (/^(vgm|vgz|gym)$/.test(ext)) return 'VGMPlayer';
     if (/^(spc|nsf|nsfe|gbs|ay|hes)$/.test(ext)) return 'GMEPlayer';
     if (/^(mod|s3m|xm|it|mptm)$/.test(ext)) return 'XMPPlayer';
@@ -499,6 +512,8 @@
       load: function (data, path, url, sub) {
         st.ended = false;
         if (cls === 'SIDPlayer') { sidData = data; sidPath = path; sidSong = sub || 0; data = sidWithSong(data, sidSong); }
+        // MDX: o PDX (samples) é buscado ao lado do arquivo, então o player precisa saber o endereço
+        if (cls === 'MDXPlayer') { try { player.beginLoad(); } catch (e) {} player.songUrl = url; }
         var r = player.loadData(data, path, {});
         return Promise.resolve(r).then(function () {
           if (cls === 'VGMPlayer') {
@@ -1263,7 +1278,7 @@
     } else if (EXT_AUDIO.test(name)) {
       enginePromise = ensureRing().then(function () { return makeAudioEngine(); });
     } else if (EXT_CHIP.test(name)) {
-      enginePromise = Promise.all([ensureRing(), loadChipCore(), loadChipPlayers()]).then(function (a) {
+      enginePromise = Promise.all([ensureRing(), loadChipCore(), loadChipPlayersFor(chipClassFor(ext))]).then(function (a) {
         return makeChipEngine(a[1], a[2], chipClassFor(ext), ext);
       });
     } else {

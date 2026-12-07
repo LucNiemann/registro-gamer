@@ -7,3 +7,9 @@ Como o chip-players.js foi gerado (só é preciso se um dia quiser recompilar):
 São os players do Chip Player JS (Matt Montag, licença GPL-3.0) empacotados sem a interface
 do site. O motor (rg-core.js + rg-core.wasm) é o mesmo chip-core que já estava em static/js/,
 só com outro nome.
+
+MDX (Sharp X68000) e V2M (Farbrausch) ficam num pacote à parte, só baixado quando um desses é aberto:
+  node build.mjs entry-extra.js out/chip-players-extra.js   -> copiar para chiptune-player/
+  (mdx-player.js é o MDXPlayer do Chip Player JS adaptado: arquivos só na memória, sem gravar
+   no navegador, e toca sem samples quando o PDX não é achado)
+O MUS (Compute's Sidplayer, C64) não precisa de nada: vai pelo SIDPlayer que já está no chip-players.js.
