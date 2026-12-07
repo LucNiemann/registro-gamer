@@ -33,7 +33,8 @@ HASH = os.path.join(RAIZ, 'chiptune-player', 'ganhos-hash.json')   # só para sa
 MEDIDAS = os.path.join(RAIZ, 'chiptune-player', 'ganhos-medidas.json')
 # Quando o motor de um formato muda, a marca abaixo muda e as faixas desse formato são medidas
 # de novo (o som pode mudar). mptm: passou do libxmp para o libopenmpt (tempo certo).
-MOTOR = {'mptm': ':ompt1'}
+# mid/midi e sid: motor próprio do Registro Gamer (rg-motor), com outro sintetizador de MIDI e o libsidplayfp oficial.
+MOTOR = {'mptm': ':ompt1', 'mid': ':rg1', 'midi': ':rg1', 'sid': ':rg1'}
 
 # Nível de referência: -13,5 nas partes altas dá ~ -14 LUFS na música inteira, o mesmo nível em que o
 # YouTube toca as músicas (antes era -16, uns 2,5 dB abaixo).

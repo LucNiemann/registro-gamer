@@ -31,7 +31,7 @@ TETO_PICO = 1.5    # dB que o pico pode passar de 0 dBFS (o limitador suave abso
 SR = 44100
 MAX_SEG = 300      # segundos máximos analisados por faixa
 
-# Diferença medida entre o render offline e o player do navegador (Chip Player JS):
+# Diferença medida entre o render offline e o player do navegador (motor do player):
 # o navegador toca cerca de 6 dB mais baixo (libvgm/libgme) e 3.8 dB (libopenmpt).
 OFFSET = {'vgm': -6.0, 'gme': -6.0, 'mpt': -3.8}
 

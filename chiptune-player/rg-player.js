@@ -3,8 +3,9 @@
  *
  * Roda dentro do iframe do gadget (player.html). Uma única página e um
  * único AudioContext para todos os formatos:
- *   • Chip Player JS (chip-core.wasm): VGM/VGZ, SPC, NSF, GBS, AY, MOD/S3M/XM/IT, SID, MUS (C64), MIDI,
- *     MDX (Sharp X68000) e V2M (Farbrausch) — estes dois em chip-players-extra.js
+ *   • Motor do Registro Gamer (rg-motor.wasm): VGM/VGZ/GYM, SPC, NSF/NSFE, GBS, AY, HES, MOD/S3M/XM/IT,
+ *     SID e MUS (C64), MDX (Sharp X68000), V2M (Farbrausch) e MIDI — fontes em tools/rg-motor/,
+ *     créditos das bibliotecas de emulação em LICENCAS.txt
  *   • Players de Juergen Wothke: PSF (PS1), GSF (GBA), USF (N64), 2SF (DS), KSS (MSX)
  *   • ASAP: SAP (Atari 8-bit)
  *   • Áudio gravado (MP3, WAV, OGG, FLAC, M4A/AAC, OPUS, WEBM...): decodificador do próprio navegador;
@@ -293,7 +294,7 @@
   }
   // índice que o mapa usa: o do player (SID: a música que está tocando de fato)
   function loopSubOf(engine, sub) {
-    if (engine.cls === 'SIDPlayer') { try { return engine.subtune(); } catch (e) {} }
+    if (engine.cls === 'sid') { try { return engine.subtune(); } catch (e) {} }
     return sub || 0;
   }
 
@@ -409,74 +410,27 @@
     send({ type: 'position', posMs: Math.round(pos), durMs: Math.round(t.reportDurMs || 0) });
   }
 
-  // ───────────────────────── motor: Chip Player JS ─────────────────────────
-  var chipCorePromise = null, chipPlayersPromise = null, chipInstances = {};
+  // ───────────────────────── motor do Registro Gamer (rg-motor.wasm) ─────────────────────────
+  // VGM/VGZ/GYM/S98/DRO (libvgm), SPC/NSF/NSFE/GBS/AY/HES (Game Music Emu), MOD/S3M/XM/IT (libxmp),
+  // SID/MUS (libsidplayfp + reSIDfp), MDX (mdxmini), V2M (sintetizador V2 da Farbrausch) e MIDI
+  // (sequenciador próprio + FluidLite). As ligações entre o player e as bibliotecas são do Registro Gamer
+  // (código em tools/rg-motor/); os créditos das bibliotecas estão em chiptune-player/LICENCAS.txt.
+  var motorPromise = null, M = null, motorAtivo = null;
   function loadChipCore() {
-    if (chipCorePromise) return chipCorePromise;
-    var mods = {};
-    var q = self.webpackChunkchip_player_js = self.webpackChunkchip_player_js || [];
-    var origPush = q.push.bind(q);
-    q.push = function (chunk) { var m = chunk[1]; for (var k in m) mods[k] = m[k]; return origPush(chunk); };
-    chipCorePromise = loadScript(BASE + 'rg-core.js').then(function () {
-      var req = function (id) {
-        if (String(id) === '7584') return 'rg-core.wasm';
-        var f = mods[id]; if (!f) return {};
-        var mod = { exports: {} }; f(mod, mod.exports, req); return mod.exports;
-      };
-      req.d = function (ex, defs) { for (var k in defs) Object.defineProperty(ex, k, { enumerable: true, get: defs[k] }); };
-      req.p = BASE; req.b = document.baseURI;
-      var mod = { exports: {} };
-      mods[2859](mod, mod.exports, req);
-      return mod.exports.default({
-        locateFile: function () { return BASE + 'rg-core.wasm'; },
-        print: function () {}, printErr: function () {}
-      });
-    }).then(function (core) {
-      // Funções que a versão atual dos players chama mas este chip-core.wasm não tem
-      ['_lvgm_set_enhanced_stereo', '_lvgm_set_indefinite_playback', '_n64_set_indefinite_playback'].forEach(function (f) {
-        if (typeof core[f] !== 'function') core[f] = function () { return 0; };
-      });
-      // Este chip-core.wasm renderiza o VGM em blocos fixos de 2048 quadros por chamada:
-      // chama quantas vezes forem necessárias para encher o bloco pedido (CHUNK é múltiplo de 2048)
-      var origLvgm = core._lvgm_render;
-      core._lvgm_render = function (c, b, frames) {
-        var done = 0, guard = 0;
-        while (done < frames && guard++ < 64) {
-          var r = origLvgm.call(core, c, b + done * 8, frames - done);
-          if (!r || r <= 0) break;
-          done += Math.floor(r / 8);
-        }
-        return done * 8;
-      };
-      // MOD/XM/IT: quantas vezes o módulo repete antes de terminar (botão loops)
-      var origXmp = core._xmp_play_buffer;
-      core._xmp_play_buffer = function (c, b, s, loop) { return origXmp.call(core, c, b, s, (cur && cur.loops) || 1); };
-      return core;
-    });
-    return chipCorePromise;
-  }
-  function loadChipPlayers() {
-    if (!chipPlayersPromise) chipPlayersPromise = loadScript(BASE + 'chip-players.js?v=2').then(function () { return self.RGChipPlayers; });
-    return chipPlayersPromise;
-  }
-  // MDX (Sharp X68000) e V2M (Farbrausch): players num pacote à parte, só baixado quando um arquivo desses é aberto
-  var chipExtraPromise = null;
-  function loadChipPlayersFor(cls) {
-    if (cls !== 'MDXPlayer' && cls !== 'V2MPlayer') return loadChipPlayers();
-    if (!chipExtraPromise) chipExtraPromise = loadScript(BASE + 'chip-players-extra.js?v=1').then(function () { return self.RGChipPlayersExtra; });
-    return Promise.all([loadChipPlayers(), chipExtraPromise]).then(function (a) {
-      var P = {}, k; for (k in a[0]) P[k] = a[0][k]; for (k in a[1]) P[k] = a[1][k]; return P;
-    });
+    if (motorPromise) return motorPromise;
+    motorPromise = loadScript(BASE + 'rg-motor.js?v=1').then(function () {
+      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=1'; }, print: function () {}, printErr: function () {} });
+    }).then(function (m) { M = m; return m; });
+    return motorPromise;
   }
   function chipClassFor(ext) {
-    if (ext === 'mdx') return 'MDXPlayer';
-    if (ext === 'v2m') return 'V2MPlayer';
-    if (ext === 'mus') return 'SIDPlayer';      // MUS = Compute's Sidplayer (Commodore 64), tocado pelo motor do SID
-    if (/^(vgm|vgz|gym)$/.test(ext)) return 'VGMPlayer';
-    if (/^(spc|nsf|nsfe|gbs|ay|hes)$/.test(ext)) return 'GMEPlayer';
-    if (/^(mod|s3m|xm|it|mptm)$/.test(ext)) return 'XMPPlayer';
-    if (ext === 'sid') return 'SIDPlayer';
-    return 'MIDIPlayer';
+    if (ext === 'mdx') return 'mdx';
+    if (ext === 'v2m') return 'v2m';
+    if (ext === 'sid' || ext === 'mus') return 'sid';   // MUS = Compute's Sidplayer (Commodore 64), tocado pelo motor do SID
+    if (/^(vgm|vgz|gym)$/.test(ext)) return 'vgm';
+    if (/^(spc|nsf|nsfe|gbs|ay|hes)$/.test(ext)) return 'gme';
+    if (/^(mod|s3m|xm|it|mptm)$/.test(ext)) return 'xmp';
+    return 'midi';
   }
   function readVgmHeader(u8) {
     try {
@@ -495,126 +449,311 @@
     return Promise.resolve(u8);
   }
 
-  function makeChipEngine(core, P, cls, ext) {
-    var key = cls;
-    var player = chipInstances[key];
-    if (!player) {
-      player = new P[cls](core, SR, CHUNK, false);
-      chipInstances[key] = player;
-      // Os players às vezes suspendem o AudioContext durante operações pesadas; aqui não é preciso
-      player.audioNode = { context: { state: 'closed' } };
-      if (cls === 'SIDPlayer') player.getSidMetadata = function () {};   // sem servidor de durações
+  // nível de saída de cada formato (igual ao motor anterior, para os ganhos medidos continuarem valendo)
+  var MOTOR_GANHO = { vgm: 1, gme: 0.5, xmp: 0.5, sid: 1, mdx: 0.5, v2m: 1, midi: 1 };
+  function cstr(s) {   // texto para a memória do motor (libere com M._free)
+    var b = new TextEncoder().encode(String(s) + '\0'), p = M._malloc(b.length);
+    M.HEAPU8.set(b, p); return p;
+  }
+  function memDados(u8) { var p = M._malloc(u8.length || 1); M.HEAPU8.set(u8, p); return p; }
+  function textoMotor(ptr) { try { return M.UTF8ToString(ptr) || ''; } catch (e) { return ''; } }
+  // MIDI: o banco de sons (soundfont) é baixado uma vez e fica só na memória
+  var midiProntoPromise = null;
+  function midiPronto() {
+    if (midiProntoPromise) return midiProntoPromise;
+    midiProntoPromise = fetch(BASE + 'soundfonts/gmgsx-plus.sf2').then(function (r) {
+      if (!r.ok) throw new Error('Banco de sons do MIDI: HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      try { M.FS.mkdir('/sf'); } catch (e) {}
+      M.FS.writeFile('/sf/gm.sf2', new Uint8Array(buf));
+      if (M._rgm_midi_init(SR)) throw new Error('Sintetizador de MIDI não iniciou');
+      var p = cstr('/sf/gm.sf2'), e = M._rgm_midi_soundfont(p); M._free(p);
+      if (e) throw new Error('Banco de sons do MIDI não abriu');
+      try { M.FS.unlink('/sf/gm.sf2'); } catch (x) {}   // já está carregado no sintetizador
+    });
+    midiProntoPromise.catch(function () { midiProntoPromise = null; });
+    return midiProntoPromise;
+  }
+  // MDX: o PDX (samples) fica ao lado do .mdx, com o nome escrito no cabeçalho
+  function mdxNomePdx(u8) {
+    var i = 0;
+    while (i + 2 < u8.length && !(u8[i] === 0x0D && u8[i + 1] === 0x0A && u8[i + 2] === 0x1A)) i++;
+    i += 3;
+    var n = '';
+    while (i < u8.length && u8[i] !== 0) n += String.fromCharCode(u8[i++]);
+    n = n.replace(/\\/g, '/').trim();
+    if (n && !/\.pdx$/i.test(n)) n += '.pdx';
+    return n;
+  }
+  function baixarPdx(url, nome) {
+    if (!nome || !url) return Promise.resolve(null);
+    var base = String(url).split('#')[0].split('?')[0];
+    var tentativas = [nome, nome.toUpperCase(), nome.toLowerCase()].filter(function (v, k, a) { return a.indexOf(v) === k; });
+    var i = 0;
+    function prox() {
+      if (i >= tentativas.length) return Promise.resolve(null);
+      var u; try { u = new URL(tentativas[i++].split('/').map(encodeURIComponent).join('/'), base).href; } catch (e) { return prox(); }
+      return fetch(u).then(function (r) { return r.ok ? r.arrayBuffer() : prox(); }).then(function (b) { return b && b.byteLength ? new Uint8Array(b) : (b === null ? null : prox()); }).catch(function () { return prox(); });
     }
-    var st = { ended: false };
-    // Quem decide a próxima faixa é o gadget: o player só avisa que terminou
-    player.handleSongEnd = function () { st.ended = true; };
-    var vgm = null, sidData = null, sidPath = '', sidSong = 0;
-    // SID: o motor só toca a "música inicial" do cabeçalho (trocar de música depois de
-    // carregar não funciona). Então a música escolhida vira a inicial e o arquivo é recarregado.
-    function sidWithSong(data, i) {
-      var d = new Uint8Array(data);
-      var magic = String.fromCharCode(d[0], d[1], d[2], d[3]);
-      if ((magic === 'PSID' || magic === 'RSID') && d.length > 0x11) {
-        var n = (d[0x0E] << 8) | d[0x0F];
-        var song = Math.max(1, Math.min(n || 1, i + 1));
-        d[0x10] = song >> 8; d[0x11] = song & 0xFF;
-      }
-      return d;
+    return prox();
+  }
+
+  function makeChipEngine(core, P, cls, ext) {
+    var st = { ended: false, own: false, seekTarget: null, seekId: 0 };
+    var vgm = null, sidSong = 0, mdxPaths = null, nVoices = 0, mute = [];
+    var gain = MOTOR_GANHO[cls] || 1;
+    var bufL = 0, bufR = 0, bufN = 0;
+    function buffers(n) {
+      if (bufN < n) { if (bufL) { M._free(bufL); M._free(bufR); } bufL = M._malloc(n * 4); bufR = M._malloc(n * 4); bufN = n; }
+    }
+    function fechar() {
+      try {
+        if (cls === 'vgm') M._rgm_vgm_close(); else if (cls === 'gme') M._rgm_gme_close(); else if (cls === 'xmp') M._rgm_xmp_close();
+        else if (cls === 'sid') M._rgm_sid_close(); else if (cls === 'mdx') M._rgm_mdx_close(); else if (cls === 'v2m') M._rgm_v2m_close();
+      } catch (e) {}
+    }
+    // avança até o ponto pedido em passos curtos, sem travar a página (SPC, SID e MDX não pulam direto)
+    function avancarAte(ms, passo) {
+      var id = ++st.seekId; st.seekTarget = ms;
+      (function prox() {
+        if (st.seekId !== id || motorAtivo !== eng) return;
+        var t0 = Date.now(), pos = eng.posMs();
+        try {
+          while (Date.now() - t0 < 30) {
+            var alvo = Math.min(ms, Math.max(pos, 0) + passo);
+            if (cls === 'gme') M._rgm_gme_seek_ms(alvo);
+            else if (cls === 'sid') M._rgm_sid_skip_to_ms(alvo);
+            else if (cls === 'mdx') { var a = cstr(mdxPaths[0]), b = cstr(mdxPaths[1]); M._rgm_mdx_skip_to_ms(alvo, a, b); M._free(a); M._free(b); }
+            pos = alvo;
+            if (pos >= ms) { st.seekTarget = null; return; }
+          }
+        } catch (e) { st.seekTarget = null; return; }
+        setTimeout(prox, 0);
+      })();
+    }
+    function aplicarMudos() {
+      var i, m = 0;
+      if (cls === 'vgm') { for (i = 0; i < nVoices; i++) M._rgm_vgm_mute(i, mute[i] ? 1 : 0); return; }
+      if (cls === 'xmp') { for (i = 0; i < nVoices; i++) M._rgm_xmp_mute(i, mute[i] ? 1 : 0); return; }
+      for (i = 0; i < nVoices && i < 32; i++) if (mute[i]) m |= (1 << i);
+      if (cls === 'gme') M._rgm_gme_set_mute_mask(m);
+      else if (cls === 'sid') M._rgm_sid_set_mute_mask(m);
+      else if (cls === 'mdx') M._rgm_mdx_set_mute_mask(m);
+      else if (cls === 'midi') M._rgm_midi_set_mute_mask(m);
+    }
+    function contarVozes() {
+      if (cls === 'vgm') nVoices = M._rgm_vgm_voice_count();
+      else if (cls === 'gme') nVoices = M._rgm_gme_voice_count();
+      else if (cls === 'xmp') nVoices = M._rgm_xmp_channels();
+      else if (cls === 'sid') nVoices = Math.max(1, M._rgm_sid_chips()) * 3;
+      else if (cls === 'mdx') nVoices = M._rgm_mdx_tracks();
+      else if (cls === 'midi') nVoices = 16;
+      else nVoices = 0;
+      mute = []; for (var i = 0; i < nVoices; i++) mute.push(false);
+    }
+    function abrirSid(song) {
+      var p = memDados(st.data), e = M._rgm_sid_open(p, st.data.length, SR, song); M._free(p);
+      if (e) throw new Error('SID: ' + (textoMotor(M._rgm_sid_error()) || 'não abriu (' + e + ')'));
     }
     var eng = {
-      kind: 'ring', player: player, cls: cls,
+      kind: 'ring', cls: cls, player: null,
       load: function (data, path, url, sub) {
-        st.ended = false;
-        if (cls === 'SIDPlayer') { sidData = data; sidPath = path; sidSong = sub || 0; data = sidWithSong(data, sidSong); }
-        // MDX: o PDX (samples) é buscado ao lado do arquivo, então o player precisa saber o endereço
-        if (cls === 'MDXPlayer') { try { player.beginLoad(); } catch (e) {} player.songUrl = url; }
-        var r = player.loadData(data, path, {});
-        return Promise.resolve(r).then(function () {
-          if (cls === 'VGMPlayer') {
-            return gunzipIfNeeded(data).then(function (raw) { vgm = readVgmHeader(raw); });
-          }
+        if (motorAtivo && motorAtivo !== eng && motorAtivo.stop) { try { motorAtivo.stop(); } catch (e) {} }
+        motorAtivo = eng;
+        st.ended = false; st.seekTarget = null; st.data = data; st.seekId++;
+        var p, e;
+        if (cls === 'vgm') {
+          p = memDados(data); e = M._rgm_vgm_open(p, data.length, SR); M._free(p);
+          if (e) return Promise.reject(new Error('VGM não abriu (' + e + ')'));
+          contarVozes();
+          return gunzipIfNeeded(data).then(function (raw) { vgm = readVgmHeader(raw); });
+        }
+        if (cls === 'gme') {
+          p = memDados(data); e = M._rgm_gme_open(p, data.length, SR);
+          st.gmeMem = p;   // o Game Music Emu lê o arquivo direto da memória: só libera ao fechar
+          if (e) return Promise.reject(new Error('Arquivo não abriu (' + e + ')'));
+          M._rgm_gme_start(Math.max(0, sub || 0));
+          contarVozes(); eng.setIndefinite(st.own);
+          return Promise.resolve();
+        }
+        if (cls === 'xmp') {
+          p = memDados(data); e = M._rgm_xmp_open(p, data.length, SR); M._free(p);
+          if (e) return Promise.reject(new Error('Módulo não abriu (' + e + ')'));
+          M._rgm_xmp_set_loops((cur && cur.loops) || 1);
+          contarVozes();
+          return Promise.resolve();
+        }
+        if (cls === 'sid') {
+          sidSong = Math.max(0, sub || 0);
+          try { abrirSid(sidSong + 1); } catch (x) { return Promise.reject(x); }
+          contarVozes();
+          return Promise.resolve();
+        }
+        if (cls === 'v2m') {
+          p = memDados(data); e = M._rgm_v2m_open(p, data.length, SR); M._free(p);
+          if (e) return Promise.reject(new Error('V2M não abriu (' + e + ')'));
+          contarVozes();
+          return Promise.resolve();
+        }
+        if (cls === 'mdx') {
+          var nome = (String(path || 'musica.mdx').split('/').pop().replace(/[^\w.\-]+/g, '_')) || 'musica.mdx';
+          var pdx = mdxNomePdx(data);
+          try { M.FS.mkdir('/mdx'); } catch (x) {}
+          try { M.FS.readdir('/mdx').forEach(function (f) { if (f !== '.' && f !== '..') M.FS.unlink('/mdx/' + f); }); } catch (x) {}
+          M.FS.writeFile('/mdx/' + nome, data);
+          return baixarPdx(url, pdx).then(function (pdxData) {
+            if (motorAtivo !== eng) return;
+            if (pdxData) M.FS.writeFile('/mdx/' + pdx.split('/').pop(), pdxData);
+            else if (pdx) console.warn('MDX: samples (' + pdx + ') não encontrados; tocando sem eles');
+            mdxPaths = ['/mdx/' + nome, '/mdx'];
+            var a = cstr(mdxPaths[0]), b = cstr(mdxPaths[1]); e = M._rgm_mdx_open(a, b, SR); M._free(a); M._free(b);
+            if (e) throw new Error('MDX não abriu (' + e + ')');
+            contarVozes();
+          });
+        }
+        // MIDI
+        return midiPronto().then(function () {
+          p = memDados(data); e = M._rgm_midi_open(p, data.length); M._free(p);
+          if (e) throw new Error('MIDI não abriu (' + e + ')');
+          contarVozes();
         });
       },
       render: function (l, r, n) {
-        if (st.ended) { l.fill(0); r.fill(0); return { ended: true }; }
-        player.processAudio([l, r]);
-        if (cls === 'MIDIPlayer') { for (var i = 0; i < n; i++) { l[i] *= 4; r[i] *= 4; } }   // o sintetizador de MIDI sai bem baixo (+12 dB)
+        if (st.ended || st.seekTarget != null) { l.fill(0); r.fill(0); return { ended: st.ended }; }
+        buffers(n);
+        var got = 0, fim = false;
+        if (cls === 'vgm') got = M._rgm_vgm_render(bufL, bufR, n);
+        else if (cls === 'gme') { got = M._rgm_gme_render(bufL, bufR, n); fim = !!M._rgm_gme_ended(); }
+        else if (cls === 'xmp') { got = M._rgm_xmp_render(bufL, bufR, n); fim = !!M._rgm_xmp_ended(); }
+        else if (cls === 'sid') { got = M._rgm_sid_render(bufL, bufR, n); fim = !got || (!st.own && M._rgm_sid_pos_ms() > 150000); }
+        else if (cls === 'mdx') { got = M._rgm_mdx_render(bufL, bufR, n); fim = !!M._rgm_mdx_ended(); }
+        else if (cls === 'v2m') { got = M._rgm_v2m_render(bufL, bufR, n); fim = !got; }
+        else { got = M._rgm_midi_render(bufL, bufR, n); fim = !!M._rgm_midi_ended(); }
+        var hl = new Float32Array(M.HEAPF32.buffer, bufL, n), hr = new Float32Array(M.HEAPF32.buffer, bufR, n);
+        for (var i = 0; i < n; i++) { l[i] = hl[i] * gain; r[i] = hr[i] * gain; }
+        if (fim || (cls === 'vgm' && M._rgm_vgm_ended())) st.ended = true;
         return { ended: st.ended };
       },
-      posMs: function () { try { return player.getPositionMs() || 0; } catch (e) { return 0; } },
+      posMs: function () {
+        try {
+          if (st.seekTarget != null) return st.seekTarget;
+          if (cls === 'vgm') return M._rgm_vgm_pos_ms();
+          if (cls === 'gme') return M._rgm_gme_pos_ms();
+          if (cls === 'xmp') return M._rgm_xmp_pos_ms();
+          if (cls === 'sid') return M._rgm_sid_pos_ms();
+          if (cls === 'mdx') return M._rgm_mdx_pos_ms();
+          if (cls === 'v2m') return M._rgm_v2m_pos_ms();
+          return M._rgm_midi_pos_ms();
+        } catch (e) { return 0; }
+      },
       durInfo: function (loops) {
-        if (cls === 'VGMPlayer' && vgm) {
+        if (cls === 'vgm' && vgm) {
           var d = vgm.hasLoop ? vgm.introMs + vgm.loopMs * loops : vgm.totalMs;
           return { durMs: d, own: vgm.hasLoop, report: d + (vgm.hasLoop ? FADE_MS : 0),
                    hasLoop: vgm.hasLoop, introMs: vgm.introMs, loopMs: vgm.loopMs, totalMs: vgm.totalMs };
         }
-        var dd = 0; try { dd = player.getDurationMs() || 0; } catch (e) {}
-        var fade = (cls === 'GMEPlayer') ? FADE_MS : 0;
-        if (cls === 'XMPPlayer') dd = dd * loops;
+        var dd = 0;
+        try {
+          if (cls === 'gme') dd = M._rgm_gme_len(3);
+          else if (cls === 'xmp') dd = M._rgm_xmp_length_ms() * loops;
+          else if (cls === 'sid') dd = 150000;          // o SID não informa a duração: 2:30 por música
+          else if (cls === 'mdx') dd = M._rgm_mdx_length_ms();
+          else if (cls === 'v2m') dd = M._rgm_v2m_length_ms();
+          else if (cls === 'midi') dd = M._rgm_midi_length_ms();
+        } catch (e) {}
         if (!dd || dd <= 0) dd = 0;
+        var fade = cls === 'gme' ? FADE_MS : 0;
         return { durMs: dd, own: false, report: dd ? dd + fade : 0 };
       },
-      seek: function (ms) {
-        try { player.seekMs(ms); } catch (e) {}
-        // O motor original avança o SPC só quando o navegador está "ocioso" (requestIdleCallback),
-        // o que numa página cheia pode levar segundos. Aqui o avanço é feito direto, em fatias
-        // curtas (sem travar a página), até chegar no ponto pedido.
-        if (cls === 'GMEPlayer' && player.seekTargetMs != null && player.core && player.gmeCtx) {
-          try { cancelIdleCallback(player.seekRequestId); } catch (e) {}
-          var core = player.core, alvo = player.seekTargetMs, id = {};
-          st.seekId = id;
-          var pos = 0; try { pos = player.getPositionMs() || 0; } catch (e) {}
-          (function passo() {
-            if (st.seekId !== id || player.seekTargetMs !== alvo) return;   // outro seek ou outra faixa
-            var t0 = Date.now();
-            try {
-              while (Date.now() - t0 < 30) {
-                pos = Math.min(pos + 5000, alvo);
-                core._gme_seek_scaled(player.gmeCtx, pos);
-                if (pos >= alvo) {
-                  core._gme_set_tempo(player.gmeCtx, player.tempo || 1);
-                  player.seekTargetMs = null; player.seekRequestId = null;
-                  return;
-                }
-              }
-            } catch (e) { player.seekTargetMs = null; return; }
-            setTimeout(passo, 0);
-          })();
-        }
+      // quando a duração é do player (loops medidos, subfaixas), o motor toca sem parar sozinho
+      setIndefinite: function (own) {
+        st.own = !!own;
+        if (cls === 'gme' && M) { try { M._rgm_gme_set_fade(st.own ? -1 : M._rgm_gme_len(3), FADE_MS); } catch (e) {} }
       },
-      // SPC (Super Nintendo) não tem como pular direto: o motor avança a música em blocos
-      // e, enquanto isso, toca em velocidade dobrada. Aqui o som fica parado até chegar
-      // no ponto escolhido, e a música continua de lá em velocidade normal.
-      seeking: function () { return cls === 'GMEPlayer' && player.seekTargetMs != null; },
+      seek: function (ms) {
+        st.ended = false; st.seekId++; st.seekTarget = null;
+        ms = Math.max(0, ms || 0);
+        if (cls === 'vgm') M._rgm_vgm_seek_ms(ms);
+        else if (cls === 'xmp') M._rgm_xmp_seek_ms(ms);
+        else if (cls === 'v2m') M._rgm_v2m_seek_ms(ms);
+        else if (cls === 'midi') M._rgm_midi_seek_ms(ms);
+        else if (cls === 'gme') { if (ms < eng.posMs()) M._rgm_gme_seek_ms(0); avancarAte(ms, 5000); }
+        else if (cls === 'sid') avancarAte(ms, 3000);
+        else if (cls === 'mdx') avancarAte(ms, 5000);
+        aplicarMudos();
+      },
+      seeking: function () { return st.seekTarget != null; },
       voices: function () {
-        var mask = [], names = [], groups = [];
-        try { mask = (player.getVoiceMask() || []).slice(); } catch (e) {}
-        try { groups = player.getVoiceGroups() || []; } catch (e) {}
-        if (groups.length) {
-          var n = 0; groups.forEach(function (g) { g.voices.forEach(function (v) { names[v.idx] = v.name; n = Math.max(n, v.idx + 1); }); });
-          mask = mask.slice(0, n);
+        var names = [], groups = [], i;
+        if (cls === 'vgm') {
+          var g = null;
+          for (i = 0; i < nVoices; i++) {
+            var chip = textoMotor(M._rgm_vgm_voice_chip(i)), nm = textoMotor(M._rgm_vgm_voice_name(i));
+            if (!g || g.name !== chip) { g = { name: chip, voices: [] }; groups.push(g); }
+            names.push(nm); g.voices.push({ idx: i, name: nm });
+          }
+        } else if (cls === 'gme') {
+          var sys = textoMotor(M._rgm_gme_type()), gg = { name: sys || 'Chip', voices: [] };
+          for (i = 0; i < nVoices; i++) { var vn = textoMotor(M._rgm_gme_voice_name(i)) || ('Ch ' + (i + 1)); names.push(vn); gg.voices.push({ idx: i, name: vn }); }
+          if (nVoices) groups.push(gg);
+        } else if (cls === 'sid') {
+          for (i = 0; i < nVoices; i++) {
+            if (i % 3 === 0) groups.push({ name: nVoices > 3 ? 'SID ' + (i / 3 + 1) : 'SID', voices: [] });
+            names.push('Voz ' + (i % 3 + 1)); groups[groups.length - 1].voices.push({ idx: i, name: names[i] });
+          }
+        } else if (cls === 'mdx') {
+          for (i = 0; i < nVoices; i++) {
+            if (i === 0) groups.push({ name: 'YM2151 (OPM)', voices: [] });
+            if (i === 8) groups.push({ name: nVoices === 9 ? 'OKI MSM6258' : 'PCM8', voices: [] });
+            names.push(i < 8 ? 'FM ' + (i + 1) : 'PCM ' + (i - 7)); groups[groups.length - 1].voices.push({ idx: i, name: names[i] });
+          }
+        } else if (cls === 'midi') {
+          var usados = M._rgm_midi_used_channels();
+          for (i = 0; i < 16; i++) names.push((i === 9 ? 'Bateria' : 'Canal ' + (i + 1)) + (((usados >> i) & 1) ? '' : ' (vazio)'));
         } else {
-          for (var i = 0; i < mask.length; i++) { try { names.push(player.getVoiceName(i) || ('Ch ' + (i + 1))); } catch (e) { names.push('Ch ' + (i + 1)); } }
+          for (i = 0; i < nVoices; i++) names.push('Ch ' + (i + 1));
         }
-        return { names: names, mask: mask, groups: groups };
+        return { names: names, mask: mute.map(function (m) { return !m; }), groups: groups };
       },
       setVoiceMask: function (m) {
-        try {
-          var full = (player.getVoiceMask() || []).slice();
-          for (var i = 0; i < m.length && i < full.length; i++) full[i] = !!m[i];
-          player.setVoiceMask(full.length ? full : m);
-        } catch (e) {}
+        for (var i = 0; i < nVoices && i < m.length; i++) mute[i] = !m[i];
+        try { aplicarMudos(); } catch (e) {}
       },
-      numSubtunes: function () { try { return player.getNumSubtunes() || 1; } catch (e) { return 1; } },
-      subtune: function () { try { return player.getSubtune() || 0; } catch (e) { return 0; } },
+      numSubtunes: function () {
+        try { if (cls === 'gme') return M._rgm_gme_track_count() || 1; if (cls === 'sid') return M._rgm_sid_songs() || 1; } catch (e) {}
+        return 1;
+      },
+      subtune: function () {
+        try { if (cls === 'gme') return st.track || 0; if (cls === 'sid') return Math.max(0, M._rgm_sid_current() - 1); } catch (e) {}
+        return 0;
+      },
       playSubtune: function (i) {
-        st.ended = false;
-        if (cls === 'SIDPlayer') { if (i === sidSong) return; sidSong = i; try { player.loadData(sidWithSong(sidData, i), sidPath, {}); } catch (e) {} return; }
-        try { player.playSubtune(i); } catch (e) {}
+        st.ended = false; st.seekId++; st.seekTarget = null;
+        if (cls === 'gme') { st.track = i; M._rgm_gme_start(i); eng.setIndefinite(st.own); aplicarMudos(); return; }
+        if (cls === 'sid') { if (i === sidSong) return; sidSong = i; M._rgm_sid_select(i + 1); aplicarMudos(); }
       },
-      title: function () { try { var m = player.getMetadata(); return m && (m.title || ''); } catch (e) { return ''; } },
-      stop: function () { st.ended = true; try { player.stop(); } catch (e) {} }
+      title: function () {
+        try {
+          if (cls === 'vgm') { var p = cstr('TITLE'), t = textoMotor(M._rgm_vgm_tag(p)); M._free(p); return t; }
+          if (cls === 'gme') return textoMotor(M._rgm_gme_text(st.track || 0, 2));
+          if (cls === 'xmp') return textoMotor(M._rgm_xmp_title());
+          if (cls === 'sid') return textoMotor(M._rgm_sid_info(0));
+          if (cls === 'mdx') {
+            var q = M._rgm_mdx_title(), a = [];
+            for (var k = 0; k < 512 && M.HEAPU8[q + k]; k++) a.push(M.HEAPU8[q + k]);
+            try { return new TextDecoder('shift-jis').decode(new Uint8Array(a)).trim(); } catch (e) { return ''; }
+          }
+        } catch (e) {}
+        return '';
+      },
+      stop: function () {
+        st.ended = true; st.seekId++; st.seekTarget = null;
+        if (motorAtivo === eng) { fechar(); motorAtivo = null; }
+        if (st.gmeMem) { try { M._free(st.gmeMem); } catch (e) {} st.gmeMem = 0; }
+      }
     };
+    if (cls === 'gme') { var gl = eng.load; eng.load = function (d, pa, u, s) { st.track = Math.max(0, s || 0); if (st.gmeMem) { M._rgm_gme_close(); M._free(st.gmeMem); st.gmeMem = 0; } return gl(d, pa, u, s); }; }
     return eng;
   }
 
@@ -1292,7 +1431,7 @@
     } else if (EXT_AUDIO.test(name)) {
       enginePromise = ensureRing().then(function () { return makeAudioEngine(); });
     } else if (EXT_CHIP.test(name)) {
-      enginePromise = Promise.all([ensureRing(), loadChipCore(), loadChipPlayersFor(chipClassFor(ext))]).then(function (a) {
+      enginePromise = Promise.all([ensureRing(), loadChipCore()]).then(function (a) {
         return makeChipEngine(a[1], a[2], chipClassFor(ext), ext);
       });
     } else {
@@ -1393,12 +1532,9 @@
       info = { durMs: t.overrideMs * Math.max(1, t.loops), own: true, report: t.overrideMs * Math.max(1, t.loops) + FADE_MS, fadeMs: FADE_MS };
     }
     t.lastInfo = info;
-    // o GMEPlayer tem um fade interno no "play_length" (2:30 por padrão): quando a
-    // duração é nossa, ele tem que tocar sem parar para o nosso fade valer
-    try {
-      var gp = t.engine.player;
-      if (gp && t.engine.cls === 'GMEPlayer') { gp.params = gp.params || {}; gp.params.indefinitePlayback = !!info.own; }
-    } catch (e) {}
+    // SPC/NSF/GBS têm um fade próprio no fim da duração informada (2:30 por padrão) e o SID para em 2:30:
+    // quando a duração é nossa, o motor tem que tocar sem parar para o nosso fade valer
+    try { if (t.engine.setIndefinite) t.engine.setIndefinite(!!info.own); } catch (e) {}
     t.durMs = info.durMs || 0;
     t.ownDuration = !!info.own;
     t.reportDurMs = info.report || 0;
@@ -1531,14 +1667,12 @@
       engine = e; return lmP;
     }).then(function () {
       if (engine.kind === 'ring' && sub && engine.numSubtunes() > 1) engine.playSubtune(sub);
-      try { if (engine.player && engine.cls === 'GMEPlayer') { engine.player.params = engine.player.params || {}; engine.player.params.indefinitePlayback = true; } } catch (x) {}
+      try { if (engine.setIndefinite) engine.setIndefinite(true); } catch (x) {}
       // quanto medir: até o fim do 1º loop (ou o fim da música), no máximo maxMs
-      var li = loopInfoFor(url, engine.cls === 'SIDPlayer' ? engine.subtune() : (sub || 0));
+      var li = loopInfoFor(url, engine.cls === 'sid' ? engine.subtune() : (sub || 0));
       var lim = maxMs || 150000;
       if (li && li.length >= 2 && li[1] > 0) lim = Math.min(lim, li[0] + li[1] + 1000);
       else if (li && li[0] > 0) lim = Math.min(lim, li[0] + 500);
-      // MIDI: o banco de sons (soundfont) carrega em segundo plano; espera ele antes de medir
-      if (engine.cls === 'MIDIPlayer') return new Promise(function (ok) { setTimeout(ok, 5000); }).then(function () { return lim; });
       return lim;
     }).then(function (lim) {
       var fL = kFilter(), fR = kFilter();
@@ -1606,7 +1740,6 @@
       t.loopInfo = loopInfoFor(url, loopSubOf(engine, sub));
       var keep = cur; cur = t; applyDuration(); cur = keep;
       if (opts.fadeMs != null && opts.fadeMs >= 0) t.fadeMs = opts.fadeMs;
-      if (engine.cls === 'MIDIPlayer') return new Promise(function (ok) { setTimeout(ok, 5000); });   // espera o banco de sons
     }).then(function () {
       var maxMs = opts.maxMs || 20 * 60000;
       var plan = t.ownDuration && t.durMs > 0 ? t.durMs + (t.fadeMs || 0) : (t.durMs > 0 ? t.durMs : maxMs);

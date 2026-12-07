@@ -1,0 +1,20 @@
+--- mdxmml_ym2151.c.orig
++++ mdxmml_ym2151.c
+@@ -708,6 +708,8 @@
+   return;
+ }
+ 
++extern int rgm_mdx_mute_mask;   /* Registro Gamer: vozes silenciadas */
++
+ static void
+ note_on( int track, int note, songdata *data )
+ {
+@@ -721,7 +723,7 @@
+   note -= MDX_MIN_NOTE;
+   mdx->track[track].note = note;
+ 
+-  if ( mdx->track[track].phase != MDX_PAN_N ) {
++  if ( mdx->track[track].phase != MDX_PAN_N && !((rgm_mdx_mute_mask >> track) & 1) ) {
+     if ( track<8 ){
+       ym2151_note_on(track, mdx->track[track].note, data);
+     }

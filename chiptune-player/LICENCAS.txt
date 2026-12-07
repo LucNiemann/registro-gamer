@@ -1,0 +1,46 @@
+Registro Gamer — Chiptune Player
+Motor de chiptune: rg-motor.js / rg-motor.wasm
+
+O player, a interface, o sequenciador de MIDI e as ligações entre o player e os emuladores
+são do Registro Gamer (código-fonte em tools/rg-motor/ no repositório do blog). Os emuladores
+de chips de som abaixo são bibliotecas de código aberto, usadas como seus autores as publicaram,
+cada uma sob a sua licença:
+
+libvgm — VGM, VGZ, GYM, S98, DRO
+  Valley Bell e colaboradores — https://github.com/ValleyBell/libvgm
+  Cada emulador de chip dentro do libvgm traz a licença do projeto de origem (MAME, Nuked,
+  Genesis Plus GX, EMU2413/EMU2149, NSFPlay, Ootake, SameBoy, ymfm e outros), indicada no
+  início de cada arquivo-fonte.
+
+Game Music Emu — SPC, NSF, NSFE, GBS, AY, HES
+  Shay Green (blargg), Michael Pyne e colaboradores — LGPL 2.1
+  https://github.com/libgme/game-music-emu
+
+libxmp — MOD, S3M, XM, IT
+  Claudio Matsuoka, Hipolito Carraro Jr., Alice Rowan e colaboradores — licença MIT
+  https://github.com/libxmp/libxmp
+
+libsidplayfp e reSIDfp — SID e MUS (Commodore 64)
+  Simon White, Antti Lankila, Leandro Nini e colaboradores — GPL 2 ou posterior
+  https://github.com/libsidplayfp/libsidplayfp
+  Alteração do Registro Gamer: as tabelas do filtro do SID são calculadas em sequência
+  (o navegador não tem as threads que a versão original usa).
+
+mdxmini — MDX (Sharp X68000)
+  Daisuke Nagano (mdxplay), BouKiCHi, Misty De Meo e colaboradores — GPL 2
+  https://github.com/mistydemeo/mdxmini
+  Alteração do Registro Gamer: silenciar vozes.
+
+V2 — V2M (Farbrausch)
+  Tammo "kb" Hinrichs e a Farbrausch; porta de Jakob Gilje e colaboradores — Artistic License 2.0
+  https://github.com/jgilje/v2m-player
+
+FluidLite — síntese do MIDI
+  Robin Lobel, a partir do FluidSynth (Peter Hanappe e colaboradores) — LGPL 2.1
+  https://github.com/divideconcept/FluidLite
+
+zlib — leitura de arquivos compactados (.vgz)
+  Jean-loup Gailly e Mark Adler — licença zlib
+  https://github.com/madler/zlib
+
+Os textos das licenças GPL 2 e LGPL 2.1 estão em COPYING.txt e nos repositórios acima.

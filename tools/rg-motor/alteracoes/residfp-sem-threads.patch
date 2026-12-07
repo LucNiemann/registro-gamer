@@ -1,0 +1,52 @@
+diff --git a/FilterModelConfig6581.cpp b/FilterModelConfig6581.cpp
+index 31ab4af..f76f2b2 100644
+--- FilterModelConfig6581.cpp
++++ FilterModelConfig6581.cpp
+@@ -30,6 +30,7 @@
+ #include <algorithm>
+ #include <mutex>
+ #include <thread>
++#include <functional>
+ #include <cmath>
+ #include <cstdint>
+ 
+@@ -249,11 +250,8 @@ FilterModelConfig6581::FilterModelConfig6581() :
+         }
+     };
+ 
+-#if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
+-    using sidThread = std::jthread;
+-#else
+-    using sidThread = std::thread;
+-#endif
++    // Registro Gamer: no navegador (WebAssembly) não há threads; as tabelas são calculadas em sequência
++    struct sidThread { explicit sidThread(const std::function<void()>& f) { f(); } void join() {} };
+ 
+     sidThread thdSummer(filterSummer);
+     sidThread thdMixer(filterMixer);
+diff --git a/FilterModelConfig8580.cpp b/FilterModelConfig8580.cpp
+index a0a0c9a..9baf78e 100644
+--- FilterModelConfig8580.cpp
++++ FilterModelConfig8580.cpp
+@@ -29,6 +29,7 @@
+ 
+ #include <mutex>
+ #include <thread>
++#include <functional>
+ 
+ namespace reSIDfp
+ {
+@@ -196,11 +197,8 @@ FilterModelConfig8580::FilterModelConfig8580() :
+         buildResonanceTable(opampModel, resGain);
+     };
+ 
+-#if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
+-    using sidThread = std::jthread;
+-#else
+-    using sidThread = std::thread;
+-#endif
++    // Registro Gamer: no navegador (WebAssembly) não há threads; as tabelas são calculadas em sequência
++    struct sidThread { explicit sidThread(const std::function<void()>& f) { f(); } void join() {} };
+ 
+     sidThread thdSummer(filterSummer);
+     sidThread thdMixer(filterMixer);
