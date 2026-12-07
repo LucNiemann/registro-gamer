@@ -119,6 +119,9 @@
     });
   }
   function fileName(url) {
+    // link com o nome do arquivo depois do # (The Mod Archive, no acervo do chiptune.app: downloads.php?moduleid=…#nome.mod)
+    var hs = String(url).split('#')[1];
+    if (hs && /\.[a-z0-9]{1,6}$/i.test(hs)) { try { return decodeURIComponent(hs); } catch (e) { return hs; } }
     var n = String(url).split('?')[0].split('/').pop();
     try { n = decodeURIComponent(n); } catch (e) {}
     return n;
