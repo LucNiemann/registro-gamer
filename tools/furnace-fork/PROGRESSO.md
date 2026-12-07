@@ -782,3 +782,28 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Regressões: PSX 29/29 (60/250 Hz), reverb 5/5, SNES 34/34, 34/34, 33/34 (como antes), Torchkas igual nos dois modos,
   Sewer igual no "Para editar". As 60 VGMs convertem sem erro; 37 mudaram (FM/PSG): os outros chips ficam para as
   próximas famílias (AY, OPL, OPM com OKI, NES, GB...).
+
+## Mega Drive: mais fidelidade nas músicas reais (pedido do usuário, 2026-12-06)
+- Medição: 16 VGMs do acervo (registradores em trechos de 10 s, original x importado -> exportado) e, para conferir que
+  não é ajuste a um grupo só, um lote novo de 20. Lote novo: 311 diferenças (versão publicada antes) -> 25; 12 de 20
+  iguais. Lote antigo: 217 -> 6 (só o Thunder Force IV, que escreve fora da grade de 60 Hz, e 1 nota no Columns).
+- Consertado no conversor (as regras novas valem só para VGM; SPC/PSF ficam como estavam):
+  - FM com L e R desligados (pan 0) = canal mudo: vira 0800 (antes virava centro e o canal tocava; Robocop 3).
+  - OFF que cai no mesmo quadro do ataque (nota de 15 ms com soltura longa, Thunder Force IV) vai para a linha seguinte;
+    antes sumia e a nota ficava presa. Notas de duração zero (inicialização dos canais, Comix Zone) saem.
+  - Pausa curta entre notas: no fiel, OFF e ataque seguinte na mesma linha contam como colisão; OFF e ataque que o
+    arredondamento juntou no mesmo quadro são separados (adianta o OFF ou atrasa o ataque 1 quadro); o PSG guarda a
+    hora do silêncio que começa e acaba dentro de um quadro (Gauntlet IV).
+  - Altura que sobrou da linha anterior não vira nota por cima de um OFF.
+  - Efeitos globais (LFO): repetidos saem na ordem do tempo (antes, canal a canal, trocas reais sumiam); várias trocas
+    no mesmo quadro viram a última; troca desfeita em menos de meio quadro sai (Comix Zone).
+  - Fiel: mudanças contínuas do FM (altura, volume) e do PSG (altura) contam na escolha da linha, com no máximo 2% de
+    perda (deslize rápido do Mortal Kombat saía em degraus de 3 quadros). A maioria das músicas fica com 1 quadro por linha.
+  - Ajuste de parâmetro logo após o ataque (< 1/2 quadro) e volume gravado junto com o ataque (< 2 ms) vão na linha da
+    nota (Thunder Force IV zera o FMS 4 ms depois; World Series grava o TL logo após o KEY ON).
+- Tentado e desfeito: mudar o corte do quadro da música inteira (ajudava umas, piorava outras) e carimbar com a última
+  escrita de cada canal (piorava o Thunder Force IV).
+- Comparador (cmpvgm.js): bits que o YM2612 ignora, notas que não soam (AR 0, TL 127, duração zero), período do SN
+  acima de 22 kHz, canal 6 com DAC ligado, divisa entre trechos, atraso por melhor pareamento, loop "girado" no fim.
+- Regressões: Mega Drive 47/47 a 60/120/250 Hz; PSX 29/29, reverb 5/5; SNES 34/34, 34/34, 33/34; Sewer e Torchkas
+  idênticos nos dois modos; 60 VGMs convertem.

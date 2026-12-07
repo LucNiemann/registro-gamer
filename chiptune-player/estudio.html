@@ -2572,6 +2572,8 @@ var RGVGM = (function () {
       // hora do fim do quadro (até 1 quadro de atraso em músicas que escrevem no meio do quadro)
       var p0 = this.owner.pft != null ? this.owner.pft : ft - FRAME;
       if (this.lastW != null && this.lastW >= p0 && this.lastW < ft) { ft = this.lastW; this.owner.ooo = true; }
+      if (start && this.gap && this.mOn) { R.push({ c: this.id, t: this.gap.off, k: 'off' }); this.mOn = false; ft = this.gap.on; this.owner.ooo = true; }
+      this.gap = null;
       if (start) {
         if (this.mOn) R.push({ c: this.id, t: ft, k: 'off' });
         var ev = { c: this.id, t: ft, k: 'on', n: w.k === 'noise' ? 0 : midiOf(f), v: v, pan: 64 };
@@ -2729,7 +2731,7 @@ var RGVGM = (function () {
         }
         var pk0 = null;
         if (chip.kind === 'opn') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
-        R0push(pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj });
+        R0push(pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj });
         chip.mcur[ch] = st;
       }
     }
@@ -2781,7 +2783,7 @@ var RGVGM = (function () {
         var o = car[i], tl = chip.kind === 'opm' ? R[0x60 + OPM_OFF[o] + ch] & 127 : R[0x40 + OPN_OFF[o] + (ch % 3)] & 127;
         if (tl < minTL) minTL = tl;
       }
-      return { n: n, v: Math.pow(10, -minTL * 0.75 / 20), pan: pan, tl: minTL };
+      return { n: n, v: Math.pow(10, -minTL * 0.75 / 20), pan: pan, tl: minTL, mute: lr === 0 };   // L e R desligados = canal mudo
     }
     function fmFrame(chip) {
       // RG: a mudança vista neste quadro aconteceu na última escrita do chip dentro dele (antes ia com a hora do quadro
@@ -2807,7 +2809,7 @@ var RGVGM = (function () {
         var st = fmState(chip, ch), id = chip.chip + ' · FM ' + (ch + 1);
         if (Math.abs(st.n - cur.n) > 0.02 && st.n > 0) { REC.push({ c: id, t: ts, k: 'pitch', n: st.n }); cur.n = st.n; }
         if (cur.tl != null ? st.tl !== cur.tl : Math.abs(st.v - cur.v) > 0.01) { REC.push({ c: id, t: ts, k: 'vol', v: st.v }); cur.v = st.v; cur.tl = st.tl; }
-        if (st.pan !== cur.pan) { REC.push({ c: id, t: ts, k: 'pan', pan: st.pan }); cur.pan = st.pan; }
+        if (st.pan !== cur.pan || st.mute !== cur.mute) { REC.push({ c: id, t: ts, k: 'pan', pan: st.pan, mute: st.mute }); cur.pan = st.pan; cur.mute = st.mute; }
         if (chip.kind === 'opn' && chip.mpk && chip.mpk[ch]) {
           fmLfo(chip, id, ts);
           var pk = fmPk(fmSnapN(chip, ch)), old = chip.mpk[ch], dif = null;
@@ -3061,13 +3063,20 @@ var RGVGM = (function () {
     }
     function snWrite(d, sn) {
       if (d & 0x80) sn.ch[(d >> 5) & 3].lastW = t; else if (sn.ch[sn.latch]) sn.ch[sn.latch].lastW = t;
+      // RG: silêncio curto entre notas (atenuação 15 e volta dentro do mesmo quadro): guarda as duas horas, senão o
+      // leitor (que olha uma vez por quadro) não via a pausa (Gauntlet IV: o PSG cala 17 ms antes de cada nota)
+      function snAtt(ch, v) {
+        var c = sn.ch[ch], old = sn.att[ch]; sn.att[ch] = v;
+        if (old < 15 && v === 15) c.offW = t;
+        else if (old === 15 && v < 15 && c.offW != null && c.prevVol > 0.001) { c.gap = { off: c.offW, on: t }; c.trig = true; }
+      }
       if (d & 0x80) {
         sn.latch = (d >> 5) & 3; sn.ltype = (d >> 4) & 1;
-        if (sn.ltype) sn.att[sn.latch] = d & 15;
+        if (sn.ltype) snAtt(sn.latch, d & 15);
         else if (sn.latch === 3) { sn.noise = d & 7; sn.ch[3].trig = true; }
         else sn.per[sn.latch] = (sn.per[sn.latch] & 0x3F0) | (d & 15);
       } else {
-        if (sn.ltype) sn.att[sn.latch] = d & 15;
+        if (sn.ltype) snAtt(sn.latch, d & 15);
         else if (sn.latch < 3) sn.per[sn.latch] = (sn.per[sn.latch] & 15) | ((d & 63) << 4);
         else { sn.noise = d & 7; sn.ch[3].trig = true; }
       }
@@ -6925,6 +6934,22 @@ var RGMIDI = (function () {
     // canal 3 expandido do YM2612 (e.sub = operador): o canal do Furnace aqui é de uma nota só, então fica com
     // a voz que começou primeiro e ignora as outras enquanto ela soa
     var extOwner = {};
+    // efeitos globais (LFO do OPN, eco/reverb): repetidos saem na ordem do tempo (os canais são escritos um de cada vez,
+    // e comparar com o último valor de outro canal jogava fora trocas reais; Comix Zone perdia o LFO)
+    // e várias trocas no mesmo quadro (em canais diferentes) viram só a última: o Furnace aplica na ordem dos canais;
+    // e uma troca desfeita em menos de meio quadro (o LFO do Comix Zone desliga e religa em 4 ms) não soa: sai
+    var gBy = {};
+    events.forEach(function (e) { if (e.k === 'fx' && e.g) (gBy[e.fx] || (gBy[e.fx] = [])).push(e); });
+    Object.keys(gBy).forEach(function (code) {
+      var arr = gBy[code], prev;
+      for (var gi = 0; gi < arr.length; gi++) {
+        var ge = arr[gi], gn = arr[gi + 1];
+        if (ge.gskip) { ge.gdup = true; continue; }
+        if (gn && gn.t - ge.t < spt * 0.5 && gn.v === prev) { ge.gdup = true; gn.gdup = true; gn.gskip = true; continue; }
+        if (gn && Math.round(gn.t / spt - hzPhase) === Math.round(ge.t / spt - hzPhase)) { ge.gdup = true; continue; }
+        ge.gdup = ge.v === prev; prev = ge.v;
+      }
+    });
     events.forEach(function (e) {
       var ch = chanOf(L, e); if (ch == null || ch >= L.chans) return;
       if (e.sub != null) {
@@ -6936,6 +6961,41 @@ var RGMIDI = (function () {
       per[ch].push({ f: Math.max(0, Math.round(e.t / spt - hzPhase)), e: e });
     });
     per.forEach(function (l) { l.sort(function (a, b) { return a.f - b.f; }); });
+    // RG: nota de duração zero (KEY ON e OFF no mesmo instante, como a inicialização dos canais no Comix Zone) não soa: sai
+    // (antes, com o OFF indo para a linha seguinte, virava uma nota de 1 quadro audível)
+    if (!res.format || res.format === 'VGM') per.forEach(function (l, ch) {
+      for (var i = 0; i + 1 < l.length; i++) {
+        var a0 = l[i]; if (a0.e.k !== 'on') continue;
+        var j = i + 1; while (j < l.length && l[j].e.k !== 'on' && l[j].e.k !== 'off' && l[j].e.k !== 'hit' && l[j].e.t - a0.e.t < 88) j++;
+        if (j < l.length && l[j].e.k === 'off' && l[j].e.t - a0.e.t < 88) { l.splice(i, j - i + 1); i--; }
+      }
+    });
+    // RG: ajuste de parâmetro (FM) menos de meio quadro depois do ataque vai na linha da nota (Thunder Force IV zera o FMS
+    // 4 ms depois do KEY ON; com a hora da última escrita do quadro ele caía na linha seguinte)
+    if (!res.format || res.format === 'VGM') per.forEach(function (l) {
+      var onX = null;
+      l.forEach(function (x) {
+        if (x.e.k === 'on' || x.e.k === 'hit') onX = x;
+        else if (x.e.k === 'fx' && !x.e.g && onX && x.f === onX.f + 1 && x.e.t - onX.e.t < spt * 0.5) x.f = onX.f;
+      });
+      l.sort(function (a, b) { return a.f - b.f; });
+    });
+    // RG: OFF e o ataque seguinte com mais de meio quadro entre eles que o arredondamento juntou no mesmo quadro (o driver
+    // escreve no meio do quadro): a pausa sumiria (Gauntlet IV, PSG). Adianta o OFF 1 quadro se o anterior está livre
+    // de notas do canal; senão atrasa o ataque (e o que vem junto com ele naquele quadro)
+    if ((!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_NOGAPFIX)) per.forEach(function (l) {   // só VGM (SPC/PSF já validados de ouvido)
+      for (var i = 0; i + 1 < l.length; i++) {
+        var a1 = l[i], b1 = l[i + 1];
+        if (a1.e.k !== 'off' || a1.e.auto || (b1.e.k !== 'on' && b1.e.k !== 'hit') || a1.f !== b1.f) continue;
+        if ((b1.e.t - a1.e.t) / spt < 0.6 || a1.f === 0) continue;
+        var busy = false;
+        for (var j = i - 1; j >= 0 && l[j].f >= a1.f - 1; j--) { var kj = l[j].e.k; if (l[j].f === a1.f - 1 && (kj === 'on' || kj === 'hit' || kj === 'off')) busy = true; }
+        if (!busy) { a1.f--; continue; }
+        var nb = false; for (var q = i + 2; q < l.length && l[q].f <= b1.f + 1; q++) { var kq = l[q].e.k; if (l[q].f === b1.f + 1 && (kq === 'on' || kq === 'hit' || kq === 'off')) nb = true; }
+        if (!nb) for (var q2 = i + 1; q2 < l.length && l[q2].f === a1.f; q2++) l[q2].f++;
+      }
+      l.sort(function (a, b) { return a.f - b.f || (a.e.t - b.e.t); });
+    });
     // RG: S-DSP com volume no passo exato do registrador: os degraus pequenos (menos de 2%) no meio de um crescendo
     // são jogados fora (encheriam o SPC), mas o valor em que o volume PARA fica (antes o crescendo parava 1 degrau abaixo)
     per.forEach(function (l, ch) {
@@ -7212,6 +7272,7 @@ var RGMIDI = (function () {
         var last = -1, cc = 0;
         l.forEach(function (f) { var r = rowOf(f + ld, G).r; if (r === last) cc++; last = r; });
         cc -= base1[ci]; if (cc < 0) cc = 0;
+        if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_NOGAPS)) gaps[ci].forEach(function (g) { if (rowOf(g[0] + ld, G).r === rowOf(g[1] + ld, G).r) cc++; });
         col += cc; if (l.length >= 20) worst = Math.max(worst, cc / l.length);
       });
       return worst > 0.01 ? 1e9 : col;
@@ -7225,6 +7286,17 @@ var RGMIDI = (function () {
     if (opts.dbgRows > 2) console.log('ONS', JSON.stringify(onsets));
     if (opts.dbgRows) per.forEach(function (l, ch) { var h = {}; l.forEach(function (x) { h[x.e.k] = (h[x.e.k] || 0) + 1; }); console.log('kinds', ch, JSON.stringify(h)); });
     if (opts.dbgRows) onsets.forEach(function (l, ci) { var h = {}; for (var k = 1; k < l.length; k++) { var d = l[k] - l[k - 1]; if (d < 200) h[d] = (h[d] || 0) + 1; } console.log('ch', ci, l.length, JSON.stringify(h)); });
+    // pausas curtas entre notas (OFF e o ataque seguinte em quadros diferentes): no modo fiel, se as duas caírem na mesma
+    // linha a pausa some (Gauntlet IV: o PSG solta 16 ms antes da nota seguinte); contam como colisão
+    var gaps = per.map(function (l, ch) {
+      var sh = L.fam[ch].early || 0, out = [], lastOff = null;
+      l.forEach(function (x) {
+        var k = x.e.k;
+        if (k === 'off' && !x.e.auto) lastOff = Math.max(0, x.f - sh);
+        else if (k === 'on' || k === 'hit') { var f = Math.max(0, x.f - sh); if (lastOff != null && lastOff < f) out.push([lastOff, f]); lastOff = null; }
+      });
+      return out;
+    });
     var base1 = onsets.map(function (l) { var last = -1, cc = 0; l.forEach(function (f) { if (f === last) cc++; last = f; }); return cc; });
     // RG: mudanças contínuas (altura e volume: vibrato, slide, fade feitos pelo driver do jogo, tique a tique). numa linha
     // só cabe uma de cada; com linha grande demais as outras se perdem e o efeito fica "estranho" (SPC do Torchkas).
@@ -7232,7 +7304,14 @@ var RGMIDI = (function () {
     // em que essa perda a mais fica em até 20% das mudanças
     // (só canais de sample: altura e volume vêm direto dos registradores da voz; nos de FM/PSG o volume passa por macros
     // e envelopes do instrumento, e testando com o libvgm linhas menores pioraram alguns)
-    var cont = per.map(function (l, ch) { var o = { pitch: [], vol: [] }; if (!L.fam[ch] || L.fam[ch].ins !== 'smp') return o; l.forEach(function (x) { if ((x.e.k === 'pitch' && !x.e.rel) || x.e.k === 'vol') o[x.e.k].push(x.f); }); return o; });   /* altura na soltura (PSX) não decide a linha */
+    // VGM no modo fiel: FM (altura e volume, que agora vão direto do registrador) e PSG (altura) também contam
+    var contVGM = opts.rowMode !== 'editar' && (!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_VGMCONT20);
+    var cont = per.map(function (l, ch) {
+      var o = { pitch: [], vol: [] }, Fc = L.fam[ch]; if (!Fc) return o;
+      var useP = Fc.ins === 'smp' || (contVGM && (Fc.ins === 'fm' || Fc.ins === 'psg')), useV = Fc.ins === 'smp' || (contVGM && Fc.ins === 'fm');
+      if (!useP && !useV) return o;
+      l.forEach(function (x) { if ((x.e.k === 'pitch' && !x.e.rel && useP) || (x.e.k === 'vol' && useV)) o[x.e.k].push(x.f); }); return o;
+    });   /* altura na soltura (PSX) não decide a linha */
     var nCont = 0; cont.forEach(function (o) { nCont += o.pitch.length + o.vol.length; });
     var contLim = 0, cont1 = 0;
     function contLoss(Rr, p) {
@@ -7253,6 +7332,9 @@ var RGMIDI = (function () {
     // mudanças contínuas (30% em vez de 20%; com 40% ou sem limite nenhum a voz 5 do Torchkas, cheia de volume tique a tique, caía
     // de 0,98 para 0,56); as notas continuam cada uma na sua linha (o limite de colisões vale igual)
     if (rowMode === 'editar' && nCont >= 200) contLim = cont1 + Math.max(20, nCont * 0.3);
+    // VGM no modo fiel: no máximo 2% das mudanças contínuas perdidas (com 20% o deslize rápido do Mortal Kombat saía em
+    // degraus de 3 quadros, até 2,7 semitons fora). SPC/PSF ficam como estavam (validados de ouvido)
+    if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && nCont > 0 && !(typeof self !== 'undefined' && self.RG_VGMCONT20)) { if (nCont < 200) cont1 = contLoss(Rb, 0); contLim = cont1 + Math.max(5, nCont * 0.02); }
     var maxCand = rowMode === 'editar' ? Math.max(16, Math.min(64, Math.round(hz * 0.08))) : 16;
     if (opts.dbgF) per[opts.dbgF[0]].forEach(function (x) { if (x.f >= opts.dbgF[1] && x.f <= opts.dbgF[2]) console.log('ev', x.f, x.e.k, x.e.n != null ? x.e.n.toFixed(2) : '', x.e.auto ? 'auto' : ''); });
     var R = opts.rowFrames || 0, phase = 0, G;
@@ -7536,8 +7618,10 @@ var RGMIDI = (function () {
       var visit = function (r) {
         var evs = rows.get(r) || [];
         var hasOn = evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; });
+        var lastOffC = false;
         var hasPitch = false, hasVol = false, lastPitch = null, lastVol = null, lastPan = null, lastPE = false, lastGlide = null, seenOn = false, rowLen = G[r % G.length];
-        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide) ? cell(c, r) : null;
+        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide || carry.off) ? cell(c, r) : null;
+        if (carry.off && !hasOn && cl && cl.note == null) { cl.note = 180; st.playing = false; }
         if (carry.pe && st.porta) endPorta(cl);
         if (carry.glide && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) evs = [{ e: carry.glide, d: 0 }].concat(evs);
         // pan exato (L/R) do fim da linha anterior: entra junto com o volume que também ficou para esta linha
@@ -7545,6 +7629,7 @@ var RGMIDI = (function () {
         evs.forEach(function (x) {
           var e = x.e, d = x.d;
           if (e.k === 'on' || e.k === 'hit') {
+            lastOffC = false;   // ataque depois do OFF no mesmo quadro: o OFF não vai para a linha seguinte
             if (x.ins == null) return;   // timbre que este canal não aceita
             // vibrato do driver recomeça a cada nota (normalmente com atraso): para na nota nova, o evento 'vib' religa
             if (st.vib) { cl.fx[0x04] = 0; st.vib = 0; }
@@ -7618,7 +7703,7 @@ var RGMIDI = (function () {
             st.fx = {};   // o instrumento da nota redefine ruído/eco/modulação/inversão
             if (F.pan && e.pan != null && e.k !== 'hit') {
               if (F.pan === 'lr') setPanLR(cl, e.pan, e.lr);
-              else { var pv = F.pan === 'fm' ? panOf(e.pan) : panPcm(e.pan); if (pv !== st.pan) { cl.fx[0x08] = pv; st.pan = pv; } }
+              else { var pv = F.pan === 'fm' ? (e.mute ? 0x00 : panOf(e.pan)) : panPcm(e.pan); if (pv !== st.pan) { cl.fx[0x08] = pv; st.pan = pv; } }   // FM com L e R desligados: 0800 (mudo)
             }
             if (!e.fxBase && e.tb && e.tb.type === 'fm' && e.tb.lfo != null && F === FAM.fm) {
               var lv = e.tb.lfo < 0 ? 0 : 0x10 | (e.tb.lfo & 7);
@@ -7627,7 +7712,7 @@ var RGMIDI = (function () {
             // bateria de sample no SNES: a altura pode mudar depois (eventos 'pitch' com drum), relativa a C-4
             st.note = drum && !(F.pan === 'lr' && G.ins === 'smp' && !G.fixed) ? -1 : p.b; seenOn = true; lastPitch = null; lastVol = null;
             st.playing = true;
-            st.onF = x.f; st.envLen = isEnv && e.tb && e.tb.env && e.tb.env.length ? Math.round(e.tb.env.length * envScale) : 0; st.envLast = st.envLen ? e.tb.env[st.envLen - 1] : 1;
+            st.onT = e.t; st.onF = x.f; st.envLen = isEnv && e.tb && e.tb.env && e.tb.env.length ? Math.round(e.tb.env.length * envScale) : 0; st.envLast = st.envLen ? e.tb.env[st.envLen - 1] : 1;
           } else if (e.k === 'off') {
             // SNES: fim de sample sem loop sem KEY OFF do jogo: a voz já cala sozinha; não escreve OFF
             if (e.auto && F.pan === 'lr') return;
@@ -7638,6 +7723,9 @@ var RGMIDI = (function () {
               cl.note = 180; cl.d = d; if (d) cl.fx[0xED] = d; else delete cl.fx[0xED];
             } else if (seenOn || (cl.note != null && cl.note !== 180)) {
               if (d > (cl.d || 0)) cl.fx[0xEC] = d; // acaba dentro da mesma linha
+              // nota mais curta que o que a linha resolve (KEY ON e OFF no mesmo quadro: Thunder Force IV solta 15 ms depois
+              // do ataque e deixa a soltura soar): o OFF vai para a linha seguinte (antes sumia e a nota ficava presa)
+              else lastOffC = true;
             } else if (!hasOn) {
               cl.note = 180; cl.d = d;
               if (d) cl.fx[0xED] = d;
@@ -7652,6 +7740,9 @@ var RGMIDI = (function () {
               vRel = st.envLast > 0.001 ? Math.min(1, e.v / st.envLast) : e.v;
             }
             var v2 = (st.G || F).vol(vRel); if (v2 < 0) return;
+            // volume gravado junto com o ataque (menos de 2 ms depois: World Series grava o TL logo após o KEY ON) é o volume
+            // da própria nota (antes ia para a linha seguinte e a nota começava no volume antigo)
+            if (seenOn && !hasVol && !isEnv && st.onT != null && e.t - st.onT < 88 && e.t >= st.onT) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; return; }
             // S-DSP: o crescendo do driver muda o volume várias vezes por linha; vale o volume do meio da linha
             // (o 1º da linha atrasava a subida e a voz soava ~7% mais baixa)
             if (F.pan === 'lr' && hasVol && !seenOn && !hasOn && d * 2 < rowLen) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } lastVol = null; }
@@ -7671,7 +7762,8 @@ var RGMIDI = (function () {
             st.fx = {}; hasPitch = true; lastPitch = null;
           } else if (e.k === 'fx') {
             // ajuste do chip na hora (S-DSP): globais guardam o estado do sistema todo; por voz, o do canal
-            var fst = e.g ? gfxState : st.fx;
+            if (e.g) { if (!e.gdup) cl.fx[e.fx] = e.v; return; }
+            var fst = st.fx;
             if (fst[e.fx] !== e.v) { cl.fx[e.fx] = e.v; fst[e.fx] = e.v; }
           } else if (e.k === 'glide') {
             if (st.note < 0) return;
@@ -7728,21 +7820,21 @@ var RGMIDI = (function () {
             else { setPitch(cl, e.n + st.add, d, true); hasPitch = true; }
           } else if (e.k === 'pan' && F.pan) {
             if (F.pan === 'lr') { if (!hasOn && d * 2 >= rowLen) { lastPan = e; return; } lastPan = null; setPanLR(cl, e.pan, e.lr); return; }
-            var pv2 = F.pan === 'fm' ? panOf(e.pan) : panPcm(e.pan);
+            var pv2 = F.pan === 'fm' ? (e.mute ? 0x00 : panOf(e.pan)) : panPcm(e.pan);
             if (pv2 !== st.pan) { cl.fx[0x08] = pv2; st.pan = pv2; }
           }
         });
         // o que ficou do quadro anterior entra no começo desta linha (se a linha não tem o seu)
         if (!hasOn && cl) {
-          if (carry.pitch != null && !hasPitch) setPitch(cl, carry.pitch, 0, true);
+          if (carry.pitch != null && !hasPitch && cl.note !== 180) setPitch(cl, carry.pitch, 0, true);   // OFF nesta linha: a altura que sobrou não vira nota por cima dele (Gauntlet IV)
           if (carry.vol != null && !hasVol && carry.vol !== st.vol) { cl.vol = carry.vol; st.vol = carry.vol; }
         }
-        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE; carry.glide = lastGlide;
+        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE; carry.glide = lastGlide; carry.off = lastOffC;
       };
       for (var ki = 0; ki < keys.length; ki++) {
         visit(keys[ki]);
         var nx = keys[ki] + 1;
-        if ((carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
+        if ((carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide || carry.off) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
       }
     }
 

@@ -65,14 +65,14 @@ function series(f) {
         if (dd & 0x80) { sn.latch = (dd >> 4) & 7; const ch = sn.latch >> 1;
           if (sn.latch & 1) sn.vol[ch] = dd & 15; else if (ch === 3) sn.noise = dd & 7; else sn.per[ch] = (sn.per[ch] & 0x3F0) | (dd & 15); }
         else { const ch = sn.latch >> 1; if (sn.latch & 1) sn.vol[ch] = dd & 15; else if (ch < 3) sn.per[ch] = (sn.per[ch] & 15) | ((dd & 0x3F) << 4); }
-        for (let c = 0; c < NS; c++) { /* período 0-1 = inaudível (~110 kHz) */ const o = sn.vol[c] < 15 && (c === 3 || sn.per[c] > 1) ? 1 : 0; if (o && !snOn[c]) kon[NF + c].push({ t: tt, s: { per: c < 3 ? sn.per[c] : sn.noise }, q: seq++ }); if (!o && snOn[c]) { koff[NF + c].push(tt); koffS[NF + c].push(seq++); } snOn[c] = o; }
+        for (let c = 0; c < NS; c++) { /* período abaixo de 5 = acima de 22 kHz, inaudível */ const o = sn.vol[c] < 15 && (c === 3 || sn.per[c] >= 5) ? 1 : 0; if (o && !snOn[c]) kon[NF + c].push({ t: tt, s: { per: c < 3 ? sn.per[c] : sn.noise }, q: seq++ }); if (!o && snOn[c]) { koff[NF + c].push(tt); koffS[NF + c].push(seq++); } snOn[c] = o; }
       } else if (e[1] === 'dac') dacW++;
       else if (e[1] === 'sstart' || e[1] === 'sfast') { dacEv.push({ t: tt, k: e[1], v: e.slice(2) }); streamOn = 1; }
       else if (e[1] === 'sstop') streamOn = 0;
       else if (e[1] === 'sfreq') dacEv.push({ t: tt, k: 'freq', v: [e[3]] });
     }
     const row = [];
-    for (let c = 0; c < NF; c++) { const s = snap(c); s.on = on[c] ? 1 : 0; row.push(s); }
+    for (let c = 0; c < NF; c++) { const s = snap(c); s.on = on[c] && audible(s) ? 1 : 0; row.push(s); }
     for (let c = 0; c < NS; c++) row.push({ on: snOn[c], vol: sn.vol[c], per: c < 3 ? sn.per[c] : sn.per[2], noise: sn.noise });
     row.g = { lfo: ym[0x22], ch3: ym[0x27] & 0xC0, dac: ym[0x2B] & 0x80 };
     row.dacW = dacW;
@@ -81,18 +81,29 @@ function series(f) {
   // notas de duração zero (KEY ON e OFF no mesmo instante, como a inicialização dos canais) não soam: ficam fora da conta
   for (let c = 0; c < kon.length; c++) {
     const keep = [], dropOff = new Set();
-    kon[c].forEach(k => { const j = koffS[c].findIndex(q => q > k.q); if (j >= 0 && koff[c][j] - k.t < 0.002) dropOff.add(j); else keep.push(k); });
+    // e nota de FM que não soa (envelope zerado ou portadoras em TL 127) também
+    kon[c].forEach(k => { const j = koffS[c].findIndex(q => q > k.q); if ((j >= 0 && koff[c][j] - k.t < 0.004) || (c < NF && !audible((S[Math.min(S.length - 1, Math.round((k.t + 0.01) / STEP))] || [])[c] || k.s))   /* 10 ms depois do ataque: o volume pode vir logo após o KEY ON */) { if (j >= 0) dropOff.add(j); } else keep.push(k); });
     kon[c] = keep; koff[c] = koff[c].filter((x, j) => !dropOff.has(j));
   }
-  return { S, kon, koff, dacEv, blocks: V.blocks };
+  return { S, kon, koff, dacEv, blocks: V.blocks, total: V.total };
 }
 const dtz = (s) => s.split(',').map(v => (+v & 0x40) && !(+v & 0x30) ? +v & 0x0F : +v).join(',');   // detune 4 = 0 (os dois são zero)
+const CARR = [[3], [3], [3], [3], [1, 3], [1, 2, 3], [1, 2, 3], [0, 1, 2, 3]];
+// a nota do FM soa? (alguma portadora com TL < 127 e ataque > 0)
+const audible = (s) => { const ar = s.env.split(',').map(x => +x.split('.')[0] & 31); return CARR[s.alg & 7].some(i => s.tl[i] < 127 && ar[i] > 0); };
 const fmHz = (f) => (f & 0x7FF) * Math.pow(2, (f >> 11) & 7);
 const A = series(fa), B = series(fb);
 const first = X => Math.min(...X.kon.map(k => k.length ? k[0].t : 1e9));
-const lag = first(B) - first(A), lagI = Math.round(lag / STEP), t0A = first(A);
+// atraso B-A: o que pareia mais notas (candidatos: diferença do 1º ataque de cada canal, e zero)
+const cands = new Set([0, first(B) - first(A)]);
+for (let c = 0; c < A.kon.length; c++) if (A.kon[c].length && B.kon[c].length) cands.add(B.kon[c][0].t - A.kon[c][0].t);
+let lag = 0, bestM = -1;
+cands.forEach(L0 => { if (Math.abs(L0) > 2) return; let m = 0; for (let c = 0; c < A.kon.length; c++) { const bt = B.kon[c].map(k => k.t); A.kon[c].slice(0, 200).forEach(k => { if (bt.some(t => Math.abs(t - L0 - k.t) < 0.02)) m++; }); } if (m > bestM || (m === bestM && Math.abs(L0) < Math.abs(lag))) { bestM = m; lag = L0; } });
+const lagI = Math.round(lag / STEP), t0A = Math.min(first(A), first(B));
 console.log('atraso B-A ' + (lag * 1000).toFixed(1) + ' ms');
-const secs = J.sections.map((s, k) => ({ name: s.name, t0: Math.max(0, t0A + s.sec - 0.04), t1: -0.04 + t0A + (k + 1 < J.sections.length ? J.sections[k + 1].sec : J.rows * J.speed / J.hz) }));
+// só até o fim do mais curto (o loop pode estar "girado": o B toca um pouco do começo do loop antes de voltar)
+const endT = Math.min(A.total, B.total - lag);
+const secs = J.sections.map((s, k) => ({ name: s.name, t0: Math.max(0, t0A + s.sec - 0.04), t1: Math.min(endT + 0.5, -0.04 + t0A + (k + 1 < J.sections.length ? J.sections[k + 1].sec : J.rows * J.speed / J.hz)) })).map(sc => (sc.t1 <= sc.t0 + 0.1 ? Object.assign(sc, { t1: sc.t0 + 0.1 }) : sc));
 let nBad = 0;
 const NM = ['FM1', 'FM2', 'FM3', 'FM4', 'FM5', 'FM6', 'SN1', 'SN2', 'SN3', 'RUÍDO'];
 secs.forEach(sc => {
@@ -100,19 +111,29 @@ secs.forEach(sc => {
   for (let c = 0; c < NF + NS; c++) {
     const ka = A.kon[c].filter(k => k.t >= sc.t0 && k.t < sc.t1), kb = B.kon[c].filter(k => k.t - lag >= sc.t0 && k.t - lag < sc.t1);
     const C = NM[c] + ' ';
-    if (ka.length !== kb.length) prob.push(C + 'KEY ON ' + ka.length + ' x ' + kb.length);
+    // perto da divisa entre trechos (50 ms) a nota pode cair de um lado no A e do outro no B: não conta
+    const inner = (t) => t >= sc.t0 + 0.05 && t < sc.t1 - 0.05;
+    const unp = (X, Y, sh) => X.filter(x => inner(x - sh) && !Y.some(y => Math.abs(y - x + sh * 2 - sh) < 0.035)).length;
+    const ta = ka.map(k => k.t), tb = kb.map(k => k.t - lag);
+    const uA = ta.filter(x => inner(x) && !tb.some(y => Math.abs(y - x) < 0.035)).length, uB = tb.filter(x => inner(x) && !ta.some(y => Math.abs(y - x) < 0.035)).length;
+    if (uA || uB) prob.push(C + 'KEY ON ' + ka.length + ' x ' + kb.length + ' (sem par: ' + uA + ' no A, ' + uB + ' no B)');
     let dtMax = 0, sBad = 0, sEx = '';
-    ka.forEach((k, j) => { const m = kb[j]; if (!m) return; dtMax = Math.max(dtMax, Math.abs(m.t - lag - k.t));
+    // pareia cada nota do A com a do B mais próxima no tempo (por ordem, uma nota a menos desalinhava todas as seguintes)
+    const usedB = new Set();
+    ka.forEach((k, j) => { let m = null, bi = -1, bd = 1e9; kb.forEach((x, i) => { const dd = Math.abs(x.t - lag - k.t); if (!usedB.has(i) && dd < bd) { bd = dd; bi = i; } }); if (bi < 0 || bd > 0.1) { if (bd > 0.1 && k.t >= sc.t0 + 0.05 && k.t < sc.t1 - 0.05) dtMax = Math.max(dtMax, Math.min(bd, 1)); return; } usedB.add(bi); m = kb[bi]; dtMax = Math.max(dtMax, Math.abs(m.t - lag - k.t));
       if (c < NF) { const x = k.s, y = m.s; const dif = ['alg', 'dm', 'env'].filter(q => String(x[q]) !== String(y[q])); if ((x.lr & 0x3F) !== (y.lr & 0x3F)) dif.push('ams/fms'); if (dif.length) { sBad++; sEx = dif.map(q => q + ' ' + (q === 'ams/fms' ? (x.lr & 63) + '/' + (y.lr & 63) : x[q] + ' x ' + y[q])).join('; '); } } });
     if (dtMax > 0.018) prob.push(C + 'tempo da nota até ' + (dtMax * 1000).toFixed(0) + ' ms');
     if (sBad) prob.push(C + 'instrumento diferente no KEY ON em ' + sBad + ' nota(s) (' + sEx.slice(0, 150) + ')');
-    const fa2 = A.koff[c].filter(t => t >= sc.t0 && t < sc.t1).length, fb2 = B.koff[c].filter(t => t - lag >= sc.t0 && t - lag < sc.t1).length;
-    if (fa2 !== fb2) prob.push(C + 'KEY OFF ' + fa2 + ' x ' + fb2);
+    const oa = A.koff[c].filter(t => t >= sc.t0 && t < sc.t1), ob = B.koff[c].map(t => t - lag).filter(t => t >= sc.t0 && t < sc.t1);
+    const oA = oa.filter(x => inner(x) && !ob.some(y => Math.abs(y - x) < 0.035)).length, oB = ob.filter(x => inner(x) && !oa.some(y => Math.abs(y - x) < 0.035)).length;
+    if (oA || oB) prob.push(C + 'KEY OFF ' + oa.length + ' x ' + ob.length + ' (sem par: ' + oA + ' no A, ' + oB + ' no B)');
     let n = 0, cents = 0, cMax = 0, tMax = 0, vMax = 0, tvMax = 0, vEx = '', onDiff = 0, pD = 0, pX = '', eD = 0, eX = '';
     for (let t = sc.t0; t < sc.t1; t += STEP) {
       const ia = Math.round(t / STEP), ib = ia + lagI; if (ib >= B.S.length || ib < 0 || ia >= A.S.length) break;
       const a = A.S[ia][c], b = B.S[ib][c];
       const Wn = 4, near = (X, i0, f) => { for (let d = -Wn; d <= Wn; d++) { const x = X.S[i0 + d], y = X.S[i0 + d - 1]; if (x && y && f(x[c]) !== f(y[c])) return true; } return false; };
+      const dacOn = c === 5 && (A.S[ia].g.dac || B.S[ib].g.dac);   // canal 6 com DAC ligado: a tecla do FM não soa
+      if (dacOn) continue;
       if (a.on !== b.on && !near(A, ia, x => x.on) && !near(B, ib, x => x.on)) onDiff++;
       if (!a.on || !b.on) continue;
       n++;
@@ -147,13 +168,15 @@ secs.forEach(sc => {
     const ia = Math.round(t / STEP), ib = ia + lagI; if (ib >= B.S.length || ib < 0 || ia >= A.S.length) break;
     const a = A.S[ia], b = B.S[ib];
     if (!a.some(x => x.on) && !b.some(x => x.on)) continue;
-    for (const k in a.g) if (a.g[k] !== b.g[k] && (k !== 'dac' || a[5].on || b[5].on)) {   /* DAC ligado com o canal 6 calado não muda o som */ gd[k] = (gd[k] || 0) + 1; gd[k + '_ex'] = a.g[k] + ' x ' + b.g[k]; }
+    const nearG = (X, i0, k) => { for (let d = -4; d <= 4; d++) { const x = X.S[i0 + d], y = X.S[i0 + d - 1]; if (x && y && x.g[k] !== y.g[k]) return true; } return false; };
+    for (const k in a.g) if (a.g[k] !== b.g[k] && !nearG(A, ia, k) && !nearG(B, ib, k) && (k !== 'dac' || a[5].on || b[5].on)) {   /* DAC ligado com o canal 6 calado não muda o som */ gd[k] = (gd[k] || 0) + 1; gd[k + '_ex'] = a.g[k] + ' x ' + b.g[k]; }
   }
   for (const k in gd) if (!/_ex$/.test(k) && gd[k] * STEP > 0.03) prob.push('global ' + k + ' diferente por ' + (gd[k] * STEP * 1000).toFixed(0) + ' ms (' + gd[k + '_ex'] + ')');
   const ia0 = Math.round(sc.t0 / STEP), ia1 = Math.min(A.S.length - 1, Math.round(sc.t1 / STEP));
   const wa = (A.S[ia1] || A.S[A.S.length - 1]).dacW - (A.S[ia0] || A.S[0]).dacW, wb = (B.S[Math.min(B.S.length - 1, ia1 + lagI)] || B.S[B.S.length - 1]).dacW - (B.S[Math.max(0, ia0 + lagI)] || B.S[0]).dacW;
   const da = A.dacEv.filter(e => e.k !== 'freq' && e.t >= sc.t0 && e.t < sc.t1).length, db = B.dacEv.filter(e => e.k !== 'freq' && e.t - lag >= sc.t0 && e.t - lag < sc.t1).length;
-  if (Math.abs(wa - wb) > Math.max(50, wa * 0.03) || da !== db) prob.push('DAC: ' + wa + ' x ' + wb + ' escritas, ' + da + ' x ' + db + ' disparos de sample');
+  const sameWay = (wa > 0) === (wb > 0) && (da > 0) === (db > 0);   // escrita direta x disparo de stream não dá para contar igual
+  if (sameWay && (Math.abs(wa - wb) > Math.max(50, wa * 0.03) || da !== db)) prob.push('DAC: ' + wa + ' x ' + wb + ' escritas, ' + da + ' x ' + db + ' disparos de sample');
   if (prob.length) nBad++;
   console.log((prob.length ? '✗ ' : '✓ ') + sc.name + ' (' + sc.t0.toFixed(1) + 's)' + (prob.length ? '\n    ' + prob.join('\n    ') : ''));
 });

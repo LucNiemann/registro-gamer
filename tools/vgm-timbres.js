@@ -107,6 +107,8 @@ var RGVGM = (function () {
       // hora do fim do quadro (até 1 quadro de atraso em músicas que escrevem no meio do quadro)
       var p0 = this.owner.pft != null ? this.owner.pft : ft - FRAME;
       if (this.lastW != null && this.lastW >= p0 && this.lastW < ft) { ft = this.lastW; this.owner.ooo = true; }
+      if (start && this.gap && this.mOn) { R.push({ c: this.id, t: this.gap.off, k: 'off' }); this.mOn = false; ft = this.gap.on; this.owner.ooo = true; }
+      this.gap = null;
       if (start) {
         if (this.mOn) R.push({ c: this.id, t: ft, k: 'off' });
         var ev = { c: this.id, t: ft, k: 'on', n: w.k === 'noise' ? 0 : midiOf(f), v: v, pan: 64 };
@@ -264,7 +266,7 @@ var RGVGM = (function () {
         }
         var pk0 = null;
         if (chip.kind === 'opn') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
-        R0push(pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj });
+        R0push(pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj });
         chip.mcur[ch] = st;
       }
     }
@@ -316,7 +318,7 @@ var RGVGM = (function () {
         var o = car[i], tl = chip.kind === 'opm' ? R[0x60 + OPM_OFF[o] + ch] & 127 : R[0x40 + OPN_OFF[o] + (ch % 3)] & 127;
         if (tl < minTL) minTL = tl;
       }
-      return { n: n, v: Math.pow(10, -minTL * 0.75 / 20), pan: pan, tl: minTL };
+      return { n: n, v: Math.pow(10, -minTL * 0.75 / 20), pan: pan, tl: minTL, mute: lr === 0 };   // L e R desligados = canal mudo
     }
     function fmFrame(chip) {
       // RG: a mudança vista neste quadro aconteceu na última escrita do chip dentro dele (antes ia com a hora do quadro
@@ -342,7 +344,7 @@ var RGVGM = (function () {
         var st = fmState(chip, ch), id = chip.chip + ' · FM ' + (ch + 1);
         if (Math.abs(st.n - cur.n) > 0.02 && st.n > 0) { REC.push({ c: id, t: ts, k: 'pitch', n: st.n }); cur.n = st.n; }
         if (cur.tl != null ? st.tl !== cur.tl : Math.abs(st.v - cur.v) > 0.01) { REC.push({ c: id, t: ts, k: 'vol', v: st.v }); cur.v = st.v; cur.tl = st.tl; }
-        if (st.pan !== cur.pan) { REC.push({ c: id, t: ts, k: 'pan', pan: st.pan }); cur.pan = st.pan; }
+        if (st.pan !== cur.pan || st.mute !== cur.mute) { REC.push({ c: id, t: ts, k: 'pan', pan: st.pan, mute: st.mute }); cur.pan = st.pan; cur.mute = st.mute; }
         if (chip.kind === 'opn' && chip.mpk && chip.mpk[ch]) {
           fmLfo(chip, id, ts);
           var pk = fmPk(fmSnapN(chip, ch)), old = chip.mpk[ch], dif = null;
@@ -596,13 +598,20 @@ var RGVGM = (function () {
     }
     function snWrite(d, sn) {
       if (d & 0x80) sn.ch[(d >> 5) & 3].lastW = t; else if (sn.ch[sn.latch]) sn.ch[sn.latch].lastW = t;
+      // RG: silêncio curto entre notas (atenuação 15 e volta dentro do mesmo quadro): guarda as duas horas, senão o
+      // leitor (que olha uma vez por quadro) não via a pausa (Gauntlet IV: o PSG cala 17 ms antes de cada nota)
+      function snAtt(ch, v) {
+        var c = sn.ch[ch], old = sn.att[ch]; sn.att[ch] = v;
+        if (old < 15 && v === 15) c.offW = t;
+        else if (old === 15 && v < 15 && c.offW != null && c.prevVol > 0.001) { c.gap = { off: c.offW, on: t }; c.trig = true; }
+      }
       if (d & 0x80) {
         sn.latch = (d >> 5) & 3; sn.ltype = (d >> 4) & 1;
-        if (sn.ltype) sn.att[sn.latch] = d & 15;
+        if (sn.ltype) snAtt(sn.latch, d & 15);
         else if (sn.latch === 3) { sn.noise = d & 7; sn.ch[3].trig = true; }
         else sn.per[sn.latch] = (sn.per[sn.latch] & 0x3F0) | (d & 15);
       } else {
-        if (sn.ltype) sn.att[sn.latch] = d & 15;
+        if (sn.ltype) snAtt(sn.latch, d & 15);
         else if (sn.latch < 3) sn.per[sn.latch] = (sn.per[sn.latch] & 15) | ((d & 63) << 4);
         else { sn.noise = d & 7; sn.ch[3].trig = true; }
       }
