@@ -218,12 +218,14 @@ var RGVGM = (function () {
         var j = m + 1, J = j * 256;
         p[0x12 + m] = o.tl; p[0x1A + m] = o.ar; p[0x57 + m] = o.d1r; p[0x5C + m] = o.d2r;
         p[0x16 + J] = (j << 4) | o.mul; p[0x50 + J] = (j << 4) | o.am; p[0x51 + J] = (j << 4) | o.sl; p[0x52 + J] = (j << 4) | o.rr;
-        p[0x53 + J] = (j << 4) | FDT[o.dt & 7]; p[0x54 + J] = (j << 4) | o.ks; p[0x55 + J] = (j << 4) | (8 ^ (o.ssg & 15));
+        p[0x53 + J] = (j << 4) | FDT[o.dt & 7]; p[0x54 + J] = (j << 4) | o.ks;
+        // 55xy: SSG-EG no OPN; no OPM (YM2151) é o DT2
+        p[0x55 + J] = (j << 4) | (snap.opmLfo ? o.dt2 & 3 : (8 ^ (o.ssg & 15)));
       });
       return p;
     }
     function fmSnapN(chip, ch) {
-      var snap = chip.snapshotOPN(ch), car = CARRIERS[snap.alg], minTL = 127;
+      var snap = chip.kind === 'opm' ? chip.snapshotOPM(ch) : chip.snapshotOPN(ch), car = CARRIERS[snap.alg], minTL = 127;
       car.forEach(function (i) { minTL = Math.min(minTL, snap.ops[i].tl); });
       snap.ops.forEach(function (op, i) { if (car.indexOf(i) >= 0) op.tl -= minTL; });
       return snap;
@@ -233,6 +235,23 @@ var RGVGM = (function () {
       if (chip.kind !== 'opn' || /2203/.test(chip.chip)) return;
       var l = chip.regs[0][0x22], lv = (l & 8) ? 0x10 | (l & 7) : 0;
       if (lv !== chip.lfoSent) { chip.lfoSent = lv; REC.push({ c: id, t: tt, k: 'fx', fx: 0x10, v: lv, g: 1 }); }
+    }
+    // RG: timbre do canal agora (o mesmo que o KEY ON gravaria), para a troca de instrumento na soltura do OPM
+    function fmTimbreNow(chip, ch) {
+      var snap = chip.kind === 'opm' ? chip.snapshotOPM(ch) : chip.snapshotOPN(ch);
+      var car = CARRIERS[snap.alg], minTL = 127;
+      car.forEach(function (i) { minTL = Math.min(minTL, snap.ops[i].tl); });
+      snap.ops.forEach(function (op, i) { if (car.indexOf(i) >= 0) op.tl -= minTL; });
+      var key = chip.chip + '|' + snap.alg + '|' + snap.fb + '|' + snap.ams + '|' + snap.fms + '|' +
+        snap.ops.map(function (o) { return [o.dt, o.mul, o.tl, o.ks, o.ar, o.am, o.d1r, o.d2r, o.sl, o.rr, o.ssg, o.dt2].join('.'); }).join('/');
+      return col.add(key, function () {
+        var best = null;
+        car.forEach(function (i) { var o = snap.ops[i]; if (!best || o.tl < best.tl || (o.tl === best.tl && (o.mul || 0.5) < (best.mul || 0.5))) best = o; });
+        var mv = best.mul || 0.5, tune = 0;
+        if ([0.5, 1, 2, 4, 8].indexOf(mv) >= 0) tune = -12 * Math.log2(mv);
+        return { type: 'fm', tune: tune, fmKind: chip.kind, clock: chip.clock, rate: chip.rate, alg: snap.alg, fb: snap.fb, ams: snap.ams, fms: snap.fms,
+                 ops: snap.ops, lfo: snap.lfo, opmLfo: snap.opmLfo || null };
+      }, 'FM ' + (ch + 1), snap.note, chip.chip);
     }
     function fmKey(chip, ch, on, sub) {
       var snap = chip.kind === 'opm' ? chip.snapshotOPM(ch) : chip.snapshotOPN(ch);
@@ -262,10 +281,12 @@ var RGVGM = (function () {
           st.n = midiOf(ext3Freq(chip, sub)); st.v = ext3Vol(chip, sub);
           R0push({ c: id, sub: sub, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj });
           (chip.mext || (chip.mext = []))[sub] = st;
+          if (chip.pend) chip.pend[ch] = null;   // (a troca de timbre pendente era desta nota: o modo especial do canal 3 também)
           return;
         }
         var pk0 = null;
-        if (chip.kind === 'opn') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
+        // RG: parâmetros no meio da nota e na soltura também no OPM (YM2151; antes só no OPN)
+        if (chip.kind === 'opn' || chip.kind === 'opm') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
         R0push(pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj });
         chip.mcur[ch] = st;
       }
@@ -329,7 +350,10 @@ var RGVGM = (function () {
       if (chip.pend) for (var pc = 0; pc < chip.nch; pc++) {
         var pd = chip.pend[pc]; if (!pd || col.ft - (pd.tf != null ? pd.tf : pd.t) < FRAME) continue;
         var pid = chip.chip + ' · FM ' + (pc + 1);
-        for (var pkk in pd.d) REC.push({ c: pid, t: pd.t, k: 'fx', fx: +pkk, v: pd.d[pkk] });
+        // OPM: instrumento inteiro trocado na soltura (mais de 2 parâmetros) = troca de instrumento sem ataque (legato no
+        // Furnace, que regrava o timbre todo; efeitos não cabem: são até 8 colunas); 1 quadro depois do OFF, no mínimo
+        if (pd.tb && Object.keys(pd.d).length > 2) REC.push({ c: pid, t: Math.max(pd.t, (pd.rel || 0) + FRAME), k: 'swap', n: pd.n, tb: pd.tb });
+        else for (var pkk in pd.d) REC.push({ c: pid, t: pd.t, k: 'fx', fx: +pkk, v: pd.d[pkk] });
         pcmOutOfOrder = true; chip.pend[pc] = null;
       }
       // canal 3 expandido: altura e volume de cada voz (operador)
@@ -340,12 +364,26 @@ var RGVGM = (function () {
         if (Math.abs(ev - ec.v) > 0.01) { REC.push({ c: eid, sub: eo, t: ts, k: 'vol', v: ev }); ec.v = ev; }
       }
       for (var ch = 0; ch < chip.nch; ch++) {
-        var cur = chip.mcur[ch]; if (!cur || !chip.keyed[ch]) continue;
+        var cur = chip.mcur[ch];
+        // RG: soltura: o jogo pode trocar o instrumento (RR, SL, TL...) com a nota anterior ainda soando depois do KEY OFF
+        // (Golden Axe grava o próximo timbre 0,3 s depois do OFF e 1,3 s antes da nota: RR 0 congela a cauda). Vai como efeito
+        // se nenhum KEY ON vier no quadro seguinte (o mesmo "pendente" de abaixo); até 2 s depois do OFF
+        if (!chip.keyed[ch] && chip.mpk && chip.mpk[ch] && chip.relT && chip.relT[ch] != null && col.ft - chip.relT[ch] < 88200) {
+          var rpk = fmPk(fmSnapN(chip, ch)), rold = chip.mpk[ch], rdif = null;
+          for (var rk in rpk) if (rpk[rk] !== rold[rk]) (rdif || (rdif = {}))[rk] = rpk[rk];
+          if (rdif) {
+            chip.mpk[ch] = rpk; chip.pend = chip.pend || [];
+            var rpe = chip.pend[ch] || (chip.pend[ch] = { t: ts, tf: col.ft, d: {} });
+            for (rk in rdif) rpe.d[rk] = rdif[rk];
+            if (chip.kind === 'opm') { rpe.tb = fmTimbreNow(chip, ch); rpe.n = fmState(chip, ch).n; rpe.rel = chip.relT[ch]; }
+          }
+        }
+        if (!cur || !chip.keyed[ch]) continue;
         var st = fmState(chip, ch), id = chip.chip + ' · FM ' + (ch + 1);
         if (Math.abs(st.n - cur.n) > 0.02 && st.n > 0) { REC.push({ c: id, t: ts, k: 'pitch', n: st.n }); cur.n = st.n; }
         if (cur.tl != null ? st.tl !== cur.tl : Math.abs(st.v - cur.v) > 0.01) { REC.push({ c: id, t: ts, k: 'vol', v: st.v }); cur.v = st.v; cur.tl = st.tl; }
         if (st.pan !== cur.pan || st.mute !== cur.mute) { REC.push({ c: id, t: ts, k: 'pan', pan: st.pan, mute: st.mute }); cur.pan = st.pan; cur.mute = st.mute; }
-        if (chip.kind === 'opn' && chip.mpk && chip.mpk[ch]) {
+        if ((chip.kind === 'opn' || chip.kind === 'opm') && chip.mpk && chip.mpk[ch]) {
           fmLfo(chip, id, ts);
           var pk = fmPk(fmSnapN(chip, ch)), old = chip.mpk[ch], dif = null;
           for (var kk in pk) if (pk[kk] !== old[kk]) (dif || (dif = {}))[kk] = pk[kk];
@@ -359,12 +397,15 @@ var RGVGM = (function () {
     }
     function fmOff(chip, ch) {
       // soltura (RR) trocada junto com o KEY OFF (52xy na linha do OFF)
-      if (REC && chip.mcur[ch] && chip.kind === 'opn' && chip.mpk && chip.mpk[ch]) {
+      if (REC && chip.mcur[ch] && (chip.kind === 'opn' || chip.kind === 'opm') && chip.mpk && chip.mpk[ch]) {
         var pk = fmPk(fmSnapN(chip, ch)), old = chip.mpk[ch], pe = null;
-        for (var kk in pk) if (pk[kk] !== old[kk] && (kk & 0xFF) === 0x52) { chip.pend = chip.pend || []; pe = pe || chip.pend[ch] || (chip.pend[ch] = { t: t, d: {} }); pe.d[kk] = pk[kk]; }
-        if (pe) chip.mpk[ch] = pk;
+        // RG: (OPM) e o resto do instrumento trocado junto com o OFF também vale para a cauda (Golden Axe troca TL e algoritmo
+        // 1 ms antes do OFF): vai como pendente; se a nota seguinte vier no próximo quadro, era dela e sai
+        var allK = chip.kind === 'opm';
+        for (var kk in pk) if (pk[kk] !== old[kk] && (allK || (kk & 0xFF) === 0x52)) { chip.pend = chip.pend || []; pe = pe || chip.pend[ch] || (chip.pend[ch] = { t: t, d: {} }); pe.d[kk] = pk[kk]; }
+        if (pe) { chip.mpk[ch] = pk; if (allK) { pe.tb = fmTimbreNow(chip, ch); pe.n = fmState(chip, ch).n; pe.rel = t; } }
       }
-      if (REC && chip.mcur[ch]) { REC.push({ c: chip.chip + ' · FM ' + (ch + 1), t: t, k: 'off' }); chip.mcur[ch] = null; }
+      if (REC && chip.mcur[ch]) { REC.push({ c: chip.chip + ' · FM ' + (ch + 1), t: t, k: 'off' }); chip.mcur[ch] = null; (chip.relT || (chip.relT = []))[ch] = t; }
     }
     var seenOPLL = false;
     // ───────────── FM de 2 operadores: OPL (YM3526), OPL2 (YM3812), Y8950, OPL3 (YMF262) e OPLL (YM2413) ─────────────
@@ -2753,7 +2794,8 @@ var RGVGM = (function () {
       if (!PCM || !dacCur) return;
       var c = dacCur; dacCur = null;
       // batida de menos de 8 bytes não soa (o Sonic 1 escreve 1 byte no seek e só toca na nota seguinte): sai dos eventos
-      if (c.n < 8) { if (c.ev && REC) { var ix = REC.lastIndexOf(c.ev); if (ix >= 0) REC.splice(ix, 1); if (dacHit.last === c.id) { dacHit.last = null; dacLast = -1e9; } } return; }
+      // (e a escrita de uma vez só, sem tempo entre os bytes, como o Sonic 2 faz no começo da música: não soa)
+      if (c.n < 8 || c.t1 - c.t0 < 44) { if (c.ev && REC) { var ix = REC.lastIndexOf(c.ev); if (ix >= 0) REC.splice(ix, 1); if (dacHit.last === c.id) { dacHit.last = null; dacLast = -1e9; } } return; }
       var info = PCM.ids[c.id] || (PCM.ids[c.id] = { start: c.start, len: 0, rates: [] });
       if (c.n > info.len) info.len = c.n;
       if (c.t1 > c.t0) info.rates.push((c.n - 1) * 44100 / (c.t1 - c.t0));
@@ -2910,7 +2952,11 @@ var RGVGM = (function () {
           if (dacSeek === null && dacPtr !== null && fm.ym2612 && fm.ym2612.dac && (!dacCur || t - dacCur.t1 > 441)) dacSeek = dacCur && dacCur.n < 8 ? dacCur.start : dacPtr;
           if (dacSeek !== null) {
             var hev0 = dacHit('o' + dacSeek);
-            if (PCM && fm.ym2612 && fm.ym2612.dac) { dacEnd(true); dacCur = { id: 'o' + dacSeek, start: dacSeek, n: 0, t0: t, t1: t, ev: hev0 }; }
+            if (PCM && fm.ym2612 && fm.ym2612.dac) {
+              // depois de uma pausa o som parou onde as escritas pararam: OFF lá (Sonic 2: o bumbo e a caixa ficam juntos no
+              // banco; sem o OFF o bumbo seguia tocando a caixa na pausa e soava uma batida a mais)
+              dacEnd(!(dacCur && t - dacCur.t1 > 441));
+              dacCur = { id: 'o' + dacSeek, start: dacSeek, n: 0, t0: t, t1: t, ev: hev0 }; }
             dacPtr = dacSeek; dacSeek = null;
           }
           if (dacCur) { dacCur.n++; dacCur.t1 = t; }

@@ -827,3 +827,22 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   LFO) nos 8 canais: iguais no modo fiel; diferenças só inaudíveis (DT1 "-0", KC 0 por 8 ms antes da nota no canal 1).
 - Regressões: Mega Drive 47/47 a 60/120/250 Hz; PSX 29/29, reverb 5/5; SNES 34/34; Sewer e Torchkas idênticos;
   58/60 VGMs convertem (as 2 do Legacy of the Wizard não têm notas, como na versão publicada).
+
+## Golden Axe (YM2151) e Mystic Cave do Sonic 2 (2026-12-07)
+- Comparação de áudio: libvgm (vgm2wav) renderiza o original e o exportado, um canal por vez (opmsolo.js tira os KEY ON
+  dos outros canais), e mede a diferença de espectro em bandas de 1/3 de oitava por segundo.
+- YM2151 do Golden Axe (canais 1 e 5):
+  - Relógio: o arcade usa 4 MHz e o .fur ficava em 3,58 MHz; os envelopes, o LFO e o DT1 andam no ritmo do relógio.
+    O sistema agora sai com clockSel=2 (4 MHz), PAL (1) ou customClock.
+  - Afinação: o E5 do Furnace no OPM anda 1/64 de semitom; todas as notas saíam 8 cents abaixo, e com DT2 o timbre do
+    canal 1 mudava. Fino pela metade no OPM: KC/KF iguais ao original nos 8 canais (Golden Axe, Altered Beast, Turtles in Time).
+  - Troca de timbre na soltura: o jogo grava o próximo instrumento com a nota anterior ainda soando (RR 0 congela a
+    cauda). OPM agora segue parâmetros no meio da nota e na soltura (como o OPN); instrumento inteiro trocado sem nota
+    vira troca de instrumento com legato (EA + nota + instrumento), que regrava o timbre todo no Furnace.
+- Mystic Cave (DAC): escrita de 476 bytes de uma vez no começo (sem tempo entre eles) não soa e saía como bumbo; batida
+  cortada por pausa (bumbo e caixa juntos no banco) agora tem OFF onde as escritas pararam (antes o bumbo seguia na caixa).
+- Mystic Cave, canal 1 no "Para editar": vibrato do driver (degraus de quadro) vira 04xy também no FM do OPN; trecho
+  dividido nos saltos de nota em legato (limite pelo tamanho do passo do vibrato) e o vibrato começa no quadro certo
+  (o driver segura a nota 0,33 s antes). Só no FM e só no modo para editar; SNES/PSX ficam como estavam.
+- Regressões: Mega Drive 47/47 a 60/120/250 Hz; lotes reais sem mudança; PSX 29/29, reverb 5/5, SNES 34/34; Sewer e
+  Torchkas idênticos nos dois modos; 58/60 VGMs convertem.

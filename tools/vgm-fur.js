@@ -92,7 +92,13 @@
     switch (base) {
       case 'YM2612': return { id: 0x83, name: 'YM2612', ch: chans(seq(6, 'FM', 'F', 'fm')), at: function (l) { return /DAC/.test(l) ? 5 : numOf(l) - 1; }, dac: 5 };
       case 'SN76489': return { id: 0x03, name: 'SN76489', ch: chans(seq(3, 'PSG', 'S', 'sn').concat([[tr('Ruído', 'Noise'), 'NO', 'sn']])), at: function (l) { return /Ruído/.test(l) ? 3 : numOf(l) - 1; } };
-      case 'YM2151': return { id: 0x82, name: 'YM2151', ch: chans(seq(8, 'FM', 'F', 'opm')), at: function (l) { return numOf(l) - 1; } };
+      case 'YM2151': {
+        // RG: relógio do chip (os arcades da Sega usam 4 MHz): o Furnace usa 3,58 MHz se não disser, e os envelopes, o LFO e o
+        // DT1 andam no ritmo do relógio (Golden Axe: modulação 10% mais lenta, timbre dos canais 1 e 5 diferente)
+        var oc = res && res.clocks && res.clocks.ym2151, ofl = '';
+        if (oc && Math.abs(oc - 3579545) > 3579545 * 0.002) ofl = Math.abs(oc - 4000000) < 8000 ? 'clockSel=2' : Math.abs(oc - 3546895) < 7000 ? 'clockSel=1' : 'customClock=' + Math.round(oc);
+        return { id: 0x82, name: 'YM2151', flags: ofl, ch: chans(seq(8, 'FM', 'F', 'opm')), at: function (l) { return numOf(l) - 1; } };
+      }
       case 'YM2203': return { id: 0x8d, name: 'YM2203', ch: chans(seq(3, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'))),
         at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 3 + 'ABC'.indexOf(m[1]) : numOf(l) - 1; } };
       case 'YM2608': return { id: 0x8e, name: 'YM2608', ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'),
@@ -612,7 +618,7 @@
     return best;
   }
   // vibrato numa série de alturas (quadro, nota): picos e vales alternados com meio-período e amplitude regulares
-  function findVib(pts, hz) {
+  function findVib(pts, hz, fmMode) {
     var ext = [], dir = 0;
     for (var i = 1; i < pts.length; i++) {
       var dn = pts[i].n - pts[i - 1].n; if (Math.abs(dn) < 0.005) continue;
@@ -653,6 +659,9 @@
     var shape = (nearN && midN && (nearS / nearN) < 0.55 * (midS / midN)) ? 0 : 3;
     // começa no primeiro ponto antes do 1º pico (o trecho antes, se reto, continua como está)
     var startIdx = Math.max(0, ext[0] - Math.round(H / 2));
+    // RG: em quadros, não em pontos: com o vibrato atrasado (o driver segura a nota parada antes de começar; Mystic Cave do
+    // Sonic 2, 0,33 s) o ponto anterior pode estar muito longe e o vibrato começava cedo demais
+    if (fmMode) while (startIdx < ext[0] && pts[ext[0]].f - pts[startIdx].f > Hm + 1) startIdx++;
     // RG: velocidade (com fração) e fase pelo melhor encaixe na nota inteira, simulando o vibrato do Furnace tique a tique
     // (posição + velocidade + fração com acumulador; triângulo/seno e a conta inteira da profundidade). medir só pelos
     // picos deixava a fase escorregar ~30 ms em 2 s (voz 6 do Torchkas); a fase sai no D6xx (efeito do nosso Furnace)
@@ -980,7 +989,10 @@
     // da altura; com 2 ciclos ou mais, período e profundidade regulares, troca essas mudanças por um evento 'vib' com o centro.
     // (SPC do Torchkas, canal 6: triângulo de ±30 cents a 5,6 Hz; antes saía em degraus de 2 tiques)
     if (!opts.noVibrato) per.forEach(function (l, ch) {
-      var Fv = L.fam[ch]; if (!Fv || Fv.ins !== 'smp') return;
+      var Fv = L.fam[ch]; if (!Fv) return;
+      // RG: no modo "para editar" também o FM do OPN (Mystic Cave do Sonic 2: vibrato do driver quadro a quadro virava degraus
+      // de linha de ~6 quadros); no fiel a linha é de 1 quadro e as mudanças já saem como estão
+      if (Fv.ins !== 'smp' && !(Fv === FAM.fm && opts.rowMode === 'editar' && !(typeof self !== 'undefined' && self.RG_NOFMVIB))) return;
       var out = [], i = 0;
       while (i < l.length) {
         var x = l[i]; out.push(x);
@@ -991,12 +1003,17 @@
         // com vibrato o tempo todo): divide nos saltos (> 1,5 semitom) e acha o vibrato de cada trecho, cada um com o seu centro
         // (antes o trecho todo virava um vibrato só e a nota ficava parada)
         var segs = [], sg = [];
-        ps.forEach(function (k, n) { if (n && Math.abs(l[k].e.n - l[ps[n - 1]].e.n) > 1.5) { segs.push(sg); sg = []; } sg.push(k); });
+        // (o limite do salto acompanha o tamanho dos passos do vibrato: o Mystic Cave do Sonic 2 troca de nota em legato com
+        // saltos de 1 semitom no meio de um vibrato de passos de 0,15; com 1,5 fixo a frase inteira virava um vibrato só)
+        var stp = []; ps.forEach(function (k, n) { if (n) stp.push(Math.abs(l[k].e.n - l[ps[n - 1]].e.n)); });
+        stp.sort(function (a1, b1) { return a1 - b1; });
+        var jumpLim = Fv === FAM.fm && stp.length ? Math.min(1.5, Math.max(0.6, 3 * stp[stp.length >> 1])) : 1.5;   // (só no FM: o SNES fica como estava)
+        ps.forEach(function (k, n) { if (n && Math.abs(l[k].e.n - l[ps[n - 1]].e.n) > jumpLim) { segs.push(sg); sg = []; } sg.push(k); });
         if (sg.length) segs.push(sg);
         var vibOf = {}, anyVib = false;   // índice do 1º ponto de cada trecho -> vibrato do trecho
         var stopAt = {}, prevV = null;   // trecho sem vibrato depois de um com: desliga (0400) no salto
         segs.forEach(function (sq) {
-          var v = sq.length >= 8 ? findVib(sq.map(function (k) { return { f: l[k].f, n: l[k].e.n }; }), hz) : null;
+          var v = sq.length >= 8 ? findVib(sq.map(function (k) { return { f: l[k].f, n: l[k].e.n }; }), hz, Fv === FAM.fm) : null;
           if (v) { v.from = l[sq[0]].f; v.to = l[sq[sq.length - 1]].f; sq.forEach(function (k) { vibOf[k] = v; }); anyVib = true; }
           else if (prevV) stopAt[sq[0]] = true;
           prevV = v;
@@ -1330,7 +1347,10 @@
     // do próprio chip — corrigir piorou Spidey Loses/Wonder Boy III no SN76489 e o Opening no YM2151)
     var gfxState = {};   // efeitos globais do chip já escritos (S-DSP: eco, volume geral, ruído)
     var splitExact = false;
-    function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); if (!splitExact && Math.abs(f) < 8) f = 0; return { b: b, f: f }; }
+    // RG: no YM2151 o E5 do Furnace anda o dobro (1/64 de semitom: medido na ida e volta do Golden Axe, as notas saíam 8 cents
+    // abaixo, e com DT2 o timbre mudava): a afinação fina vai pela metade
+    var fineScale = 1;
+    function splitPitch(n) { var b = Math.round(n), f = Math.round((n - b) * 128); if (!splitExact && Math.abs(f) < 8) f = 0; if (fineScale !== 1) f = Math.round(f * fineScale); return { b: b, f: f }; }
     // RG: SNES: o Furnace tira a altura (registrador de 14 bits) de uma tabela por sample com arredondamentos próprios;
     // a afinação fina que dá o MESMO valor do registrador original é escolhida pela conta exata do Furnace
     // (DivPitchTable: init/get, taxa central 8363 do formato 228). antes ficava até 1 unidade fora nas notas graves (2,5 cents)
@@ -1415,6 +1435,7 @@
     };
     var snesC4Real = 0;
     for (c = 0; c < L.chans; c++) {
+      fineScale = L.fam[c] === FAM.opm ? 0.5 : 1;
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
       splitExact = isPCM;
       snesOn = F.pan === 'lr'; snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
