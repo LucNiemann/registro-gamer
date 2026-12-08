@@ -866,3 +866,31 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   Super Hang-On, sem tique fixo, e o fim girado do loop).
 - Regressões: Mega Drive 47/47 a 60/120/250 Hz e "Para editar" como antes; lotes reais sem mudança; PSX 29/29, reverb
   5/5, SNES 34/34; Sewer e Torchkas idênticos nos dois modos; 58/60 VGMs convertem.
+
+## Família OPN e AY: YM2203, YM2608, YM2610, YM2610B e AY-3-8910, ida e volta com todos os efeitos (2026-12-07)
+- Projeto de teste novo (opn.js: FM com todos os parâmetros, SSG com tom/ruído/envelope 20-24xx, bateria do YM2608,
+  ADPCM-A e ADPCM-B com pan, volume e volume geral 1Fxx), comparador próprio (cmpopn.js: FM nos 6 canais, SSG,
+  bateria, ADPCM-A/B pelo conteúdo do sample) e rodar-opn.sh / rodar-opn-reais.sh. regs.js lista escritas para depurar.
+- Resultado: 0 diferenças a 60, 120 e 250 Hz nos 5 chips (YM2203 26 seções, YM2608/2610/2610B 35, AY 12).
+- 14 músicas reais (Ys II do PC-88, PC-98, Neo Geo, Atari ST): todas idênticas.
+- Consertos no leitor/conversor:
+  - SSG: relógio certo (YM2203 = clock/2, os outros /4; tocava uma oitava abaixo); modo tom/ruído/envelope, ruído,
+    período e forma do envelope em 20-24xx exatos (22xy só quando o registrador 13 é escrito: é o que reinicia);
+    volume em degraus de 1,5 dB (antes linear); tabela de altura exata do Furnace; tom acima de 20 kHz conta como
+    desligado (período 0 no PC-98 virava uma nota de 15 kHz audível); timbres do SSG agrupados pelo degrau de 1,5 dB.
+  - FM: tabela exata de F-num do Furnace também no YM2203/2608/2610 (antes só no YM2612; 2-3 cents fora); relógio
+    próprio do VGM em customClock sempre que difere (o PC-98 usa 7,9872 MHz: 0,16% fora mexia em tudo).
+  - Bateria e ADPCM-A: volume do canal na nota e o geral em 1Fxx; pan liga/desliga por lado (08xy); o volume geral e
+    o LFO vão na hora da escrita (antes só no 1º ataque); efeito global num canal que nunca toca vai para outro do grupo.
+  - ADPCM-A/B: os bytes originais vão direto no .fur (profundidade ADPCM-A/B; recomprimir mudava os trechos que
+    estouram o limite do chip); sample longo (5 s no YM2610) não é mais cortado em 4 s; o começo sem taxa escrita
+    espera a taxa (YM2610 manda 10=80 antes de 19/1A); cada passo do volume conta (0 → 5 sumia).
+  - Tique: VGM gravado numa grade própria (PC-98 a 100/s) ou com o tique do driver fora de 60 (PC-88 a 143,35/s,
+    Atari ST a 49,665/s) é lido e convertido nesse tique (antes o SSG ia para a grade de 60 e o FM ficava na dele: notas
+    até 20 ms fora). Volume do PSG depois do fim do macro conta na escolha da linha (saía até 57 ms cedo).
+  - Mais de 8 efeitos numa linha: atraso, legato e fim/pulo ficam primeiro (o legato era cortado e a troca de altura
+    virava nota nova).
+- Regressões: Mega Drive 47/47 e arcade 49/49 a 60/120/250 Hz; PSX 29/29 (60/120/250), reverb 5/5, SNES 34/34; lotes
+  reais do Mega Drive sem mudança (6 e 38); arcade reais 18 → 16; 60/60 VGMs convertem. Dos 60 VGMs da lista, os que
+  mudaram (tique novo achado em arcade, PC-98 e Atari ST) soam igual ou melhor (libvgm, espectro por semitom); o Game
+  Boy ficou de fora da detecção de tique (a 119,4/s soava um pouco pior).

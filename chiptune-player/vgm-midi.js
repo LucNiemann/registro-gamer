@@ -1394,7 +1394,7 @@ var RGVGM = (function () {
   var Y08_B64 = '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';
   var Y08_BIN = null;
   function Y08_ROM() { if (!Y08_BIN) { var bs = atob(Y08_B64); Y08_BIN = new Uint8Array(bs.length); for (var i = 0; i < bs.length; i++) Y08_BIN[i] = bs.charCodeAt(i); } return Y08_BIN; }
-  var PCMSTORE = { n: 0, map: {}, brr: {} };   // brr: os bytes originais do sample do SNES (para exportar idêntico)   // samples decodificados (fora do timbre, que vai e volta como JSON)
+  var PCMSTORE = { n: 0, map: {}, brr: {}, raw: {} };   // brr: os bytes originais do sample do SNES (para exportar idêntico)   // samples decodificados (fora do timbre, que vai e volta como JSON)
   function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
   function midiOf(f) { return f > 0 ? 69 + 12 * Math.log2(f / 440) : 0; }
 
@@ -1524,6 +1524,9 @@ var RGVGM = (function () {
   };
 
   function q(x) { return Math.round(x * 15); }
+  // RG: AY/SSG: o volume anda em degraus de 1,5 dB; em 15 passos lineares os degraus de baixo se juntavam e notas com
+  // quedas em tempos diferentes viravam um timbre só (a queda saía no tempo da 1ª nota; Ys II do PC-88)
+  function qAy(x) { return x <= 0.001 ? 'z' : Math.round(-20 * Math.log10(x) / 1.5); }
 
   function Collector() { this.map = {}; this.list = []; }
   Collector.prototype.add = function (key, make, chLabel, note, chip) {
@@ -1545,7 +1548,7 @@ var RGVGM = (function () {
     if (v.length > 90) { v.length = 90; d.length = 90; }
     var w = r.w;
     var key = ch.chip + '|' + w.k + '|' + (w.k === 'wave' ? w.tbl.join('') : '') + '|' + (w.nmode || '') + (w.c3 ? ':c3' : '') + '|' + (w.mk ? w.mk.duty + ':' + w.mk.lfsr + '|' : '') + (w.sd ? w.sd.ad + ':' + w.sd.sr + ':' + w.sd.wf + ':' + w.sd.ring + w.sd.sync + '|' : '') +
-      v.map(q).join(',') + '|' + d.join(',');
+      v.map(w.ck === 'ay' ? qAy : q).join(',') + '|' + d.join(',');
     var env = v.map(function (x) { return Math.round(x * 1000) / 1000; });
     return this.add(key, function () {
       return { type: 'psg', wave: w.k, chipKind: w.ck, tbl: w.tbl || null, nmode: w.nmode || '', c3: !!w.c3, env: env, duty: d, raw: w.raw || null, rmax: w.rmax || 15, mk: w.mk || null, np: w.np || null, sd: w.sd || null };
@@ -1978,6 +1981,7 @@ var RGVGM = (function () {
     function opnWrite(chip, port, a, d) {
       chip.used = true; chip.lastW = t;
       chip.regs[port][a] = d;
+      opnGlob(chip, port, a, d);
       if (port === 0 && a === 0x2B) chip.dac = !!(d & 0x80);
       if (DS && port === 0 && a === 0x2A && chip.chip === 'YM2612' && chip.dac) dsPush(t, d);
       // canal 3 em modo especial (bits 6-7 do 0x27): os 4 operadores viram vozes separadas
@@ -2485,14 +2489,18 @@ var RGVGM = (function () {
     function ayX(ay) { return ay.x && (ay.mode & 0xE) === 0xA; }
     function ayW(ay, a, d) {
       a &= 15;
-      if (a === 13) { var was = ayX(ay); ay.r[13] = d; if (ay.x) { ay.mode = d >> 4; if (was !== ayX(ay)) for (var i = 0; i < 13; i++) { ay.r[i] = 0; ay.r[i + 16] = 0; } } return; }
+      if (a === 13) { ay.envW = (ay.envW || 0) + 1; var was = ayX(ay); ay.r[13] = d; if (ay.x) { ay.mode = d >> 4; if (was !== ayX(ay)) for (var i = 0; i < 13; i++) { ay.r[i] = 0; ay.r[i + 16] = 0; } } return; }
       ay.r[a + (ayX(ay) ? (ay.mode & 1) << 4 : 0)] = d;
     }
+    // RG: tom acima de 20 kHz (período 0 a ~5: o chip toca 125 kHz com o período 0) não se ouve: o 20xx sai com o tom
+    // desligado (o Furnace não chega tão alto e tocava a nota mais aguda que tem, 15 kHz audível; música do PC-98 deixa o
+    // período em 0). Com o tom desligado o canal fica no nível do volume, como no chip (samples por volume do Atari ST)
+    function ayUltra(ay, i) { var p = ay.r[i * 2] | ((ay.r[i * 2 + 1] & (ayX(ay) ? 0xFF : 15)) << 8); return ay.clock / (16 * (p || 1)) > 20000; }
     function ayFrame(ay) {
       var X = ayX(ay);
       for (var i = 0; i < 3; i++) {
         var p = ay.r[i * 2] | ((ay.r[i * 2 + 1] & (X ? 0xFF : 15)) << 8), mix = ay.r[7], amp = ay.r[8 + i];
-        var toneOn = !(mix & (1 << i)), noiseOn = !(mix & (8 << i));
+        var toneOn = !(mix & (1 << i)), noiseOn = !(mix & (8 << i));   // (tom acima de 20 kHz: a nota fica — o volume ainda soa como nível, o "digi" do Atari ST — e o 20xx desliga o tom)
         var v = X ? ((amp & 0x20) ? 1 : (amp & 31) ? Math.pow(10, -(31 - (amp & 31)) * 0.75 / 20) : 0)
                   : ((amp & 16) ? 1 : (amp & 15) ? Math.pow(10, -(15 - (amp & 15)) * 1.5 / 20) : 0);
         var c = ay.ch[i];
@@ -2501,13 +2509,33 @@ var RGVGM = (function () {
         if (toneOn) c.wave = X ? { k: 'pulse', ck: 'ay8930', duty: Math.min(8, ay.r[0x16 + i] & 15) } : { k: 'pulse', ck: 'ay', duty: 2 };
         else c.wave = { k: 'noise', ck: 'ay', nmode: 'white', nrate: ay.r[6] & (X ? 0xFF : 31) };
       }
+      if (REC && !X) ayFx(ay);
+    }
+    // RG: o estado do AY/SSG vai em efeitos do Furnace, exatos: 20xx modo (tom/ruído/envelope; o Furnace soma 1 ao valor),
+    // 21xx ruído (o Furnace escreve 31 - xx), 23/24 período do envelope e 22xy forma do envelope só quando o
+    // registrador 13 foi escrito (é o que reinicia o envelope no chip). Ida e volta do YM2203.
+    function ayFx(ay) {
+      var ls = ay.ls || (ay.ls = { m: [-1, -1, -1], on: [0, 0, 0], nz: -1, el: -1, eh: -1, ew: 0 }), t0 = col.ft, R = ay.r, envCh = -1;
+      for (var i = 0; i < 3; i++) {
+        var mix = R[7], amp = R[8 + i], tone = !(mix & (1 << i)) && !ayUltra(ay, i), noise = !(mix & (8 << i)), env = !!(amp & 16);
+        var val = (((tone ? 1 : 0) | (noise ? 2 : 0) | (env ? 4 : 0)) + 7) & 7, on = ay.ch[i].vol > 0;
+        if (env && envCh < 0) envCh = i;
+        if (val !== ls.m[i] || (on && !ls.on[i])) { ls.m[i] = val; REC.push({ c: ay.ch[i].id, t: t0, k: 'fx', fx: 0x20, v: val, force: 1 }); }
+        ls.on[i] = on;
+      }
+      var id0 = ay.ch[0].id, nz = 31 - (R[6] & 31);
+      if (nz !== ls.nz) { ls.nz = nz; REC.push({ c: id0, t: t0, k: 'fx', fx: 0x21, v: nz, g: 1 }); }
+      if (R[11] !== ls.el) { ls.el = R[11]; REC.push({ c: id0, t: t0, k: 'fx', fx: 0x23, v: R[11], g: 1 }); }
+      if (R[12] !== ls.eh) { ls.eh = R[12]; REC.push({ c: id0, t: t0, k: 'fx', fx: 0x24, v: R[12], g: 1 }); }
+      if ((ay.envW || 0) !== ls.ew) { ls.ew = ay.envW || 0; var k = envCh < 0 ? 0 : envCh; REC.push({ c: ay.ch[k].id, t: t0, k: 'fx', fx: 0x22, v: ((R[13] & 15) << 4) | (envCh < 0 ? 0 : 1), force: 1 }); }
     }
     var ays = [];
     var is8930 = hdrLen > 0x78 && b[0x78] === 0x03, ayName = is8930 ? 'AY8930' : 'AY-3-8910';
     var ay = clk.ay ? makeAY(clk.ay, ayName, is8930) : null; if (ay) ays.push(ay);
     var ay2 = dual.ay ? makeAY(clk.ay, ayName + ' #2', is8930) : null; if (ay2) ays.push(ay2);
     var ssg = {};
-    ['ym2203', 'ym2608', 'ym2610'].forEach(function (n) { if (clk[n]) { ssg[n] = makeAY(clk[n] / 4, fm[n].chip + ' SSG'); ays.push(ssg[n]); } });
+    // SSG embutido: no YM2203 ele roda à metade do relógio do chip; no YM2608 e no YM2610, a um quarto
+    ['ym2203', 'ym2608', 'ym2610'].forEach(function (n) { if (clk[n]) { ssg[n] = makeAY(clk[n] / (n === 'ym2203' ? 2 : 4), fm[n].chip + ' SSG'); ays.push(ssg[n]); } });
 
     // ───────────── chips de sample (PCM / ADPCM) ─────────────
     // O "timbre" é o próprio sample do jogo. A nota sai da afinação do sample (detectada) e da velocidade em que o chip toca;
@@ -2533,7 +2561,7 @@ var RGVGM = (function () {
       // (PlayStation, DS...) caíam para 22 kHz pegando uma amostra a cada duas, sem filtro — som abafado e chiado de
       // serrilhado. agora só reduz acima de 48 kHz, e com média das amostras (filtro simples) em vez de pular
       if (srate > 48000) { var f = Math.ceil(srate / 48000), nd = new Float32Array(Math.floor(data.length / f)); for (var i = 0; i < nd.length; i++) { var acc = 0; for (var q = 0; q < f; q++) acc += data[i * f + q]; nd[i] = acc / f; } data = nd; srate /= f; d.loop = d.loop >= 0 ? Math.floor(d.loop / f) : -1; }
-      var maxSec = d.long ? 180 : 4;   // áudio em fluxo (gravado do jeito que tocou) pode ser longo
+      var maxSec = d.long ? 180 : d.raw ? 60 : 4;   // (ADPCM do YM2610 com os bytes originais: a música inteira pode ser um sample de 5 s)   // áudio em fluxo (gravado do jeito que tocou) pode ser longo
       if (data.length > srate * maxSec) data = data.subarray(0, Math.floor(srate * maxSec));
       var id = 's' + (PCMSTORE.n++);
       var lp0 = d.loop >= 0 && d.loop < data.length ? d.loop : -1, info = pcmPitch(data, srate);
@@ -2542,6 +2570,8 @@ var RGVGM = (function () {
       PCMSTORE.map[id] = data;
       // sample do SNES inteiro, sem corte nem troca de taxa: guarda também o BRR original (o Furnace usa direto, sem recomprimir)
       if (d.brr && data.length === d.data.length && srate === rate) PCMSTORE.brr[id] = d.brr;
+      // RG: ADPCM-A/B do YM2608/2610: também os bytes originais (recomprimir mudava os trechos que estouram o limite do chip)
+      if (d.raw && data.length === d.data.length && srate === rate) PCMSTORE.raw[id] = { b: d.raw, k: d.rawK };
       return s;
     }
     // afinação do sample: autocorrelação num trecho depois do ataque
@@ -3386,7 +3416,7 @@ var RGVGM = (function () {
         out[o++] = acc / 32768;
       }
       for (var i = 0; i < n; i++) { var by = mem[st + i]; nib(by >> 4); nib(by & 15); }
-      return { data: out, loop: -1 };
+      return { data: out, loop: -1, raw: mem.slice(st, st + n), rawK: 6 };
     }
     var YA_INC = [-1, -1, -1, -1, 2, 5, 7, 9];
     function ymAdpcmA(mem, st, en) {
@@ -3398,9 +3428,14 @@ var RGVGM = (function () {
         out[o++] = acc / 2048;
       }
       for (var i = 0; i < n; i++) { var by = mem[st + i]; nib(by >> 4); nib(by & 15); }
-      return { data: out, loop: -1 };
+      return { data: out, loop: -1, raw: mem.slice(st, st + n), rawK: 5 };
     }
     function panLR(v) { var l = v & 0x80, r = v & 0x40; return l && !r ? 0 : r && !l ? 127 : 64; }
+    // RG: pan do ADPCM/bateria do OPN (liga/desliga cada lado): com os dois desligados o canal fica mudo (08 00 no Furnace)
+    function opnMute(ch, v) { if (ch.lastEv && ch.lastEv.k === 'on') ch.lastEv.mute = !(v & 0xC0); }
+    function opnPanEv(ch, v) { if (!REC || !ch.on) return; var pn = panLR(v), mu = !(v & 0xC0); if (ch.opnPan !== pn + ':' + mu) { ch.opnPan = pn + ':' + mu; REC.push({ c: ch.id, t: t, k: 'pan', pan: pn, mute: mu }); } }
+    // volume global do ADPCM-A / bateria (0 a 3F): efeito 1Fxx do Furnace, à parte do volume de cada canal
+    function opnTot(ch, tot, st) { if (!REC) return; if (st.tot !== tot) { st.tot = tot; REC.push({ c: ch.id, t: t, k: 'fx', fx: 0x1F, v: tot, g: 1 }); } }
     function DeltaT(chipName, clock, romType, fixedShift, div, mono) {
       this.div = div || 144; this.mono = !!mono;
       this.chip = chipName; this.clock = clock; this.rom = romType; this.fs = fixedShift; this.r = new Uint8Array(16); this.ch = pcmChanSet(chipName, 1, 'ADPCM-B'); this.used = false;
@@ -3408,17 +3443,21 @@ var RGVGM = (function () {
     DeltaT.prototype.rate = function () { return this.clock / this.div * ((this.r[0x0A] << 8) | this.r[0x09]) / 65536; };
     DeltaT.prototype.write = function (a, d) {
       var R = this.r; R[a] = d; var ch = this.ch[0];
-      if (a === 0x09 || a === 0x0A) { ch.setRate(this.rate()); return; }
-      if (a === 0x0B) { ch.setVol(d / 255); return; }
+      if (a === 0x09 || a === 0x0A) { if (this.pendT === t && this.rate() >= 500) { this.pendT = -1; this.write(0, this.pendD); return; } ch.setRate(this.rate()); return; }
+      if (a === 0x01 && !this.mono) { opnPanEv(ch, d); return; }
+      if (a === 0x0B) { ch.setVol(d / 255, 1e-4); return; }   // (cada passo do registrador conta: 0 → 5 é 0,02 e sumia)
       if (a !== 0x00) return;
+      this.pendT = -1;
       if ((d & 1) || !(d & 0x80)) { ch.keyOff(); return; }
       var mem = ROM[this.rom], sh = this.fs || ((R[1] & 3) ? 5 : 2), self = this;
       var st = ((R[3] << 8) | R[2]) << sh, en = (((R[5] << 8) | R[4]) + 1) << sh, rt = this.rate();
+      // RG: o driver pode mandar começar antes de escrever a taxa (YM2610: 10=80 e depois 19/1A no mesmo instante): espera a taxa
+      if (rt < 500 && mem && en > st) { this.pendT = t; this.pendD = d; return; }
       if (!mem || en <= st || st >= mem.length || rt < 500) return;
       var rep = !!(d & 0x10);
       var s = pcmSample(this.chip, 'b' + st + ':' + en + ':' + rep, function () { var x = ymDeltaT(mem, st, en); x.loop = rep ? 0 : -1; return x; }, rt);
       this.used = true;
-      ch.keyOn(s, rt, R[0x0B] / 255, this.mono ? 64 : panLR(R[1]));
+      ch.keyOn(s, rt, R[0x0B] / 255, this.mono ? 64 : panLR(R[1])); if (!this.mono) { opnMute(ch, R[1]); ch.opnPan = panLR(R[1]) + ':' + !(R[1] & 0xC0); }
     };
     var y08b = fm.ym2608 ? new DeltaT('YM2608', clk.ym2608, 0x81, 0) : null;
     var y10b = fm.ym2610 ? new DeltaT('YM2610', clk.ym2610, 0x83, 8) : null;
@@ -3426,6 +3465,7 @@ var RGVGM = (function () {
     var y10a = fm.ym2610 ? { r: new Uint8Array(0x30), ch: pcmChanSet('YM2610', 6, 'ADPCM-A'), used: false } : null;
     function y10aWrite(a, d) {
       var R = y10a.r; R[a] = d;
+      if (a === 0x01) opnTot(y10a.ch[0], d & 63, y10a);
       if (a !== 0x00) return;
       for (var i = 0; i < 6; i++) {
         if (!(d & (1 << i))) continue;
@@ -3435,9 +3475,11 @@ var RGVGM = (function () {
         if (en <= st || st >= mem.length) continue;
         var rt = clk.ym2610 / 432;
         var s = pcmSample('YM2610', 'a' + st + ':' + en, function () { return ymAdpcmA(mem, st, en); }, rt);
-        var att = ((63 - (R[0x01] & 63)) + (31 - (R[0x08 + i] & 31))) * 0.75;
+        // RG: o volume do canal (0 a 1F) vai na nota; o global (0 a 3F) vai em 1Fxx (antes iam somados e o global se perdia)
+        var att = (31 - (R[0x08 + i] & 31)) * 0.75;
         y10a.used = true;
-        y10a.ch[i].keyOn(s, rt, Math.pow(10, -att / 20), panLR(R[0x08 + i]));
+        opnTot(y10a.ch[i], R[0x01] & 63, y10a);
+        y10a.ch[i].keyOn(s, rt, Math.pow(10, -att / 20), panLR(R[0x08 + i])); opnMute(y10a.ch[i], R[0x08 + i]);
       }
     }
     // bateria interna do YM2608: 6 samples ADPCM gravados dentro do chip (não vêm no VGM).
@@ -3446,9 +3488,16 @@ var RGVGM = (function () {
     var Y08_NAME = ['Bumbo', 'Caixa', 'Prato', 'Chimbal', 'Tom', 'Aro'];
     var Y08_POS = [0, 448, 1088, 7040, 7424, 8064, 8192];
     var y08r = null;
+    function y08Init() { if (!y08r) { y08r = { ch: [] }; for (var c = 0; c < 6; c++) { var pc = new PCMChan('YM2608', 'Bateria · ' + Y08_NAME[c]); pcmChans.push(pc); y08r.ch.push(pc); } } }
+    // RG: o volume geral da bateria (0x11) e o LFO (0x22) vão na hora da escrita (o Furnace começa com 3F e LFO ligado)
+    function opnGlob(chip, port, a, d) {
+      if (!REC || chip.kind !== 'opn' || port !== 0) return;
+      if (a === 0x22) fmLfo(chip, chip.chip + ' · FM 2', t);
+      if (a === 0x11 && chip === fm.ym2608) { y08Init(); opnTot(y08r.ch[0], d & 63, y08r); }
+    }
     function y08Rhythm(d) {
       if (!fm.ym2608) return;
-      if (!y08r) { y08r = { ch: [] }; for (var c = 0; c < 6; c++) { var pc = new PCMChan('YM2608', 'Bateria · ' + Y08_NAME[c]); pcmChans.push(pc); y08r.ch.push(pc); } }
+      y08Init();
       for (var i = 0; i < 6; i++) {
         if (!(d & (1 << i))) continue;
         if (d & 0x80) { y08r.ch[i].keyOff(); continue; }
@@ -3457,8 +3506,9 @@ var RGVGM = (function () {
         var s = pcmSample('YM2608', 'ritmo' + i, function () { return ymAdpcmA(rom, st, en); }, rt);
         if (!s) continue;
         s.base = null; s.drum = Y08_DRUM[i];
-        var R = fm.ym2608.regs[0], att = ((63 - (R[0x11] & 63)) + (31 - (R[0x18 + i] & 31))) * 0.75;
-        y08r.ch[i].keyOn(s, rt, Math.pow(10, -att / 20), panLR(R[0x18 + i] || 0xC0));
+        var R = fm.ym2608.regs[0], att = (31 - (R[0x18 + i] & 31)) * 0.75;
+        opnTot(y08r.ch[i], R[0x11] & 63, y08r);
+        y08r.ch[i].keyOn(s, rt, Math.pow(10, -att / 20), panLR(R[0x18 + i])); opnMute(y08r.ch[i], R[0x18 + i]);
       }
     }
 
@@ -4155,10 +4205,16 @@ var RGVGM = (function () {
     // vibrato e os cortes rápidos se perdiam; ida e volta do Mega Drive). VGM comum (0, 50 ou 60) continua a 60/s
     var rate0 = ver >= 0x101 ? u32(b, 0x24) : 0;
     FRAME = rate0 > 60 && rate0 <= 300 && !(opts && opts.frame60) ? 44100 / rate0 : 735;   // até 300 Hz (IMF do DOS a 560/700 Hz fica em 60)
+    // RG: VGM gravado numa grade própria (os do PC-98 vêm a 100/s): todas as escritas caem em múltiplos de 1/100 s e o
+    // tique de 1/60 misturava as notas do SSG (na grade de 60) com as do FM (na de 100): nenhuma taxa encaixava e as notas
+    // saíam até 18 ms fora. Lê na grade do arquivo (o conversor usa a mesma)
+    var GRIDO = FRAME === 735 && !(opts && opts.frame60) && !(typeof self !== 'undefined' && self.RG_NOGRID) ? writeGrid(b, hdrLen) : null, GRID = GRIDO ? GRIDO.F : 0;
+    if (GRID) FRAME = GRID;
     // RG: fase do tique do jogo. O driver escreve tudo de um tique em rajada, mas a rajada nem sempre começa na fronteira
     // de 1/60 s do VGM: no Sonic 1 ela começa 0,6 ms antes, e a fronteira cortava o tique ao meio (o volume do 2º quadro do
     // chimbal caía no 1º e a nota acabava um quadro antes). Mede onde as escritas se juntam e põe a fronteira logo antes
     var PH = (opts && opts.noPhase) || (typeof self !== 'undefined' && self.RG_NOPHASE) ? 0 : tickPhase(b, hdrLen, FRAME);
+    if (GRIDO && GRIDO.ph != null) { var phx = ((GRIDO.ph % FRAME) + FRAME) % FRAME; if (phx > FRAME / 2) phx -= FRAME; PH = Math.round(phx - 4); }   // tique próprio: a fronteira um pouco antes da rajada seguinte (o 1º quadro fica com a 1ª rajada)
     var p = hdrLen, t = 0, nextFrame = Math.floor(FRAME) + PH, frameK = 1, end = b.length, guard = 0;
     var dacSeek = null, dacPtr = null, dacLast = -1e9, dacSeen = false, streamChip = {};
     var PCM = opts && opts.pcm ? { bank: [], blocks: [], ids: {}, streamFreq: {}, streamBank: {} } : null;
@@ -4347,9 +4403,9 @@ var RGVGM = (function () {
           p += 3; continue;
         }
         if (c === 0x54) { if (fm.ym2151) opmWrite(fm.ym2151, b[p + 1], b[p + 2]); p += 3; continue; }
-        if (c === 0x55) { var aa = b[p + 1]; if (fm.ym2203) { if (aa < 0x10) ssg.ym2203.r[aa] = b[p + 2]; else opnWrite(fm.ym2203, 0, aa, b[p + 2]); } p += 3; continue; }
-        if (c === 0x56 || c === 0x57) { aa = b[p + 1]; if (fm.ym2608) { if (c === 0x57 && aa < 0x10) y08b.write(aa, b[p + 2]); else if (c === 0x56 && aa === 0x10) y08Rhythm(b[p + 2]); if (c === 0x56 && aa < 0x10) ssg.ym2608.r[aa] = b[p + 2]; else if (aa >= 0x20 || c === 0x56) opnWrite(fm.ym2608, c - 0x56, aa, b[p + 2]); } p += 3; continue; }
-        if (c === 0x58 || c === 0x59) { aa = b[p + 1]; if (fm.ym2610) { if (c === 0x58 && aa >= 0x10 && aa < 0x20) y10b.write(aa - 0x10, b[p + 2]); else if (c === 0x59 && aa < 0x30) y10aWrite(aa, b[p + 2]); if (c === 0x58 && aa < 0x10) ssg.ym2610.r[aa] = b[p + 2]; else if (aa >= 0x20) opnWrite(fm.ym2610, c - 0x58, aa, b[p + 2]); } p += 3; continue; }
+        if (c === 0x55) { var aa = b[p + 1]; if (fm.ym2203) { if (aa < 0x10) { ssg.ym2203.r[aa] = b[p + 2]; if (aa === 13) ssg.ym2203.envW = (ssg.ym2203.envW || 0) + 1; } else opnWrite(fm.ym2203, 0, aa, b[p + 2]); } p += 3; continue; }
+        if (c === 0x56 || c === 0x57) { aa = b[p + 1]; if (fm.ym2608) { if (c === 0x57 && aa < 0x10) y08b.write(aa, b[p + 2]); else if (c === 0x56 && aa === 0x10) y08Rhythm(b[p + 2]); if (c === 0x56 && aa < 0x10) { ssg.ym2608.r[aa] = b[p + 2]; if (aa === 13) ssg.ym2608.envW = (ssg.ym2608.envW || 0) + 1; } else if (aa >= 0x20 || c === 0x56) opnWrite(fm.ym2608, c - 0x56, aa, b[p + 2]); } p += 3; continue; }
+        if (c === 0x58 || c === 0x59) { aa = b[p + 1]; if (fm.ym2610) { if (c === 0x58 && aa >= 0x10 && aa < 0x20) y10b.write(aa - 0x10, b[p + 2]); else if (c === 0x59 && aa < 0x30) y10aWrite(aa, b[p + 2]); if (c === 0x58 && aa < 0x10) { ssg.ym2610.r[aa] = b[p + 2]; if (aa === 13) ssg.ym2610.envW = (ssg.ym2610.envW || 0) + 1; } else if (aa >= 0x20) opnWrite(fm.ym2610, c - 0x58, aa, b[p + 2]); } p += 3; continue; }
         if (c === 0xA0) { aa = b[p + 1]; if (aa & 0x80) { if (ay2) ayW(ay2, aa, b[p + 2]); } else if (ay) ayW(ay, aa, b[p + 2]); p += 3; continue; }
         if (c === 0xB3) { aa = b[p + 1]; if (gb && !(aa & 0x80)) gbWrite(aa & 0x7F, b[p + 2]); p += 3; continue; }
         if (c === 0xB4) { aa = b[p + 1]; if (nes && !(aa & 0x80)) nesWrite(aa & 0x7F, b[p + 2]); p += 3; continue; }
@@ -4562,6 +4618,7 @@ var RGVGM = (function () {
       pwmTimbres(res);
       res.rateHz = ver >= 0x101 ? u32(b, 0x24) : 0;
       res.envHz = 44100 / FRAME;   // passos por segundo dos envelopes gravados (macros)
+      res.gridHz = GRID ? 44100 / GRID : 0; res.gridPh = GRIDO && GRIDO.ph != null ? (GRIDO.ph / GRID) % 1 : 0; if (res.gridPh > 0.5) res.gridPh -= 1;
       res.clocks = clk;
     }
     // samples do DAC do YM2612 (Mega Drive) viram timbres de sample, como os dos outros chips
@@ -4758,6 +4815,44 @@ var RGVGM = (function () {
 
   // recorta o fluxo do DAC em pedaços (um por batida); pedaços iguais viram o mesmo sample
   // fase das rajadas de escrita (amostras, <= 0): 0 se as escritas já começam na fronteira ou não se juntam
+  function writeGrid(b, p) {
+    var L = { 0x4F: 2, 0x50: 2, 0x61: 3, 0x62: 1, 0x63: 1, 0x68: 12, 0x90: 5, 0x91: 5, 0x92: 6, 0x93: 11, 0x94: 2, 0x95: 5 };
+    var ts = [], bs = [], t = 0, lastT = -1e9, guard = 0, end = b.length;
+    while (p < end && guard++ < 4000000) {
+      var c = b[p];
+      if (c === 0x66) break;
+      if (c === 0x67) { p += 7 + ((b[p + 3] | (b[p + 4] << 8) | (b[p + 5] << 16) | (b[p + 6] << 24)) & 0x7fffffff); continue; }
+      if (c === 0x61) { t += b[p + 1] | (b[p + 2] << 8); p += 3; continue; }
+      if (c === 0x62) { t += 735; p++; continue; }
+      if (c === 0x63) { t += 882; p++; continue; }
+      if (c >= 0x70 && c <= 0x7F) { t += (c & 15) + 1; p++; continue; }
+      if (c >= 0x80 && c <= 0x8F) return 0;   // DAC em fluxo: sem grade
+      var len = L[c] || (c >= 0x30 && c <= 0x3F ? 2 : c >= 0x40 && c <= 0x5F ? 3 : c >= 0xA0 && c <= 0xBF ? 3 : c >= 0xC0 && c <= 0xDF ? 4 : c >= 0xE0 ? 5 : 1);
+      if (((c >= 0x50 && c <= 0x5F) || (c >= 0xA0 && c <= 0xBF) || c === 0x4F) && t !== lastT) { if (t - lastT > 60) bs.push(t); ts.push(t); lastT = t; }
+      p += len;
+    }
+    if (ts.length < 200) return null;
+    function fits(G) { var k = 0; for (var i = 0; i < ts.length; i++) if (ts[i] % G === 0) k++; return k >= ts.length * 0.99; }
+    if (fits(735) || fits(882)) return null;
+    var HZ = [63, 70, 75, 84, 90, 98, 100, 105, 126, 140, 147, 150, 175, 180, 196, 210, 225, 245, 252, 294, 300];
+    for (var i = 0; i < HZ.length; i++) if (fits(44100 / HZ[i])) return { F: 44100 / HZ[i], ph: null };
+    // RG: tique do driver fora da grade (PC-88 com o Timer B a ~71,7/s): as rajadas de escrita caem a cada 1/h s.
+    // Lido a 60/s, o SSG ia para a grade de 60 e o FM ficava na dele: nenhuma taxa encaixava (notas até 20 ms fora)
+    if (bs.length < 100) return null;
+    // (Game Boy fica de fora: o driver escreve a 2x o quadro e a 119,4/s soava um pouco pior no Professor Oak)
+    if (b.length > 0x84 && u32(b, 8) >= 0x161 && u32(b, 0x80)) return null;
+    function fit(arr, h) { var cs = 0, sn = 0; for (var k = 0; k < arr.length; k++) { var a = 2 * Math.PI * arr[k] / 44100 * h; cs += Math.cos(a); sn += Math.sin(a); } return { f: Math.sqrt(cs * cs + sn * sn) / arr.length, ph: ((Math.atan2(sn, cs) / (2 * Math.PI)) % 1 + 1) % 1 }; }
+    var head = bs.slice(0, 600);
+    if (fit(head, 60).f > 0.8 || fit(head, 50).f > 0.8) return null;
+    var best = null;
+    for (var h = 40; h <= 300; h += 0.05) { var r = fit(head, h).f; if (r > 0.9 && (!best || r > best.f + 0.02)) best = { h: h, f: r }; if (best && h > best.h * 1.6) break; }
+    if (!best) return null;
+    var top = null;
+    for (h = best.h - 0.06; h <= best.h + 0.06; h += 0.0005) { var q = fit(bs, h); if (!top || q.f > top.f) top = { h: h, f: q.f, ph: q.ph }; }
+    if (!top || top.f < 0.9) return null;
+    var hh = Math.round(top.h * 1000) / 1000;
+    return { F: 44100 / hh, ph: top.ph * 44100 / hh };
+  }
   function tickPhase(b, p, FR) {
     if (FR !== 735) return 0;   // só VGM comum de 60/s (o do Furnace já escreve na fronteira do tique)
     var NB = 49, h = new Float64Array(NB), t = 0, n = 0, L = { 0x4F: 2, 0x50: 2, 0x61: 3, 0x62: 1, 0x63: 1, 0x68: 12, 0x90: 5, 0x91: 5, 0x92: 6, 0x93: 11, 0x94: 2, 0x95: 5 };
@@ -4890,7 +4985,7 @@ var RGVGM = (function () {
     return new Response(stream).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
   }
 
-  return { parse: parse, inflate: inflate, CARRIERS: CARRIERS, ripKind: function (b) { return FMT ? FMT.ripKind(b) : null; }, fmt: FMT, pcmData: function (id) { return PCMSTORE.map[id] || null; }, pcmBrr: function (id) { return PCMSTORE.brr[id] || null; },
+  return { parse: parse, inflate: inflate, CARRIERS: CARRIERS, ripKind: function (b) { return FMT ? FMT.ripKind(b) : null; }, fmt: FMT, pcmData: function (id) { return PCMSTORE.map[id] || null; }, pcmBrr: function (id) { return PCMSTORE.brr[id] || null; }, pcmRaw: function (id) { return PCMSTORE.raw[id] || null; },
     detect: function (b, name) { b = b instanceof Uint8Array ? b : new Uint8Array(b); if (String.fromCharCode(b[0], b[1], b[2], b[3]) === 'Vgm ') return 'vgm'; return FMT ? FMT.detect(b, name) : null; } };
 })();
 
@@ -5284,7 +5379,8 @@ var RGMIDI = (function () {
     // early: 0 — o Furnace atual escreve o SN no mesmo tique da nota e o leitor registra a nota na hora certa; adiantar um
     // quadro deixava todas as notas do PSG 1 tique antes (ida e volta do Mega Drive: 17 ms a 60 Hz, arpejo fora de fase a 250 Hz)
     sn:    { ins: 'psg', it: 0, nOff: 24, vmax: 15, vol: snVol, early: 0 },
-    ay:    { ins: 'psg', it: 6, nOff: 48, vmax: 15, vol: dbV(15, 1.5) },
+    // early: 1 — o leitor só lê o AY/SSG no fim de cada quadro (a nota sai registrada 1 quadro depois): adianta um quadro
+    ay:    { ins: 'psg', it: 6, nOff: 48, vmax: 15, vol: dbV(15, 1.5), early: 1 },
     ay8930:{ ins: 'psg', it: 7, nOff: 48, vmax: 31, vol: dbV(31, 0.75) },
     gb:    { ins: 'psg', it: 2, nOff: 48, vmax: 15, vol: linV(15) },
     gbW:   { ins: 'psg', it: 2, nOff: 60, vmax: 15, vol: linV(15) },
@@ -5304,12 +5400,12 @@ var RGMIDI = (function () {
     n163:  { ins: 'psg', it: 17, nOff: 36, vmax: 15, vol: linV(15), n163: 1 },
     c64:   { ins: 'psg', it: 3, nOff: 48, vmax: 15, vol: function () { return -1; }, c64: 1 },   // C64: volume é do chip todo; o envelope vem do ADSR
     dac:   { ins: 'smp', it: 4, nOff: 48, vmax: 127, vol: fmVol },
-    rhythm:{ ins: 'rhythm', it: 37, nOff: 48, vmax: 31, vol: dbV(31, 0.75) },
+    rhythm:{ ins: 'rhythm', it: 37, nOff: 48, vmax: 31, vol: dbV(31, 0.75), pan: 'fm' },   // pan liga/desliga por lado (08xy)
     oplDrum:  { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75) },
     opllDrum: { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3) }
   };
   // canais de sample: tipo de instrumento do chip, volume máximo e se o chip toca numa taxa fixa (o sample é refeito nessa taxa)
-  function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : 'pcm') : null, psx: !!opt.psx, raw20: !!opt.raw20 }; }
+  function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : opt.pan === 'fm' ? 'fm' : 'pcm') : null, psx: !!opt.psx, raw20: !!opt.raw20 }; }
   // canal 2 do WonderSwan: onda ou PCM (modo voz), conforme o timbre da nota
   FAM.ws2 = { ins: 'psg', it: 22, nOff: 36, vmax: 15, vol: linV(15), alt: pcmFam(4, 15, { nOff: 48 }) };
 
@@ -5321,6 +5417,11 @@ var RGMIDI = (function () {
   var DRUM_OPL = { 36: 0, 35: 0, 38: 1, 40: 1, 45: 2, 47: 2, 48: 2, 50: 2, 41: 2, 43: 2, 49: 3, 51: 3, 57: 3, 42: 4, 44: 4, 46: 4, 37: 1, 39: 1 };
   function SYSDEF(base, labels, res) {
     var has = function (re) { return labels.some(function (l) { return re.test(l); }); };
+    // RG: relógio do chip quando é diferente do padrão do Furnace (PC-88/98 usam 3,9936 MHz, arcades 4 MHz...): sem isso
+    // a altura e os envelopes saíam no relógio errado e as notas ficavam 2-3 cents fora (ida e volta do Ys II do PC-88)
+    var ckOf = function (key) { return res && res.clocks && res.clocks[key] ? res.clocks[key] : 0; };
+    var ckFlag = function (key, def) { var c = ckOf(key); return c && Math.abs(c - def) > 2 ? 'customClock=' + Math.round(c) : ''; };
+    var ckVal = function (key, def) { var c = ckOf(key); return c && Math.abs(c - def) > 2 ? Math.round(c) : def; };
     switch (base) {
       case 'YM2612': return { id: 0x83, name: 'YM2612', ch: chans(seq(6, 'FM', 'F', 'fm')), at: function (l) { return /DAC/.test(l) ? 5 : numOf(l) - 1; }, dac: 5 };
       case 'SN76489': return { id: 0x03, name: 'SN76489', ch: chans(seq(3, 'PSG', 'S', 'sn').concat([[tr('Ruído', 'Noise'), 'NO', 'sn']])), at: function (l) { return /Ruído/.test(l) ? 3 : numOf(l) - 1; } };
@@ -5331,10 +5432,10 @@ var RGMIDI = (function () {
         if (oc && Math.abs(oc - 3579545) > 3579545 * 0.002) ofl = Math.abs(oc - 4000000) < 8000 ? 'clockSel=2' : Math.abs(oc - 3546895) < 7000 ? 'clockSel=1' : 'customClock=' + Math.round(oc);
         return { id: 0x82, name: 'YM2151', flags: ofl, ch: chans(seq(8, 'FM', 'F', 'opm')), at: function (l) { return numOf(l) - 1; } };
       }
-      case 'YM2203': return { id: 0x8d, name: 'YM2203', ch: chans(seq(3, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'))),
+      case 'YM2203': return { id: 0x8d, name: 'YM2203', flags: ckFlag('ym2203', 3579545), ayR: ckVal('ym2203', 3579545) / 16, fm: { ck: ckVal('ym2203', 3579545), fb: 4720270, pre: 72 }, ch: chans(seq(3, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'))),
         at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 3 + 'ABC'.indexOf(m[1]) : numOf(l) - 1; } };
-      case 'YM2608': return { id: 0x8e, name: 'YM2608', ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'),
-          [['Kick', 'BD', 'rhythm'], ['Snare', 'SD', 'rhythm'], ['Top', 'TP', 'rhythm'], ['HiHat', 'HH', 'rhythm'], ['Tom', 'TM', 'rhythm'], ['Rim', 'RM', 'rhythm'], ['ADPCM-B', 'PB', pcmFam(38, 255)]])),
+      case 'YM2608': return { id: 0x8e, name: 'YM2608', flags: ckFlag('ym2608', 8000000), ayR: ckVal('ym2608', 8000000) / 32, fm: { ck: ckVal('ym2608', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'),
+          [['Kick', 'BD', 'rhythm'], ['Snare', 'SD', 'rhythm'], ['Top', 'TP', 'rhythm'], ['HiHat', 'HH', 'rhythm'], ['Tom', 'TM', 'rhythm'], ['Rim', 'RM', 'rhythm'], ['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
         at: function (l) {
           var m = /SSG ([ABC])/.exec(l); if (m) return 6 + 'ABC'.indexOf(m[1]);
           if (/ADPCM-B/.test(l)) return 15;
@@ -5343,9 +5444,9 @@ var RGMIDI = (function () {
         } };
       case 'YM2610': {
         var B = has(/FM [14]$/);   // YM2610B usa os 6 canais FM
-        if (B) return { id: 0x9e, name: 'YM2610B', ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75 })), [['ADPCM-B', 'PB', pcmFam(38, 255)]])),
+        if (B) return { id: 0x9e, name: 'YM2610B', flags: ckFlag('ym2610', 8000000), ayR: ckVal('ym2610', 8000000) / 32, fm: { ck: ckVal('ym2610', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75, pan: 'fm' })), [['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
           at: function (l) { var m = /SSG ([ABC])/.exec(l); if (m) return 6 + 'ABC'.indexOf(m[1]); if (/ADPCM-A/.test(l)) return 8 + numOf(l); if (/ADPCM-B/.test(l)) return 15; return numOf(l) - 1; } };
-        return { id: 0xa5, name: 'YM2610', ch: chans(seq(4, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75 })), [['ADPCM-B', 'PB', pcmFam(38, 255)]])),
+        return { id: 0xa5, name: 'YM2610', flags: ckFlag('ym2610', 8000000), ayR: ckVal('ym2610', 8000000) / 32, fm: { ck: ckVal('ym2610', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(4, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75, pan: 'fm' })), [['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
           at: function (l) { var m = /SSG ([ABC])/.exec(l); if (m) return 4 + 'ABC'.indexOf(m[1]); if (/ADPCM-A/.test(l)) return 6 + numOf(l); if (/ADPCM-B/.test(l)) return 13; return { 2: 0, 3: 1, 5: 2, 6: 3 }[numOf(l)]; } };
       }
       case 'YM2413': case 'YM3526': case 'YM3812': case 'Y8950': case 'YMF262': {
@@ -5368,7 +5469,7 @@ var RGMIDI = (function () {
       }
       case 'YMF278B': return { id: 0xae, name: 'YMF278B (OPL4)', ch: chans(seq(18, 'FM', 'F', 'opl').concat(seq(24, 'PCM', 'P', pcmFam(28, 127, { pan: 1 })))),
         at: function (l) { return /PCM/.test(l) ? 17 + numOf(l) : numOf(l) - 1; } };
-      case 'AY-3-8910': return { id: 0x80, name: 'AY-3-8910', ch: chans(seq(3, 'PSG', 'S', 'ay')), at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 'ABC'.indexOf(m[1]) : null; } };
+      case 'AY-3-8910': return { id: 0x80, name: 'AY-3-8910', flags: ckFlag('ay', 1789772.5), ayR: ckVal('ay', 1789772.5) / 8, ch: chans(seq(3, 'PSG', 'S', 'ay')), at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 'ABC'.indexOf(m[1]) : null; } };
       case 'AY8930': return { id: 0x9a, name: 'AY8930', ch: chans(seq(3, 'PSG', 'S', 'ay8930')), at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 'ABC'.indexOf(m[1]) : null; } };
       case 'Game Boy': return { id: 0x04, name: 'Game Boy', ch: chans([['Pulse 1', 'S1', 'gb'], ['Pulse 2', 'S2', 'gb'], ['Wave', 'WA', 'gbW'], ['Noise', 'NO', 'gb']]),
         at: function (l) { return /Ruído/.test(l) ? 3 : /Onda/.test(l) ? 2 : numOf(l) - 1; } };
@@ -5469,7 +5570,7 @@ var RGMIDI = (function () {
     function addSys(def, chipName) {
       if (L.sys.length >= 32 || L.names.length + def.ch.length > 128) return null;
       var base = L.names.length;
-      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', key: chipName ? chipName.replace(/ #2$/, '') : 'reserva' });
+      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', ayR: def.ayR || 0, fm: def.fm || null, key: chipName ? chipName.replace(/ #2$/, '') : 'reserva' });
       def.ch.forEach(function (c) { L.names.push(c.n + (chipName && / #2$/.test(chipName) ? ' #2' : '')); L.shorts.push(c.s); L.fam.push(typeof c.f === 'string' ? FAM[c.f] : c.f); });
       return base;
     }
@@ -5614,7 +5715,8 @@ var RGMIDI = (function () {
       var vmax = x.vmax || (type === 5 ? 31 : type === 7 ? 31 : type === 15 ? 32 : 15); // PC Engine e AY8930: 0 a 31; FDS: 0 a 32
       // SN76489: volume em passos de 2 dB (o macro do Furnace soma em dB com o da coluna); antes era linear e o
       // decaimento saía rápido demais (ida e volta do Mega Drive, coluna de volume F a 0)
-      var vols = envRs(t.env || [1]).slice(0, 255).map(function (v) { return t.chipKind === 'sn' ? snVol(v) : Math.max(0, Math.min(vmax, Math.round(v * vmax))); });
+      // AY/SSG: o Furnace também soma macro e coluna em passos (1,5 dB cada): o macro sai em passos de 1,5 dB (ida e volta do YM2203)
+      var vols = envRs(t.env || [1]).slice(0, 255).map(function (v) { return t.chipKind === 'sn' ? snVol(v) : t.chipKind === 'ay' ? Math.max(0, Math.min(15, 15 - Math.round(dB(v) / 1.5))) : Math.max(0, Math.min(vmax, Math.round(v * vmax))); });
       while (vols.length > 1 && vols[vols.length - 1] === vols[vols.length - 2]) vols.pop();
       var mac = [];
       if (!(vols.length === 1 && vols[0] === vmax)) mac.push([0, vols]);
@@ -5629,7 +5731,8 @@ var RGMIDI = (function () {
       if (t.wave === 'noise' && (t.chipKind === 'sn' || t.chipKind === 'nes')) mac.push([2, [(t.nmode === 'periodic' ? (t.chipKind === 'sn' ? 0 : 1) : (t.chipKind === 'sn' ? 1 : 0)) | (t.chipKind === 'sn' && t.c3 ? 2 : 0)]]);
       if (x.wave != null && type !== 17) mac.push([3, [x.wave]]);
       if (type === 20) mac.push([3, [t.wave === 'noise' ? (t.nmode === 'periodic' ? 2 : 0) : 5]]); // POKEY: 5 = tom puro
-      if (type === 6 || type === 7) mac.push([3, [t.wave === 'noise' ? 2 : 1]]);                      // AY: 1 = tom, 2 = ruído
+      if (type === 7) mac.push([3, [t.wave === 'noise' ? 2 : 1]]);                                    // AY8930: 1 = tom, 2 = ruído
+      // (AY comum: o modo vem exato em 20xx do leitor; um macro de modo aqui apagava o envelope e o tom+ruído a cada nota)
       if (x.mac) mac = mac.concat(x.mac);
       macros(w, mac);
     }
@@ -5641,14 +5744,15 @@ var RGMIDI = (function () {
   function sampleBlock(w, s) {
     var at = w.block('SMP2');
     w.str(s.name);
-    var n = s.brr ? Math.floor(s.brr.length / 9) * 16 : s.data.length;
+    var n = s.brr ? Math.floor(s.brr.length / 9) * 16 : s.raw ? s.raw.length * 2 : s.data.length;
     // RG: o módulo sai na versão 228, e o Furnace liga para ela a "taxa central antiga" (C-4 = 8363 Hz em vez de 8372):
     // sem compensar, todo sample tocava 1,86 cent agudo (medido no SPC do Torchkas: +1,6 a +2,1 cents em todas as vozes)
     w.i(n); w.i(Math.round(s.rate)); w.i(Math.round((s.c4 || s.rate) * 8363 / 8372));
-    w.c(s.brr ? 9 : s.u8 ? 8 : 16); w.c(0); w.c(0); w.c(0);
+    w.c(s.brr ? 9 : s.raw ? s.rawK : s.u8 ? 8 : 16); w.c(0); w.c(0); w.c(0);
     if (s.loop != null && s.loop >= 0 && s.loop < n - 1) { w.i(s.loop); w.i(n); } else { w.i(-1); w.i(-1); }
     for (var k = 0; k < 4; k++) w.i(-1);
     if (s.brr) w.bytes(s.brr);
+    else if (s.raw) w.bytes(s.raw);
     else if (s.u8) { // DAC do YM2612: sem sinal → 8 bits com sinal
       var b8 = new Uint8Array(n); for (var j = 0; j < n; j++) b8[j] = (s.data[j] - 128) & 255; w.bytes(b8);
     } else {
@@ -5953,7 +6057,8 @@ var RGMIDI = (function () {
     // 50 Hz, 240 Hz, ou por tempo. Procura a taxa em que os ataques das notas caem em quadros inteiros
     // (ex.: Warp Room do Crash 3 roda a 50 Hz; a 60 Hz as notas tremiam até 8 ms).
     var hzPhase = 0;
-    if (!opts.hz && res.psfOwnHz) hz = res.psfOwnHz;   // PSF do exportador do Tracker: a taxa vem na etiqueta
+    if (!opts.hz && res.psfOwnHz) hz = res.psfOwnHz;
+    else if (!opts.hz && res.gridHz) { hz = res.gridHz; hzPhase = res.gridPh || 0; }   // VGM numa grade própria (PC-98 a 100/s): a mesma do leitor   // PSF do exportador do Tracker: a taxa vem na etiqueta
     else if (!opts.hz && res.rateHz > 60 && res.rateHz <= 300 && res.midi && res.midi.events && (function () {
       // VGM do Furnace em tique rápido: o campo "rate" do cabeçalho é o tique; vale se as escritas caem nessa grade
       var tsR = [], lr = -1;
@@ -6000,6 +6105,7 @@ var RGMIDI = (function () {
     envScale = res.envHz ? hz / res.envHz : 1; if (Math.abs(envScale - 1) < 0.01) envScale = 1;
     var pcmData = (typeof RGVGM !== 'undefined' && RGVGM.pcmData) ? RGVGM.pcmData : function () { return null; };
     var pcmBrr = (typeof RGVGM !== 'undefined' && RGVGM.pcmBrr) ? RGVGM.pcmBrr : function () { return null; };
+    var pcmRaw = (typeof RGVGM !== 'undefined' && RGVGM.pcmRaw) ? RGVGM.pcmRaw : function () { return null; };
 
     // batidas do DAC: recortes do fluxo (res.dacHits) quando existirem; senão os 'hit' dos eventos
     var events = res.midi.events;
@@ -6030,8 +6136,19 @@ var RGMIDI = (function () {
         ge.gdup = ge.v === prev; prev = ge.v;
       }
     });
+    // RG: efeito global num canal que nunca toca (o volume geral da bateria vem antes do 1º ataque, no Bumbo que não é usado)
+    // vai para outro canal do mesmo grupo do chip
+    var gAlt = {};
+    function gRoute(e) {
+      if (gAlt[e.c] !== undefined) return gAlt[e.c];
+      var pre = /(FM |ADPCM-A )\d+$/.test(e.c) ? e.c.replace(/\d+$/, '') : e.c.split(' · ').length > 2 ? e.c.replace(/ · [^·]*$/, ' · ') : null, alt = null;
+      if (!pre) return (gAlt[e.c] = null);
+      Object.keys(L.route).some(function (k) { if (k.indexOf(pre) === 0) { var c2 = chanOf(L, { c: k, k: 'fx' }); if (c2 != null && c2 < L.chans) { alt = c2; return true; } } return false; });
+      return (gAlt[e.c] = alt);
+    }
     events.forEach(function (e) {
-      var ch = chanOf(L, e); if (ch == null || ch >= L.chans) return;
+      var ch = chanOf(L, e); if ((ch == null || ch >= L.chans) && e.k === 'fx' && e.g) ch = gRoute(e);
+      if (ch == null || ch >= L.chans) return;
       if (e.sub != null) {
         var ow = extOwner[e.c];
         if (e.k === 'on') { if (ow != null && ow !== e.sub) return; extOwner[e.c] = e.sub; }
@@ -6115,6 +6232,12 @@ var RGMIDI = (function () {
       return addSample('p' + t.pcmId + ':' + (fam.fixed || 0), function () {
         var d = pcmData(t.pcmId); if (!d || !d.length) return null;
         var rate = t.rate, loop = t.loop;
+        // RG: ADPCM-A/B com os bytes originais (o Furnace usa direto); o ADPCM-A toca na taxa fixa do chip, que é a mesma
+        var raw = (fam.it === 37 || fam.it === 38) ? pcmRaw(t.pcmId) : null;
+        if (raw && raw.k !== (fam.it === 37 ? 5 : 6)) raw = null;
+        if (raw && fam.fixed) { if (Math.abs(rate - fam.fixed) < 2) rate = fam.fixed; else raw = null; }
+        if (raw) { var c4r = t.base != null && !fam.fixed ? rate * Math.pow(2, (60 - t.base) / 12) : rate;
+          return { data: d, raw: raw.b, rawK: raw.k, rate: rate, c4: c4r, loop: loop, name: (t.chip || '') + ' ' + (t.base == null ? tr('bateria', 'drum') : tr('sample', 'sample')) + ' ' + (smpList.length + 1) }; }
         if (fam.fixed) { d = resample(d, rate, fam.fixed); loop = loop >= 0 ? Math.round(loop * fam.fixed / rate) : -1; rate = fam.fixed; }
         var c4 = t.base != null && !fam.fixed ? rate * Math.pow(2, (60 - t.base) / 12) : rate;
         // SNES: o sample vai nos bytes BRR originais (decodificar e recomprimir mudava o som: o compressor do Furnace realça os
@@ -6398,8 +6521,14 @@ var RGMIDI = (function () {
     var cont = per.map(function (l, ch) {
       var o = { pitch: [], vol: [] }, Fc = L.fam[ch]; if (!Fc) return o;
       var useP = Fc.ins === 'smp' || (contVGM && (Fc.ins === 'fm' || Fc.ins === 'psg')), useV = Fc.ins === 'smp' || (contVGM && Fc.ins === 'fm');
-      if (!useP && !useV) return o;
-      l.forEach(function (x) { if ((x.e.k === 'pitch' && !x.e.rel && useP) || (x.e.k === 'vol' && useV)) o[x.e.k].push(x.f); }); return o;
+      // RG: PSG: o volume depois do fim do macro do timbre vai pela coluna, sozinho: conta também (Ys II a 143 Hz: linha de
+      // 16 tiques e a queda do SSG saía até 57 ms cedo)
+      var useVp = contVGM && Fc.ins === 'psg', f0 = 0, Lm = 1e9, envR = hz / (res.envHz || 60);
+      if (!useP && !useV && !useVp) return o;
+      l.forEach(function (x) {
+        if (x.e.k === 'on') { f0 = x.f; Lm = x.e.tb && x.e.tb.env ? x.e.tb.env.length * envR : 1e9; }
+        if ((x.e.k === 'pitch' && !x.e.rel && useP) || (x.e.k === 'vol' && (useV || (useVp && x.f - f0 >= Lm)))) o[x.e.k].push(x.f);
+      }); return o;
     });   /* altura na soltura (PSX) não decide a linha */
     var nCont = 0; cont.forEach(function (o) { nCont += o.pitch.length + o.vol.length; });
     var contLim = 0, cont1 = 0;
@@ -6652,13 +6781,36 @@ var RGMIDI = (function () {
       if (oc > 0) { r = (r >> oc) + ((r >> (oc - 1)) & 1); d = (d >> oc) + ((d >> (oc - 1)) & 1); } else if (oc < 0) return 0x3ff;
       var v = r + ((d * fi) >> 7); return v > 1023 ? 1023 : v < 0 ? 0 : v;
     }
+    // AY/SSG: a mesma tabela do Furnace (DivPitchTable: 12 semitons numa oitava, deslocada com arredondamento e
+    // interpolada pelo E5), com período máximo FFFh (no SN é 3FFh, e isso muda a oitava em que a tabela é montada).
+    // Razão relógio/divisor do sistema: YM2203 3579545/16, YM2608 e YM2610 8 MHz/32, AY 1789772,5/8. A nota e o E5 dão
+    // o período original exato (ida e volta do YM2203 e do YM2608: as notas agudas saíam com o período 1 abaixo)
+    var ayTabs = {};
+    function ayTab(R) {
+      if (ayTabs[R]) return ayTabs[R];
+      var sh = 0, i, p = [], d = [];
+      while (sh < 14) { if (Math.round(R / (27.5 * Math.pow(2, ((sh - 4) * 12 + 3) / 12))) <= 0xfff) break; sh++; }
+      for (i = 0; i <= 12; i++) p.push(Math.round(R / (27.5 * Math.pow(2, (i + (sh - 5) * 12 + 3) / 12))));
+      for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
+      return (ayTabs[R] = { p: p, d: d, sh: sh });
+    }
+    var AY_R = { 0x8d: 3579545 / 16, 0x8e: 8000000 / 32, 0xa5: 8000000 / 32, 0x9e: 8000000 / 32, 0x80: 1789772.5 / 8 }, ayR = 0;
+    function ayGet(T, off) {
+      var co = Math.max(0, off >> 7), fi = off & 127, ix = co % 12, oc = Math.floor(co / 12) - T.sh, r = T.p[ix], d = T.d[ix];
+      if (oc < 0) return -1;   // abaixo da tabela o Furnace devolve o período máximo
+      if (oc > 0) { r = (r >> oc) + ((r >> (oc - 1)) & 1); d = (d >> oc) + ((d >> (oc - 1)) & 1); }
+      return r + ((d * fi) >> 7);
+    }
     // YM2612 (FM do Mega Drive): no modo linear o Furnace faz fnum = round(440·2^((nota·128+E5+384-7680)/1536)·9437184/
     // relógio), desloca pelo bloco da oitava (truncando) e ajusta nas fronteiras. A nota e o E5 saem da mesma conta ao
     // contrário, para dar a frequência original (antes ficava 1-3 cents fora em toda música de Mega Drive)
     var fmOn = false, chSys = [];
-    L.sys.forEach(function (sy) { for (var k = 0; k < sy.n; k++) chSys.push(sy.id); });
+    var chAyR = [], chFm = [];
+    L.sys.forEach(function (sy) { for (var k = 0; k < sy.n; k++) { chSys.push(sy.id); chAyR.push(sy.ayR || 0); chFm.push(sy.fm || null); } });
+    // (o mesmo vale para o FM do YM2203, YM2608 e YM2610: muda só o relógio e a base do Furnace — 4720270 no YM2203)
+    var fmCk = 315000000 / 88 * 15 / 7, fmFb = 9437184, fmPre = 144;
     function fmOut(off) {
-      var clk = 315000000 / 88 * 15 / 7, fb = 9437184, r = fb / clk;
+      var clk = fmCk, fb = fmFb, r = fb / clk;
       var bf = Math.round(440 * Math.pow(2, (off + 384 - 7680) / 1536) * r);
       var bb = Math.trunc(440 * Math.pow(2, 0.25) * r), bt = Math.trunc(880 * Math.pow(2, 0.25) * r);
       while (bt > 2047) { bt >>= 1; bb >>= 1; }
@@ -6672,7 +6824,7 @@ var RGMIDI = (function () {
     splitPitch = function (n) {
       var q = splitPitch0(n);
       if (fmOn && !(typeof self !== 'undefined' && self.RG_NOFMTAB)) {
-        var wantF = 440 * Math.pow(2, (n - 69) / 12) * 2097152 * 144 / (315000000 / 88 * 15 / 7), off0 = ((q.b + st.nOff) << 7) + q.f, bo = off0, be2 = 1e9;
+        var wantF = 440 * Math.pow(2, (n - 69) / 12) * 2097152 * fmPre / fmCk, off0 = ((q.b + st.nOff) << 7) + q.f, bo = off0, be2 = 1e9;
         for (var oo = off0 - 12; oo <= off0 + 12; oo++) { var ev2 = Math.abs(fmOut(oo) / wantF - 1) * 1e6 + Math.abs(oo - off0) * 1e-3; if (ev2 < be2) { be2 = ev2; bo = oo; } }
         var fo = bo - ((q.b + st.nOff) << 7);
         if (fo >= -127 && fo <= 127) return { b: q.b, f: fo };
@@ -6685,6 +6837,15 @@ var RGMIDI = (function () {
           if (er2 < bsE) { bsE = er2; bs = { b: bb, f: ff }; }
         }
         return bs;
+      }
+      if (ayR && isFinite(n) && !(typeof self !== 'undefined' && self.RG_NOPTAB)) {
+        var Ta = ayTab(ayR), wantA = Math.round(ayR / (2 * 440 * Math.pow(2, (n - 69) / 12))), ba = q, baE = 1e9, qa0 = q.b * 128 + q.f;
+        for (var bb4 = q.b - 1; bb4 <= q.b + 1; bb4++) for (var ff4 = -127; ff4 <= 127; ff4++) {
+          var Pa = ayGet(Ta, ((bb4 + st.nOff) << 7) + ff4); if (Pa < 0) continue;
+          var er4 = Math.abs(Pa - wantA) * 1e6 + Math.abs(bb4 * 128 + ff4 - qa0);
+          if (er4 < baE) { baE = er4; ba = { b: bb4, f: ff4 }; }
+        }
+        return baE < 1e6 ? ba : q;   // (sem período exato possível: fica a conta normal)
       }
       // RG: SegaPCM: delta de 8 bits tirado da mesma tabela do Furnace (freq, divisor 32768, máximo FFh, relógio 4 MHz):
       // a nota e o E5 que dão o delta original (no modo para editar; no fiel o 20xx já leva o delta cru)
@@ -6711,7 +6872,9 @@ var RGMIDI = (function () {
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
       splitExact = isPCM;
       snesOn = F.pan === 'lr' && !F.raw20; /* (a tabela de altura do S-DSP não vale para o SegaPCM) */ snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
-      fmOn = F === FAM.fm && chSys[c] === 0x83;
+      fmOn = F === FAM.fm && (chSys[c] === 0x83 || !!chFm[c]);
+      if (fmOn) { var fc = chFm[c] || { ck: 315000000 / 88 * 15 / 7, fb: 9437184, pre: 144 }; fmCk = fc.ck; fmFb = fc.fb; fmPre = fc.pre; }
+      ayR = F === FAM.ay ? (chAyR[c] || AY_R[chSys[c]] || 0) : 0;
       var isAY = F === FAM.ay || F === FAM.ay8930;
       // no Furnace o PSG (SN76489) soa 2 oitavas acima do FM para a mesma nota escrita (convenção herdada do DefleMask):
       // escreve 2 oitavas abaixo para soar na altura original
@@ -6803,7 +6966,7 @@ var RGMIDI = (function () {
                 n = midiOfHz(e.noise.f || 440);   // Lynx: a "nota" é o relógio do LFSR
               } else if (e.noise) {
                 // ruído dos outros PSG: o modo vai em efeito; a "nota" vem da taxa do ruído
-                if (isAY) { if (st.ay !== 2) { cl.fx[0x20] = 2; st.ay = 2; } var nr = e.noise.r & 31; if (nr !== st.nf) { cl.fx[0x21] = nr; st.nf = nr; } n = 60; }
+                if (isAY) { if (F === FAM.ay8930) { if (st.ay !== 2) { cl.fx[0x20] = 2; st.ay = 2; } var nr = e.noise.r & 31; if (nr !== st.nf) { cl.fx[0x21] = nr; st.nf = nr; } } n = 60; }   // (AY/SSG: o modo e o ruído vêm exatos do leitor)
                 else { n = 84 - Math.min(15, e.noise.r || 0) * 2; }
                 if (F === FAM.pce && st.noise !== 1) { cl.fx[0x11] = 1; st.noise = 1; }
                 if (F === FAM.ws && st.noise !== 1) { cl.fx[0x11] = 1 + ((e.noise.r || 0) & 7); st.noise = 1; }
@@ -6812,7 +6975,7 @@ var RGMIDI = (function () {
                 n = e.n;
                 // Lynx (sem afinação): a nota é o relógio do LFSR; o tom sai dividido pelo tamanho do ciclo
                 if (F.lynx && tb && tb.mk && tb.mk.plen > 1) { st.add = 12 * Math.log(tb.mk.plen) / Math.LN2; n += st.add; }
-                if (isAY && st.ay !== 1) { cl.fx[0x20] = 1; st.ay = 1; }
+                if (F === FAM.ay8930 && st.ay !== 1) { cl.fx[0x20] = 1; st.ay = 1; }
                 if ((F === FAM.pce || F === FAM.ws) && st.noise === 1) { cl.fx[0x11] = 0; st.noise = 0; }
                 if (F === FAM.saa && st.noise !== 0) { cl.fx[0x10] = 0x01; st.noise = 0; }
               }
@@ -6884,7 +7047,15 @@ var RGMIDI = (function () {
             // (o 1º da linha atrasava a subida e a voz soava ~7% mais baixa)
             if (F.pan === 'lr' && hasVol && !seenOn && !hasOn && d * 2 < rowLen) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } lastVol = null; }
             else if (seenOn || hasVol) lastVol = v2; // depois da nota/1º volume: vale na linha seguinte
-            else if (!hasOn) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; }
+            else if (!hasOn) {
+              if (v2 !== st.vol) {
+                cl.vol = v2; st.vol = v2;
+                // RG: volume sozinho no meio de uma linha longa (depois do fim do macro do PSG): vai com atraso EDxx no
+                // tique certo (antes valia no começo da linha, até 57 ms cedo; Ys II do PC-88 a 143 Hz com linha de 16)
+                if (d && isEnv && cl.note == null && cl.fx[0xED] == null && !hasPitch && !Object.keys(cl.fx).length) { cl.fx[0xED] = d; cl.d = d; }
+              }
+              hasVol = true;
+            }
             else lastVol = v2;
           } else if (e.k === 'swap') {
             // troca de sample sem novo ataque: instrumento novo com legato (o Furnace reescreve só o diretório do SNES)
@@ -6899,6 +7070,7 @@ var RGMIDI = (function () {
             st.fx = {}; hasPitch = true; lastPitch = null;
           } else if (e.k === 'fx') {
             // ajuste do chip na hora (S-DSP): globais guardam o estado do sistema todo; por voz, o do canal
+            if (e.force) { cl.fx[e.fx] = e.v; if (st.fx) st.fx[e.fx] = e.v; return; }   // (AY: modo e reinício do envelope valem mesmo repetidos)
             if (e.g) { if (!e.gdup) cl.fx[e.fx] = e.v; return; }
             var fst = st.fx;
             if (fst[e.fx] !== e.v) { cl.fx[e.fx] = e.v; fst[e.fx] = e.v; }
@@ -7002,6 +7174,20 @@ var RGMIDI = (function () {
     if (loopRow >= 0) { endCell.fx[0x0B] = Math.floor(loopRow / patLen); endCell.fx[0x0D] = loopRow % patLen; }
     else endCell.fx[0xFF] = 0;
 
+    // RG: mais de 8 efeitos numa linha (o driver troca o timbre inteiro num quadro: ~30 ajustes de operador) não cabem:
+    // ficam primeiro os de estrutura (atraso, legato, fim/pulo) e depois os de menor
+    // código, como antes (o legato EAFF vinha depois na ordem e era cortado: a troca de altura virava nota nova).
+    // (passar o resto para a linha seguinte foi testado: os ajustes valem até o próximo instrumento diferente e
+    // estragavam a nota seguinte do mesmo instrumento; Super Monaco GP)
+    var FXPRI = [0xED, 0xEA, 0x0B, 0x0D, 0xFF];
+    var fxRank = function (k) { var i = FXPRI.indexOf(k); return i < 0 ? 100 + k : i; };
+    grid.forEach(function (m) {
+      m.forEach(function (x0) {
+        var ks = Object.keys(x0.fx).map(Number); if (ks.length <= 8) return;
+        ks.sort(function (a, b) { return fxRank(a) - fxRank(b); });
+        ks.slice(8).forEach(function (k) { delete x0.fx[k]; });
+      });
+    });
     var fxStats = {};
     grid.forEach(function (m, ch) { m.forEach(function (x) { Object.keys(x.fx).forEach(function (k) { var kk = ch + ':' + (+k).toString(16); fxStats[kk] = (fxStats[kk] || 0) + 1; }); }); });
     // colunas de efeito por canal
