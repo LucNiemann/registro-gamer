@@ -61,6 +61,7 @@
   };
   var EXT_SAP = /\.sap$/i;
   var EXT_SNSF = /\.(snsf|minisnsf)$/i;
+  var EXT_SSF = /\.(ssf|minissf)$/i;   // Sega Saturn (rg-ssf: Highly Theoretical)
   // projetos de tracker que o Furnace abre (Furnace, DefleMask, FamiTracker/0CC/Dn-FamiTracker, TFM Music Maker, Future Composer)
   var EXT_FUR = /\.(fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
   var EXT_AHX = /\.(ahx|thx)$/i;
@@ -839,7 +840,17 @@
     });
     return t;
   }
-  function makeSnsfEngine(M) {
+  // RG: o SSF do Saturn usa o mesmo caminho (psflib) com as funções ssf_* do rg-ssf.wasm e 32 canais do SCSP para calar
+  var ssfPromise = null;
+  function loadSsf() {
+    if (!ssfPromise) ssfPromise = loadScript(BASE + 'rg-ssf.js?v=1').then(function () { return RGSSF({ print: function () {}, printErr: function () {} }); });
+    return ssfPromise;
+  }
+  function makeSnsfEngine(M, P) {
+    P = P || 'snsf';
+    var F = { begin: M['_' + P + '_begin'], add: M['_' + P + '_add_psf'], start: M['_' + P + '_start'], render: M['_' + P + '_render'] };
+    var ssf = P === 'ssf', mask = [];
+    if (ssf) for (var q = 0; q < 32; q++) mask.push(true);
     var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [];
     function fetchBytes(u) {
       return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' (' + fileName(u) + ')'); return r.arrayBuffer(); })
@@ -865,17 +876,19 @@
       return p.then(function () { return list; });
     }
     function start() {
-      M._snsf_begin();
+      F.begin();
       for (var i = 0; i < files.length; i++) {
         var f = files[i], ptr = M._malloc(f.length);
         M.HEAPU8.set(f, ptr);
-        var r = M._snsf_add_psf(ptr, f.length);
+        var r = F.add(ptr, f.length);
         M._free(ptr);
-        if (r) throw new Error('SNSF inválido (' + r + ')');
+        if (r) throw new Error(P.toUpperCase() + ' inválido (' + r + ')');
       }
-      if (M._snsf_start(SR)) throw new Error('SNSF: a ROM não carregou');
+      if (F.start(SR)) throw new Error(P.toUpperCase() + ': não carregou');
+      if (ssf) setMask();
       frames = 0;
     }
+    function setMask() { var b = 0; for (var i = 0; i < 32; i++) if (!mask[i]) b |= (1 << i); M._ssf_mute(b >>> 0); }
     return {
       kind: 'ring',
       load: function (data, path, url) {
@@ -892,7 +905,7 @@
         var done = 0;
         while (done < n) {
           var k = Math.min(CHUNK, n - done);
-          M._snsf_render(buf, k);
+          F.render(buf, k);
           var h = M.HEAP16, o = buf >> 1;
           for (var i = 0; i < k; i++) { l[done + i] = h[o + 2 * i] / 32768; r[done + i] = h[o + 2 * i + 1] / 32768; }
           done += k;
@@ -905,10 +918,10 @@
       seek: function (ms) {          // recomeça e emula sem tocar até o ponto (o Snes9x roda bem mais rápido que o tempo real)
         start();
         var alvo = Math.floor(Math.max(0, ms) * SR / 1000);
-        while (frames < alvo) { var k = Math.min(CHUNK, alvo - frames); M._snsf_render(buf, k); frames += k; }
+        while (frames < alvo) { var k = Math.min(CHUNK, alvo - frames); F.render(buf, k); frames += k; }
       },
-      voices: function () { return { names: [], mask: [], groups: [] }; },
-      setVoiceMask: function () {},
+      voices: function () { return ssf ? { names: mask.map(function (v, i) { return 'SCSP ' + (i + 1); }), mask: mask.slice(), groups: [] } : { names: [], mask: [], groups: [] }; },
+      setVoiceMask: function (m) { if (!ssf) return; for (var i = 0; i < 32; i++) mask[i] = m[i] !== false; setMask(); },
       numSubtunes: function () { return 1; },
       subtune: function () { return 0; },
       durations: function () { return [durMs]; },
@@ -1422,6 +1435,8 @@
       enginePromise = ensureRing().then(function () { return makeSapEngine(); });
     } else if (EXT_SNSF.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadSnsf()]).then(function (a) { return makeSnsfEngine(a[1]); });
+    } else if (EXT_SSF.test(name)) {
+      enginePromise = Promise.all([ensureRing(), loadSsf()]).then(function (a) { return makeSnsfEngine(a[1], 'ssf'); });
     } else if (EXT_FUR.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadFur()]).then(function (a) { return makeFurEngine(a[1]); });
     } else if (EXT_AHX.test(name)) {

@@ -39,8 +39,13 @@ FluidLite — síntese do MIDI
   Robin Lobel, a partir do FluidSynth (Peter Hanappe e colaboradores) — LGPL 2.1
   https://github.com/divideconcept/FluidLite
 
+Highly Theoretical — SSF (Sega Saturn: SCSP + 68000)
+  Neill Corlett (versão de Christopher Snowhill / kode54), núcleo 68000 C68K de Stephane Dallongeville — GPL 3
+  https://gitlab.com/kode54/highly_theoretical
+  Alterações do Registro Gamer: silenciar vozes, despacho de opcodes em dois níveis para o WebAssembly.
+
 zlib — leitura de arquivos compactados (.vgz)
   Jean-loup Gailly e Mark Adler — licença zlib
   https://github.com/madler/zlib
 
-Os textos das licenças GPL 2 e LGPL 2.1 estão em COPYING.txt e nos repositórios acima.
+Os textos das licenças GPL 2, GPL 3 e LGPL 2.1 estão em COPYING.txt e nos repositórios acima.

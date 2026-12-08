@@ -424,7 +424,7 @@
     var PLAYER='https://lucniemann.github.io/registro-gamer/chiptune-player/';
     var RAW='https://raw.githubusercontent.com/LucNiemann/registro-gamer/main/';
     var INDEX=PLAYER+'chiptunes-index.json';
-    var AUDIO=/\.(vgm|vgz|nsf|nsfe|spc|gym|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
+    var AUDIO=/\.(vgm|vgz|nsf|nsfe|spc|gym|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ssf|minissf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
     var SAP_RE=/\.sap$/i;
     var ctIndex=null,ctStack=[],ctPlaylist=[],ctPos=-1;
     var ctPaused=false,ctPlaying=false,ctVol=1.0,ctDurMs=0,ctPosMs=0;
@@ -1020,7 +1020,7 @@
     function ctFrame(){return cg('ct-iframe');}
     function ctEnsurePlayer(){
       var f=ctFrame();if(!f)return null;
-      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=6';}
+      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=7';}
       return f;
     }
     function ctEffVol(){return ctVolMuted?0:Math.min(4,ctVol*(ctAgc?ctAgc.factor():1));}
@@ -1174,7 +1174,7 @@
         function rgPruneDup(nodes){
           // quando h\u00e1 um m\u00f3dulo de tracker e um chiptune com o mesmo nome na mesma pasta (ex.: .ftm e .nsf), fica s\u00f3 o chiptune
           var MOD={ftm:1,'0cc':1,dnm:1,fur:1,dmf:1,ftp:1,it:1,xm:1,s3m:1,mod:1,mptm:1,tfe:1,tfm:1,eft:1,vge:1,btm:1,fc:1,ahx:1,hvl:1};
-          var CHIP={nsf:1,nsfe:1,vgm:1,vgz:1,spc:1,gbs:1,sid:1,hes:1,kss:1,ay:1,sap:1,gym:1,nsf2:1,snsf:1,minisnsf:1,gsf:1,minigsf:1,psf:1,minipsf:1,'2sf':1,mini2sf:1,usf:1,miniusf:1};
+          var CHIP={nsf:1,nsfe:1,vgm:1,vgz:1,spc:1,gbs:1,sid:1,hes:1,kss:1,ay:1,sap:1,gym:1,nsf2:1,snsf:1,minisnsf:1,ssf:1,minissf:1,gsf:1,minigsf:1,psf:1,minipsf:1,'2sf':1,mini2sf:1,usf:1,miniusf:1};
           if(!nodes||!nodes.length) return nodes;
           var chips={};
           for(var i=0;i<nodes.length;i++){ var n=nodes[i]; if(n.type!=='file') continue; var m=/^(.*)\.([^.]+)$/.exec(n.name); if(m&&CHIP[m[2].toLowerCase()]) chips[m[1].toLowerCase()]=1; }
