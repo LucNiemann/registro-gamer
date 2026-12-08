@@ -902,3 +902,19 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
     samples ficam na taxa do chip (62,5 kHz; antes eram reduzidos para menos de 48 kHz e tocavam no dobro da velocidade).
   - Resultado: SegaPCM 0/9 seções diferentes; YM2203 1/9. Falta a 1ª nota depois que a música sai do modo especial
     (aos 34 s), que o Furnace não toca. Áudio pela libvgm: semelhança 0,96 → 0,99.
+
+## Tracker soando como o Chiptune Player (2026-12-08)
+- Medição: cada música (24 VGMs: arcade Sega/Capcom, Mega Drive, PC-88, PC-98, Neo Geo, Atari ST) tocada no player
+  (libvgm) e no Furnace, parte por parte (cada chip ou parte do chip sozinha, os outros calados no próprio VGM).
+  Trocar o núcleo do Furnace (ymfm/Nuked/MAME) mudava pouco (menos de 0,2 dB no espectro); o que mudava o som era o
+  equilíbrio entre as partes e o volume.
+- Núcleos do libvgm dentro do Furnace (extern/libvgm, ponte em src/engine/platform/sound/rgvgm): YM2151 (MAME) e
+  YM2612 (Genesis Plus GX), os mesmos do player, padrão para tocar e exportar (opção nova na lista de núcleos;
+  configuração antiga passa uma vez para eles). O osciloscópio de cada canal vem de um ymfm que anda junto.
+- Conversor: volume de cada chip remedido com esses núcleos (YM2151, SegaPCM, OKIM6295, AY, YM2203/2608/2610);
+  SSG dos OPN em relação ao FM pelo ssgVol/fmVol do Furnace, como no libvgm (YM2203: SSG a metade); volumes do
+  cabeçalho extra do VGM 1.70 (Ys II do PC-88 baixa o FM e o SSG fica na frente: antes saía 8 dB atrás); o
+  cabeçalho 1.70 era lido como relógios de chips que não existem (normalização errada: PC-98 saía 14 dB baixo).
+  O AY do libvgm sai todo positivo (nível contínuo): a medida é sem ele.
+- Resultado: cada parte a ±1 dB do player (a maioria a ±0,3 dB) e o volume geral a ±0,6 dB nas músicas medidas.
+  Ida e volta sem mudança (OPN/AY 0, Mega Drive 0/47, arcade 0/49, PSX 0/29, SNES 0/34, 60/60 VGMs convertem).

@@ -4788,9 +4788,20 @@ var RGVGM = (function () {
     var ver = u32(b, 8), hl = ver >= 0x150 ? 0x34 + u32(b, 0x34) : 0x40; if (ver >= 0x150 && !u32(b, 0x34)) hl = 0x40;
     // chips do cabeçalho (na ordem do formato) e ganho de volume do arquivo: o conversor do Furnace usa para acertar o volume como o libvgm
     var HOFF = [0x0C, 0x10, 0x2C, 0x30, 0x38, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0x60, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x98, 0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0, 0xB4, 0xB8, 0xC0, 0xC4, 0xC8, 0xCC, 0xD0, 0xD8, 0xDC, 0xE0, 0xE4];
-    var hch = []; HOFF.forEach(function (o, i) { if (o + 4 <= hl && o + 4 <= b.length) { var v = u32(b, o); if (v & 0x3FFFFFFF) hch.push([i, (v & 0x40000000) ? 2 : 1]); } });
+    // (de 0xC0 em diante só no VGM 1.71+, e antes do cabeçalho extra: no 1.70 ali ficam os volumes do cabeçalho extra)
+    var xhPos = ver >= 0x170 && hl > 0xC0 && u32(b, 0xBC) ? 0xBC + u32(b, 0xBC) : 0;
+    var hch = []; HOFF.forEach(function (o, i) { if (o >= 0xC0 && (ver < 0x171 || (xhPos && o >= xhPos))) return; if (o + 4 <= hl && o + 4 <= b.length) { var v = u32(b, o); if (v & 0x3FFFFFFF) hch.push([i, (v & 0x40000000) ? 2 : 1]); } });
     var vg = hl > 0x7C && ver >= 0x160 ? b[0x7C] : 0; vg = vg <= 0xC0 ? vg : vg === 0xC1 ? -0x40 : vg - 0x100;
-    res.hdr = { ch: hch, vg: vg };
+    // RG: volumes do cabeçalho extra (VGM 1.70+): o libvgm usa (ex.: Ys II do PC-88 baixa o FM para 0x60 e o SSG fica na frente)
+    var xv = [];
+    if (ver >= 0x170 && hl > 0xBC + 4 && u32(b, 0xBC)) {
+      var xo = 0xBC + u32(b, 0xBC);
+      if (xo + 12 <= b.length) {
+        var vo = u32(b, xo) >= 0x0C && u32(b, xo + 8) ? xo + 8 + u32(b, xo + 8) : 0;
+        if (vo && vo < b.length) { var nv = b[vo]; for (var q = 0; q < nv && vo + 1 + q * 4 + 4 <= b.length; q++) { var e0 = vo + 1 + q * 4; xv.push({ type: b[e0], flags: b[e0 + 1], data: b[e0 + 2] | (b[e0 + 3] << 8) }); } }
+      }
+    }
+    res.hdr = { ch: hch, vg: vg, xv: xv };
     var keys = {}, names = {}, any = false;
     DUAL2.forEach(function (d) { if (d[0] + 4 <= hl && (u32(b, d[0]) & 0x40000000) && (u32(b, d[0]) & 0x3FFFFFFF)) { keys[d[1]] = true; d[2].forEach(function (nm) { names[nm] = true; }); any = true; } });
     if (!any) return res;
@@ -5543,8 +5554,10 @@ var RGMIDI = (function () {
   // ---------- volume de cada chip, como no libvgm (o player de referência do VGM) ----------
   // CHIP_P: quanto o Furnace precisa de ganho para um chip soar como no libvgm (medido tocando cada chip sozinho nos dois);
   // o libvgm ainda pesa cada chip (tabela de volumes) e normaliza o conjunto em potências de 2 — o conversor refaz essa conta
-  var CHIP_P = { YM2612: 0.68, SN76489: 0.37, YM2151: 1.02, OKIM6295: 1.32, HuC6280: 1.09, 'Game Boy': 1.45, K053260: 1.67, YM3812: 3.7, YM3526: 3.7, Y8950: 3.7,
-    YMF262: 1.09, YM2413: 0.44, 'NES APU': 1.49, 'NES FDS': 1.49, QSound: 0.27, 'AY-3-8910': 4.8, AY8930: 4.8, SegaPCM: 2.27, YM2203: 0.97, YM2608: 1.1, YM2610: 1.22,
+  // (2026-12-08: remedido com os núcleos do libvgm no Furnace — YM2151 MAME, YM2612 GPGX — e cada parte tocando sozinha
+  // nos dois lados: YM2151, SegaPCM, OKIM6295, AY e OPN acertados; o YM2612 e o SN76489 já batiam)
+  var CHIP_P = { YM2612: 0.68, SN76489: 0.37, YM2151: 1.36, OKIM6295: 1.78, HuC6280: 1.09, 'Game Boy': 1.45, K053260: 1.67, YM3812: 3.7, YM3526: 3.7, Y8950: 3.7,
+    YMF262: 1.09, YM2413: 0.44, 'NES APU': 1.49, 'NES FDS': 1.49, QSound: 0.27, 'AY-3-8910': 2.14, AY8930: 2.14, SegaPCM: 2.09, YM2203: 1.37, YM2608: 1.39, YM2610: 1.38,
     '32X PWM': 0.89, YMZ280B: 1.66, K051649: 1.14, K052539: 1.14, GA20: 1.78, 'X1-010': 0.89, Pokey: 1.72, C140: 0.45, C219: 0.45, OKIM6258: 1.36,
     WonderSwan: 2.08, VSU: 3.57, RF5C68: 0.66, RF5C164: 0.66, YMF278B: 0.65, NDS: 2.25, GBA: 3.5, SPU: 1.0, 'S-DSP': 1.77, reserva: 0.56 };
   var HDR_IDX = { SN76489: 0, YM2413: 1, YM2612: 2, YM2151: 3, SegaPCM: 4, RF5C68: 5, YM2203: 6, YM2608: 7, YM2610: 8, YM3812: 9, YM3526: 10, Y8950: 11, YMF262: 12,
@@ -5556,15 +5569,25 @@ var RGMIDI = (function () {
   var LV_PB = [0x100, 0x80, 0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x100, 0x200, 0x200, 0x200, 0x200, 0x100, 0x100, 0x1AF, 0x200, 0x100, 0x200, 0x400, 0x200, 0x400, 0x100, 0x200,
     0x200, 0x100, 0x100, 0x100, 0x180, 0x100, 0x100, 0x100, 0x800, 0x100, 0x100, 0x100, 0x800, 0x1000, 0x100, 0x800, 0x100, 0x200];
   function lvCv(i, n) { var v = LV_CV[i]; if (n > 1) v = Math.floor(v / n); if (i === 25) v = Math.floor(v * 8 / 5); if (i === 28) v = Math.floor((v * 2 + 1) / 3); return v; }
-  function lvNorm(ch) {   // NormalizeOverallVolume do libvgm
+  // volume de uma parte do chip no libvgm (GetChipVolume): ln = parte ligada (o SSG dos OPN), xv = volumes do cabeçalho extra
+  function lvPart(i, ln, n, xv) {
+    var v = LV_CV[i]; if (ln && i === 6) v = Math.floor(v / 2); if (n > 1) v = Math.floor(v / n);
+    var ty = (ln ? 0x80 : 0) | i;
+    (xv || []).some(function (e) { if (e.type === ty && (e.flags & 1) === 0) { v = (e.data & 0x8000) ? Math.floor(v * (e.data & 0x7FFF) / 256) : e.data; return true; } return false; });
+    if (i === 25) v = Math.floor(v * 8 / 5); if (i === 28) v = Math.floor((v * 2 + 1) / 3);
+    return v;
+  }
+  function lvNorm(ch, xv) {   // NormalizeOverallVolume do libvgm
     var est = 0;
-    ch.forEach(function (c) { var i = c[0], n = c[1]; [0].concat(i >= 6 && i <= 8 ? [1] : []).forEach(function (ln) { var v = lvCv(i, n); if (ln && i === 6) v = Math.floor(v / 2); for (var k = 0; k < n; k++) est += Math.floor(Math.floor(2 * v * LV_PB[i] / 256) / 2); }); });
+    ch.forEach(function (c) { var i = c[0], n = c[1]; [0].concat(i >= 6 && i <= 8 ? [1] : []).forEach(function (ln) { var v = lvPart(i, ln, n, xv); for (var k = 0; k < n; k++) est += Math.floor(Math.floor(2 * v * LV_PB[i] / 256) / 2); }); });
     var f = 1;
     if (est && est <= 0x180) while (est <= 0x180) { f *= 2; est *= 2; }
     else if (est > 0x300) while (est > 0x300) { f /= 2; est = Math.floor(est / 2); }
     return f;
   }
-  var LV_K = 1 / (2 * 0.68);   // referência: o YM2612 do Mega Drive fica com volume 1
+  var LV_K = 1 / (2 * 0.68);
+  // SSG dos OPN em relação ao FM: ganho que o SSG do Furnace precisa para ficar como no libvgm (medido, cabeçalho sem volumes)
+  var SSG_K = { YM2203: 0.55, YM2608: 1.17, YM2610: 1.06 };   // (sem o nível contínuo: o AY do libvgm sai todo positivo)   // referência: o YM2612 do Mega Drive fica com volume 1
   // instrumentos padrão para as peças de bateria do OPL/OPLL (o VGM só diz qual peça bateu)
   var DOP = function (o) { var b = { ksr: 0, mul: 1, egt: 0, tl: 0, vib: 0, ar: 15, am: 0, ksl: 0, dr: 5, sl: 5, rr: 7, ws: 0 }; for (var k in o) b[k] = o[k]; return b; };
   var DEF_OPL = { type: 'opl', oplKind: 'opl2', alg: 0, fb: 0, four: false, ops: [DOP({ tl: 12 }), DOP({})] };
@@ -5609,13 +5632,27 @@ var RGMIDI = (function () {
     // volume de cada chip: medido tocando cada chip sozinho no Furnace e no libvgm (o player de referência do VGM),
     // para o equilíbrio entre os chips e o volume geral ficarem como no VGM original (YM2612 = referência)
     var hasYM = L.sys.some(function (s) { return s.id === 0x83; });
-    var hd = res.hdr || { ch: [], vg: 0 }, nf = lvNorm(hd.ch), hg = Math.pow(2, hd.vg * 8 / 256);
+    var hd = res.hdr || { ch: [], vg: 0 }, nf = lvNorm(hd.ch, hd.xv), hg = Math.pow(2, hd.vg * 8 / 256);
     var nOf = function (key) { var i = HDR_IDX[key], c = hd.ch.filter(function (x) { return x[0] === i; })[0]; return c ? c[1] : 1; };
     L.sys.forEach(function (s) {
       var key = s.key, P = CHIP_P[key], cvr = 1;
       if (key === 'reserva' && L.fallback.length) { var fi = HDR_IDX[L.fallback[0]]; if (fi != null) cvr = lvCv(fi, 1) / 0x40; }
       if (!P) return;   // chip sem medição: fica em 1
-      s.vol = Math.max(0.05, Math.min(8, LV_K * P * cvr * nf * hg / (key === 'reserva' ? 1 : nOf(key))));
+      // volume do cabeçalho extra do VGM (o libvgm usa): a parte principal muda o chip todo
+      var hi = HDR_IDX[key], xr = 1;
+      if (hi != null && hd.xv && hd.xv.length) { var d0 = lvPart(hi, 0, nOf(key), []); if (d0) xr = lvPart(hi, 0, nOf(key), hd.xv) / d0; }
+      s.vol = Math.max(0.05, Math.min(8, LV_K * P * cvr * nf * hg * xr / (key === 'reserva' ? 1 : nOf(key))));
+      // RG: OPN: o SSG em relação ao FM como no libvgm (YM2203: metade; e o cabeçalho extra pode mudar cada parte — Ys II
+      // do PC-88 baixa o FM para 0x60 e o SSG fica na frente). ssgVol/fmVol do Furnace (128/256 = padrão)
+      if (key === 'YM2203' || key === 'YM2608' || key === 'YM2610') {
+        var nn = nOf(key), f0 = lvPart(hi, 0, nn, []), f1 = lvPart(hi, 0, nn, hd.xv), g0 = lvPart(hi, 1, nn, []), g1 = lvPart(hi, 1, nn, hd.xv);
+        var rs = (g0 && f0 && f1) ? (g1 / g0) / (f1 / f0) : 1;
+        rs *= SSG_K[key] || 1;
+        var sv = 128 * rs, fv = 256;
+        if (sv > 256) { fv = Math.round(256 * 256 / sv); s.vol *= sv / 256; sv = 256; }
+        sv = Math.max(0, Math.min(256, Math.round(sv)));
+        if (sv !== 128 || fv !== 256) s.flags = (s.flags ? s.flags + '\n' : '') + 'ssgVol=' + sv + (fv !== 256 ? '\nfmVol=' + fv : '');
+      }
     });
     L.chans = L.names.length;
     L.system = L.sys.map(function (s) { return s.name; }).filter(function (v, k, a) { return a.indexOf(v) === k; }).join(' + ');
@@ -7335,7 +7372,7 @@ var RGMIDI = (function () {
     });
 
     return { bytes: w.out(), autoLoop: autoLoop ? { start: autoLoop.start / hz, end: autoLoop.end / hz } : null, rowFrames: R, rowFramesAvg: Rf, rowMode: opts.rowFrames ? 'manual' : rowMode, channels: per.length, totalFrames: totalF, speeds: G.slice(), hz: hz, patLen: patLen, orders: nOrd, rows: lastRow + 1, loopRow: loopRow,
-      fxStats: opts.debug ? fxStats : undefined, grid: opts.debug ? grid : undefined, lead: lead, missing: [], sampled: (L.fallback || []).filter(function (v, k, a) { return a.indexOf(v) === k; }), instruments: insList.length, merged: 0, samples: smpList.length, patterns: pats.length, system: L.system, waves: waves.length };
+      names: L.names.slice(), sysVols: L.sys.map(function (x) { return { name: x.name, key: x.key, n: x.n, vol: x.vol, flags: x.flags }; }), fxStats: opts.debug ? fxStats : undefined, grid: opts.debug ? grid : undefined, lead: lead, missing: [], sampled: (L.fallback || []).filter(function (v, k, a) { return a.indexOf(v) === k; }), instruments: insList.length, merged: 0, samples: smpList.length, patterns: pats.length, system: L.system, waves: waves.length };
   }
 
   function fileName(res, fb) {
