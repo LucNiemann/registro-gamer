@@ -150,6 +150,13 @@ A	extern/dnft-apu/Source/utils/input.h
 A	extern/dnft-apu/Source/utils/variadic_minmax.h
 A	extern/dnft-apu/rgdn.h
 A	extern/dnft-apu/rgdn_unity.cpp
+A	extern/ht-yam/COPYING.txt
+A	extern/ht-yam/LEIAME.txt
+A	extern/ht-yam/emuconfig.h
+A	extern/ht-yam/scspcore.c
+A	extern/ht-yam/scspcore.h
+A	extern/ht-yam/yam.c
+A	extern/ht-yam/yam.h
 M	extern/imgui_patched/backends/imgui_impl_sdl2.cpp
 M	extern/imgui_patched/imgui.cpp
 M	extern/imgui_patched/imgui.h
@@ -304,6 +311,10 @@ A	src/engine/export/spcdrv.asm
 A	src/engine/export/spcdrv.inc
 A	src/engine/export/spcdrv2.asm
 A	src/engine/export/spcdrv60.asm
+A	src/engine/export/ssf.cpp
+A	src/engine/export/ssf.h
+A	src/engine/export/ssfdrv.inc
+A	src/engine/export/ssfdrv.s
 M	src/engine/exportDef.cpp
 A	src/engine/fileOps/btm.cpp
 M	src/engine/fileOps/dmf.cpp
@@ -348,6 +359,8 @@ M	src/engine/platform/pcmdac.h
 A	src/engine/platform/psx.cpp
 A	src/engine/platform/psx.h
 A	src/engine/platform/rgFT.h
+A	src/engine/platform/scsp.cpp
+A	src/engine/platform/scsp.h
 M	src/engine/platform/sms.cpp
 M	src/engine/platform/sms.h
 M	src/engine/platform/snes.cpp

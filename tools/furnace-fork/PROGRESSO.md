@@ -918,3 +918,24 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   O AY do libvgm sai todo positivo (nível contínuo): a medida é sem ele.
 - Resultado: cada parte a ±1 dB do player (a maioria a ±0,3 dB) e o volume geral a ±0,6 dB nas músicas medidas.
   Ida e volta sem mudança (OPN/AY 0, Mega Drive 0/47, arcade 0/49, PSX 0/29, SNES 0/34, 60/60 VGMs convertem).
+
+## Sega Saturn: SSF no Chiptune Player, chip SCSP no Tracker e exportação SSF (2026-12-08)
+- **Chiptune Player** toca .ssf/.minissf (+ .ssflib): Highly Theoretical (Neill Corlett, GPLv3) em WebAssembly
+  (`tools/ssf-player`, `rg-ssf.js/.wasm`), 32 vozes com mudo por voz. No wasm o switch de 65536 opcodes do C68K
+  despachava errado: virou dois níveis (4 bits de cima primeiro).
+- **Chip novo "Sega Saturn SCSP"** (ID 0x53, `platform/scsp.cpp`, núcleo yam do Highly Theoretical em `extern/ht-yam`):
+  32 slots, samples de 16 e 8 bits, loops para frente/para trás/vai e volta, 512 KB de RAM (0-FFFh reservados ao
+  player). Volume = 255 - TL (0,375 dB por passo). Envelope no instrumento (aba "Saturn": AR/D1R/DL/D2R/RR/KRS,
+  EGHOLD, LPSLNK → macros EX1/EX2). Efeitos 10-2C para todos os campos do slot (envelope, LFO, FM entre slots,
+  DISDL/DIPAN, envio ao DSP, LPCTL/SSCTL/SBCTL/STWINH/SDIR) e MVOL. O DSP de efeitos vem da música importada
+  (configuração do sistema: programa, coeficientes, tamanho do buffer no fim da RAM).
+- **Exportar SSF** (ROM → "Sega Saturn SSF"): player 68000 próprio (`export/ssfdrv.s`, m68k-linux-gnu-as), tique
+  contado em amostras pelo Timer A com acumulador 16.16, log comprimido com referências aninhadas (`DivExportRG::pack`).
+  Armadilhas: `tst` com endereço relativo ao PC não existe no 68000; `stop` com interrupção pendente travava o HT.
+- **Importar SSF** (Tracker e Studio): rgrip roda o HT e grava as escritas no SCSP + os samples copiados no key on;
+  `vgm-timbres.js` (sat*) transforma em notas, volume, envelope do instrumento e efeitos 10-2C; família 'SCSP' no
+  `vgm-fur.js` (nota abaixo do MIDI 0 continua sendo nota: o slide até o fundo parava antes).
+- **Ida e volta com todos os efeitos** (`tools/testes/ida-e-volta/rodar-ssf.sh`, `scsp.js` + `cmpssf.js`):
+  60, 120, 250 e 500 Hz: 0 diferenças em 37 seções. 1000 Hz: o retrigger 0C01 precisa de 1 linha por tique
+  (113 mil linhas) e passa do limite de 65536 linhas do Furnace.
+- Falta: testar com SSF de jogos de verdade (o modland não abre daqui; esperando os arquivos no GitHub).

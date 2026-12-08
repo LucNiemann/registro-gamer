@@ -176,7 +176,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
 </div>
 <input type="file" id="fileIn" multiple hidden>
 <input type="file" id="midiIn" accept=".vgm,.vgz" multiple hidden>
-<input type="file" id="impIn" accept=".vgm,.vgz,.s98,.nsf,.nsfe,.gbs,.kss,.sap,.hes,.ay,.spc,.sid,.psf,.minipsf,.2sf,.mini2sf,.gsf,.minigsf,.psflib,.2sflib,.gsflib" multiple hidden>
+<input type="file" id="impIn" accept=".vgm,.vgz,.s98,.nsf,.nsfe,.gbs,.kss,.sap,.hes,.ay,.spc,.sid,.psf,.minipsf,.2sf,.mini2sf,.gsf,.minigsf,.ssf,.minissf,.psflib,.2sflib,.gsflib,.ssflib" multiple hidden>
 <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
 <div id="load"><div><div class="big"><svg viewBox="0 0 16 16" width="64" height="64" aria-hidden="true"><defs> <linearGradient id="rgtb-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b56cff"/><stop offset="1" stop-color="#4c1d95"/></linearGradient> <linearGradient id="rgtb-scr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241a3d"/><stop offset="1" stop-color="#120c22"/></linearGradient> <linearGradient id="rgtb-lit" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7ff5e3"/><stop offset="1" stop-color="#22c3b0"/></linearGradient> <filter id="rgtb-glow" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="0.3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter> </defs> <rect width="16" height="16" rx="3.6" fill="url(#rgtb-bg)"/> <rect x="0.5" y="0.5" width="15" height="15" rx="3.2" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width=".35"/> <rect x="2" y="2" width="12" height="12" rx="1.1" fill="url(#rgtb-scr)"/> <rect x="2.15" y="2.15" width="11.7" height="11.7" rx=".95" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width=".2"/> <path d="M2.9 4.75 H4.1 V3.25 H5.6 V4.75 H7.1 V3.25 H8.6 V4.75 H10.1 V3.25 H11.6 V4.75 H13.1" fill="none" stroke="#7ff5e3" stroke-width=".55" stroke-linecap="square" filter="url(#rgtb-glow)"/> <line x1="2.6" y1="5.45" x2="13.4" y2="5.45" stroke="#fff" stroke-opacity=".15" stroke-width=".15"/> <line x1="6.2" y1="5.7" x2="6.2" y2="13.3" stroke="#fff" stroke-opacity=".1" stroke-width=".15"/> <line x1="9.95" y1="5.7" x2="9.95" y2="13.3" stroke="#fff" stroke-opacity=".1" stroke-width=".15"/> <rect x="3.0" y="5.78" width="2.6" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="7.15" cy="6.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="8.05" cy="6.2" r=".28" fill="#8f7bd6" opacity=".7"/><rect x="10.5" y="5.78" width="1.6" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="3.4" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="4.3" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><rect x="6.75" y="7.28" width="2.6" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="10.9" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="11.8" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="3.4" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="4.3" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="7.15" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="8.05" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><rect x="10.5" y="10.28" width="2.0" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><rect x="3.0" y="11.78" width="1.8" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="7.15" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="8.05" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="10.9" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="11.8" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/> <rect x="2.4" y="8.399999999999999" width="11.2" height="1.6" rx=".45" fill="url(#rgtb-lit)" filter="url(#rgtb-glow)"/> <rect x="3.0" y="8.78" width="2.6" height=".84" rx=".3" fill="#0b2b2a"/><rect x="6.75" y="8.78" width="2.6" height=".84" rx=".3" fill="#0b2b2a"/><rect x="10.5" y="8.78" width="2.6" height=".84" rx=".3" fill="#0b2b2a"/></svg></div><h2 data-en="Loading the Tracker">Carregando o Tracker</h2>
   <p id="loadTxt" data-en="The first time it is about 10 MB; after that the program is cached in the browser and opens fast.">Na primeira vez são cerca de 10 MB; depois fica guardado no navegador e abre rápido.</p><div class="spin"></div></div></div>
@@ -220,7 +220,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   var T = window.rgT;
 
   // versão do programa: muda a cada atualização, para o navegador não ficar com o Tracker antigo guardado
-  var RG_VER = window.RG_VER = '20261208a';
+  var RG_VER = window.RG_VER = '20261208b';
   window.Module = {
     locateFile: function (p) { return p + '?v=' + RG_VER; },
     canvas: $('canvas'),
@@ -271,13 +271,13 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   // chiptune → projeto do Furnace (o mesmo conversor do Chiptune Studio)
   // VGM e S98 são gravações do chip; NSF, SPC, PSF, SID etc. têm o programa da música: o rg-rip.wasm (ou o
   // leitor de SID em JavaScript) roda o programa e grava cada escrita nos chips; o leitor faz disso notas e timbres
-  var CONV_RE = /\.(vgm|vgz|s98|nsf|nsfe|gbs|kss|sap|hes|ay|spc|sid|psf|minipsf|2sf|mini2sf|gsf|minigsf)$/i;
+  var CONV_RE = /\.(vgm|vgz|s98|nsf|nsfe|gbs|kss|sap|hes|ay|spc|sid|psf|minipsf|2sf|mini2sf|gsf|minigsf|ssf|minissf)$/i;
   function isConv(p) { return CONV_RE.test(p || ''); }
   var localByName = {};   // arquivos abertos do aparelho (para achar o _lib dos PSF)
   var ripP = null, subsP = null;
   function loadRip() {
     if (!ripP) ripP = new Promise(function (ok, no) {
-      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=7';
+      var sc = document.createElement('script'); sc.src = 'rg-rip.js?v=8';
       sc.onload = function () { RGRIP().then(ok, no); }; sc.onerror = function () { ripP = null; no(new Error(T('não consegui carregar o leitor','could not load the reader'))); };
       document.head.appendChild(sc);
     });
@@ -314,6 +314,15 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
       ld.sections.forEach(function (sx, i) { var p = M._malloc(sx.length); M.HEAPU8.set(sx, p); M._psf_section(p, sx.length, i === 0 ? 1 : 0); M._free(p); });
       var secs = Math.min(300, RGVGM.fmt.psfSecs(ld.tags) || 180), cnt = M._psf_run(secs);
       if (cnt < 0) throw new Error(T('o PSF não iniciou','the PSF did not start'));
+      var rp = { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs };
+      return step('parse').then(function () { return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: rp }); });
+    });
+    if (kind === 'ssf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) { return step('run').then(function () { return a; }); }).then(function (a) {
+      var M = a[0], ld = a[1];   // Saturn: o 68000 e o SCSP rodam no Highly Theoretical
+      if (!M._ssf_begin()) throw new Error('SSF');
+      ld.sections.forEach(function (sx) { var p = M._malloc(sx.length); M.HEAPU8.set(sx, p); M._ssf_section(p, sx.length); M._free(p); });
+      var secs = Math.min(300, RGVGM.fmt.psfSecs(ld.tags) || 180), cnt = M._ssf_run(secs);
+      if (cnt < 0) throw new Error(T('o SSF não iniciou','the SSF did not start'));
       var rp = { log: ripLog(M, cnt), blob: ripBlob(M), info: psfTags(ld), seconds: secs };
       return step('parse').then(function () { return RGVGM.parse(u8, { events: true, pcm: true, name: nm, rip: rp }); });
     });
@@ -502,7 +511,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     Array.prototype.forEach.call(list, function (f, i) {
       f.arrayBuffer().then(function (ab) {
         localByName[f.name.toLowerCase()] = new Uint8Array(ab);
-        if (/\.(psflib|2sflib|gsflib)$/i.test(f.name)) return;   // _lib: só serve de apoio para o PSF
+        if (/\.(psflib|2sflib|gsflib|ssflib)$/i.test(f.name)) return;   // _lib: só serve de apoio para o PSF
         if (isConv(f.name)) { askImport(new Uint8Array(ab), f.name, ''); return; }
         var safe = f.name.replace(/[\/\\]/g, '_');
         var path = HOME + '/' + folderFor(safe) + '/' + safe;

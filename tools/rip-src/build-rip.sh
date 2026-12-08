@@ -3,7 +3,7 @@
 # (PlayStation: he/ = Highly Experimental da versão do player Cog, GPLv3; o aopsf antigo saiu)
 cd "$(dirname "$0")"
 SRCS=$(ls gme/gme/*.cpp | grep -v "Vgm_Emu\|Gym_Emu\|Ym2612\|Vgm_Emu_Impl")
-EXP='"_malloc","_free","_rip_open","_rip_len","_rip_str","_rip_run","_rip_log","_rip_blob","_rip_blob_size","_psf_begin","_psf_section","_psf_run","_psf_error","_psf_compat","_nds_run","_gba_run"'
+EXP='"_malloc","_free","_rip_open","_rip_len","_rip_str","_rip_run","_rip_log","_rip_blob","_rip_blob_size","_psf_begin","_psf_section","_psf_run","_psf_error","_psf_compat","_nds_run","_gba_run","_ssf_begin","_ssf_section","_ssf_run"'
 RT='"HEAPU8","HEAPF64","UTF8ToString"'; OUT=out/rgrip.js
 if [ -n "$DEV" ]; then EXP="$EXP"',"_rip_render","_rip_audio","_rip_keep_audio","_rip_audio_size","_rip_voice_mask","_rip_mute","_rip_mute"'; RT="$RT"',"HEAP16"'; OUT=out/rgrip-dev.js; fi
-emcc -O2 -DNDEBUG -DEMU_COMPILE -DEMU_LITTLE_ENDIAN -DBLARGG_LITTLE_ENDIAN=1 -Igme -Igme/gme -Igme/gme/ext -Izlib -I2sftowav/src/vio2sf rgrip.cpp $SRCS he/*.c obj/emu2413.o obj2/*.o obj3/*.o objz/*.o -s MODULARIZE=1 -s EXPORT_NAME=RGRIP -s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web,worker,node -s EXPORTED_FUNCTIONS="[$EXP]" -s EXPORTED_RUNTIME_METHODS="[$RT]" -s SINGLE_FILE=1 -o $OUT
+emcc -O2 -DNDEBUG -DC68K_NO_JUMP_TABLE -DEMU_COMPILE -DEMU_LITTLE_ENDIAN -DBLARGG_LITTLE_ENDIAN=1 -Igme -Igme/gme -Igme/gme/ext -Izlib -I2sftowav/src/vio2sf rgrip.cpp $SRCS he/*.c ht/satsound.c ht/yam.c ht/c68k/c68k.c ht/c68k/c68kexec.c obj/emu2413.o obj2/*.o obj3/*.o objz/*.o -s MODULARIZE=1 -s EXPORT_NAME=RGRIP -s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web,worker,node -s EXPORTED_FUNCTIONS="[$EXP]" -s EXPORTED_RUNTIME_METHODS="[$RT]" -s SINGLE_FILE=1 -o $OUT

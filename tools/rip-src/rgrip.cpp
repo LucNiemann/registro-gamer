@@ -34,7 +34,7 @@ extern "C" void rg_nds_reset();
 double rg_base = 0, rg_rate = 1;
 static std::vector<double> L;
 static std::vector<uint8_t> BLOB;
-struct Smp { int start, len, blobOff; uint32_t hash; };
+struct Smp { int start, len, blobOff; uint32_t hash; int loopS; };
 static std::vector<Smp> SMPS;
 static Music_Emu* EMU = 0;
 static int MAXLOG = 6000000;
@@ -132,6 +132,100 @@ extern "C" void rg_psx_spu(const unsigned char* ram, uint32_t a, uint16_t d) {
     }
     rg_log(31, v, id, t);
   }
+}
+
+// ── Saturn (SSF): Highly Theoretical (SCSP + 68000, Neill Corlett; ht/). grava as escritas nos registradores do SCSP
+// (40: endereço, valor; a palavra inteira, mesmo quando o 68000 escreve um byte), "slot liga com o sample n" (41) e
+// "slot desliga" (44); o sample (copiado da RAM na hora do key on) vai para o BLOB (42: id, posição; 43: tamanho em
+// amostras, loop | formato << 16 | tipo do loop << 17)
+extern "C" {
+int satsound_init(void); unsigned satsound_get_state_size(void); void satsound_clear_state(void* state);
+void* satsound_get_yam_state(void* state); unsigned short satsound_getword(void* state, unsigned a);
+void satsound_upload_to_ram(void* state, unsigned address, void* src, unsigned len);
+int satsound_execute(void* state, int cycles, short* sound_buf, unsigned* sound_samples);
+int yam_init(void); void yam_enable_dry(void* state, unsigned char e); void yam_enable_dsp(void* state, unsigned char e);
+extern void (*yam_rg_log)(unsigned a, unsigned d, unsigned mask, unsigned odometer);
+}
+static unsigned char* SAT = 0; static uint16_t SATR[0x800]; static bool SATON[32]; static bool SATINIT = false;
+static void sat_log(unsigned a, unsigned d, unsigned mask, unsigned odo) {
+  a &= 0xFFE; if (a >= 0x1000) return;
+  uint16_t w = (uint16_t)((SATR[a >> 1] & ~mask) | (d & mask));
+  SATR[a >> 1] = w;
+  double t = odo / 44100.0;
+  rg_log(40, a, w, t);
+  // KYONEX: liga os slots com KYONB que estavam soltos (o SCSP ignora key on em slot que não está em release) e solta os
+  // que estão sem KYONB
+  if (a < 0x400 && (a & 0x1E) == 0 && (mask & 0xFF00) && (w & 0x1000)) {
+    for (int s = 0; s < 32; s++) {
+      uint16_t c0 = SATR[s * 16];
+      if (c0 & 0x800) {
+        if (SATON[s]) continue;
+        SATON[s] = true;
+        unsigned sa = ((c0 & 15) << 16) | SATR[s * 16 + 1], lsa = SATR[s * 16 + 2], lea = SATR[s * 16 + 3];
+        int pcm8 = (c0 >> 4) & 1, lp = (c0 >> 5) & 3;
+        int len = lea ? lea : 1, bytes = pcm8 ? len : len * 2;
+        uint32_t h = 2166136261u;
+        std::vector<uint8_t> raw(bytes);
+        for (int k = 0; k < bytes; k += 2) {
+          uint16_t wv = satsound_getword(SAT, (sa + k) & 0x7FFFE);
+          raw[k] = wv >> 8; if (k + 1 < bytes) raw[k + 1] = wv & 255;
+        }
+        if (sa & 1) { // (8 bits em endereço ímpar)
+          for (int k = 0; k < bytes; k++) { uint16_t wv = satsound_getword(SAT, (sa + k) & 0x7FFFE); raw[k] = ((sa + k) & 1) ? (wv & 255) : (wv >> 8); }
+        }
+        for (int k = 0; k < bytes; k++) h = (h ^ raw[k]) * 16777619u;
+        int id = -1;
+        for (int k = (int)SMPS.size() - 1; k >= 0; k--) if (SMPS[k].start == (int)(sa | (pcm8 << 20) | (lp << 21)) && SMPS[k].len == len && SMPS[k].hash == h && SMPS[k].loopS == (int)lsa) { id = k; break; }
+        if (id < 0) {
+          Smp sm; sm.start = sa | (pcm8 << 20) | (lp << 21); sm.len = len; sm.hash = h; sm.blobOff = (int)BLOB.size(); sm.loopS = lsa;
+          // 16 bits: palavras big-endian (ordem do 68000) viram little-endian no BLOB
+          if (pcm8) BLOB.insert(BLOB.end(), raw.begin(), raw.end());
+          else for (int k = 0; k + 1 < bytes; k += 2) { BLOB.push_back(raw[k + 1]); BLOB.push_back(raw[k]); }
+          SMPS.push_back(sm); id = (int)SMPS.size() - 1;
+          rg_log(42, id, sm.blobOff, t); rg_log(43, len, lsa | (pcm8 << 16) | (lp << 17), t);
+        }
+        rg_log(41, s, id, t);
+      } else if (SATON[s]) {
+        SATON[s] = false;
+        rg_log(44, s, 0, t);
+      }
+    }
+  }
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE int ssf_begin() {
+  if (!SATINIT) { satsound_init(); yam_init(); SATINIT = true; }
+  if (SAT) free(SAT);
+  SAT = (unsigned char*) malloc(satsound_get_state_size()); if (!SAT) return 0;
+  satsound_clear_state(SAT);
+  yam_enable_dry(satsound_get_yam_state(SAT), 1); yam_enable_dsp(satsound_get_yam_state(SAT), 1);
+  return 1;
+}
+// uma seção (já descomprimida) do SSF: endereço de carga (32 bits little-endian) e os bytes
+EMSCRIPTEN_KEEPALIVE int ssf_section(unsigned char* b, int len) {
+  if (!SAT || len < 5) return 0;
+  unsigned at = b[0] | (b[1] << 8) | (b[2] << 16) | ((unsigned)b[3] << 24), n = len - 4;
+  if (at >= 0x80000) return 0;
+  if (at + n > 0x80000) n = 0x80000 - at;
+  satsound_upload_to_ram(SAT, at, b + 4, n);
+  return 1;
+}
+EMSCRIPTEN_KEEPALIVE int ssf_run(double seconds) {
+  L.clear(); BLOB.clear(); SMPS.clear(); rg_base = 0; rg_rate = 1; memset(SATR, 0, sizeof SATR); memset(SATON, 0, sizeof SATON);
+  if (!SAT) return -1;
+  yam_rg_log = sat_log;
+  static int16_t buf[2 * 4096]; long total = (long)(seconds * 44100);
+  AUD.clear();
+  for (long done = 0; done < total; ) {
+    unsigned n = 1024;
+    int rc = satsound_execute(SAT, 0x7FFFFFFF, buf, &n);
+    if (rc < 0) break;
+    if (KEEPAUD) AUD.insert(AUD.end(), buf, buf + 2 * n);
+    done += n ? n : 1;
+  }
+  yam_rg_log = 0;
+  return (int)L.size() / 4;
+}
 }
 
 extern "C" void rg_aud_push(const short* p, int n) { AUD.insert(AUD.end(), p, p + n); }
@@ -259,10 +353,12 @@ EMSCRIPTEN_KEEPALIVE int rip_run(int track, double seconds) {
   return (int)L.size() / 4;
 }
 // áudio do próprio game-music-emu (para conferir a conversão)
+EMSCRIPTEN_KEEPALIVE void rip_mute(int mask) { if (EMU) gme_mute_voices(EMU, mask); }
 EMSCRIPTEN_KEEPALIVE int rip_render(int track, double seconds) {
   AUD.clear(); if (!EMU) return -1;
   gme_ignore_silence(EMU, 1); gme_set_autoload_playback_limit(EMU, 0);
   if (gme_start_track(EMU, track)) return -2;
+
   static short buf[4096]; long total = (long)(seconds * 44100);
   for (long done = 0; done < total; done += 2048) { gme_play(EMU, 4096, buf); AUD.insert(AUD.end(), buf, buf + 4096); }
   return (int)AUD.size();

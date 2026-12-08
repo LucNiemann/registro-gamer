@@ -864,6 +864,7 @@ var RGFMT_MAKE = function (api) {
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x01) return 'psf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x24) return '2sf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x22) return 'gsf';
+    if (tag(b, 0, 3) === 'PSF' && b[3] === 0x11) return 'ssf';
     return null;
   }
   // ── PSF: cabeçalho, tags ([TAG]chave=valor) e o programa comprimido (zlib) ──
@@ -1075,6 +1076,19 @@ var RGFMT_MAKE = function (api) {
       }
       var psx = { blob: R.blob, smp: psmp };
       info.system = info.system || 'PlayStation';
+    } else if (kind === 'ssf') {
+      // Saturn: escritas no SCSP, "slot liga com o sample n" e "slot desliga"; os samples (copiados da RAM no key on) vão à parte
+      var ssmp = [];
+      for (i = 0; i < n; i++) {
+        var c9 = L[i * 4 + 1];
+        if (c9 === 42) { var f43 = L[i * 4 + 4 + 3]; ssmp[L[i * 4 + 2]] = { off: L[i * 4 + 3], len: L[i * 4 + 4 + 2], loop: f43 & 0xFFFF, pcm8: (f43 >> 16) & 1, lp: (f43 >> 17) & 3 }; i++; continue; }
+        V.at(L[i * 4]);
+        if (c9 === 40) { var sa9 = L[i * 4 + 2], sd9 = L[i * 4 + 3]; V.put(0xEC, sa9 & 255, sa9 >> 8, sd9 & 255, sd9 >> 8); }
+        else if (c9 === 41) { var si9 = L[i * 4 + 3]; V.put(0xED, L[i * 4 + 2], si9 & 255, si9 >> 8, 0); }
+        else if (c9 === 44) V.put(0xEE, L[i * 4 + 2], 0, 0, 0);
+      }
+      var scsp = { blob: R.blob, smp: ssmp };
+      info.system = info.system || 'Sega Saturn';
     } else if (kind === '2sf') {
       // Nintendo DS: 16 canais; escritas nos registradores 0x400-0x4FF e "canal liga" com o sample copiado da RAM
       // no tamanho padrão (5 bytes): 0xE4 ss rr lo hi escrita (ss = 1/2 bytes, rr = registrador - 0x400) · 0xE6 parâmetros (32 bits)
@@ -1143,7 +1157,7 @@ var RGFMT_MAKE = function (api) {
       info.system = info.system || 'ZX Spectrum';
     }
     V.at(R.seconds || (n ? L[(n - 1) * 4] : 0));
-    return { vgm: V.out(), info: info, rename: typeof rename !== 'undefined' ? rename : null, spc: typeof spc !== 'undefined' ? spc : null, psx: typeof psx !== 'undefined' ? psx : null, nds: typeof nds !== 'undefined' ? nds : null, gba: typeof gba !== 'undefined' ? gba : null };
+    return { vgm: V.out(), info: info, rename: typeof rename !== 'undefined' ? rename : null, spc: typeof spc !== 'undefined' ? spc : null, psx: typeof psx !== 'undefined' ? psx : null, scsp: typeof scsp !== 'undefined' ? scsp : null, nds: typeof nds !== 'undefined' ? nds : null, gba: typeof gba !== 'undefined' ? gba : null };
   }
 
   function parse(b, opts) {

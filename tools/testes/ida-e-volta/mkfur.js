@@ -61,10 +61,10 @@ function sampleBlock(w, s) {
   w.str(s.name);
   var n = s.data.length;
   w.i(n); w.i(s.rate); w.i(s.c4 || s.rate);
-  w.c(16); w.c(0); w.c(0); w.c(0);
+  w.c(s.depth || 16); w.c(s.mode || 0); w.c(0); w.c(0);
   if (s.loop != null && s.loop >= 0) { w.i(s.loop); w.i(s.loopEnd || n); } else { w.i(-1); w.i(-1); }
   for (var k = 0; k < 4; k++) w.i(-1);
-  for (var j = 0; j < n; j++) w.s(s.data[j]);
+  if (s.depth === 8) { for (var j = 0; j < n; j++) w.c(s.data[j]); } else { for (var j = 0; j < n; j++) w.s(s.data[j]); }
   w.end(at);
 }
 
