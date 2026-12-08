@@ -16,7 +16,7 @@ EXT = {
     '.vgm', '.vgz', '.mid', '.midi', '.kar', '.smf', '.fub',
     # chiptunes que o Tracker converte em projeto (os mesmos do Chiptune Studio)
     '.s98', '.nsf', '.nsfe', '.gbs', '.kss', '.sap', '.hes', '.ay', '.spc', '.sid', '.psf', '.minipsf',
-    '.2sf', '.mini2sf', '.gsf', '.minigsf',
+    '.2sf', '.mini2sf', '.gsf', '.minigsf', '.ssf', '.minissf',
     # instrumentos
     '.fui', '.dmp', '.tfi', '.vgi', '.s3i', '.sbi', '.opli', '.opni', '.y12', '.bnk', '.ff', '.gyb',
     '.opm', '.wopl', '.wopn',
