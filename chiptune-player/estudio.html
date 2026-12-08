@@ -2756,7 +2756,7 @@ var RGVGM = (function () {
         if (!chip.mseen[ch]) { chip.mseen[ch] = 1; mchan(id, chip.chip, lbl, 'fm'); }
         if (sub != null) {
           // canal 3 expandido: várias notas ao mesmo tempo no mesmo canal (sub = operador)
-          st.n = midiOf(ext3Freq(chip, sub)); st.v = ext3Vol(chip, sub);
+          st.n = midiOf(ext3Freq(chip, sub)); st.tl0 = snap.ops[sub] ? snap.ops[sub].tl : 0; st.v = ext3Vol(chip, sub, st.tl0);
           R0push({ c: id, sub: sub, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj });
           (chip.mext || (chip.mext = []))[sub] = st;
           if (chip.pend) chip.pend[ch] = null;   // (a troca de timbre pendente era desta nota: o modo especial do canal 3 também)
@@ -2775,7 +2775,8 @@ var RGVGM = (function () {
       var R = chip.regs[0], hi = R[EXT3_HI[op]], fnum = ((hi & 7) << 8) | R[EXT3_LO[op]], block = (hi >> 3) & 7;
       return fnum * chip.rate * Math.pow(2, block - 1) / 1048576;
     }
-    function ext3Vol(chip, op) { return Math.pow(10, -(chip.regs[0][0x40 + OPN_OFF[op] + 2] & 127) * 0.75 / 20); }
+    // (tl0: o TL do operador no timbre; o volume da voz é o que sobra, como o volume do canal de operador do Furnace)
+    function ext3Vol(chip, op, tl0) { return Math.pow(10, -Math.max(0, (chip.regs[0][0x40 + OPN_OFF[op] + 2] & 127) - (tl0 || 0)) * 0.75 / 20); }
     function ext3Off(chip, op) {
       if (REC && chip.mext && chip.mext[op]) { REC.push({ c: chip.chip + ' · FM 3', sub: op, t: t, k: 'off' }); chip.mext[op] = null; }
     }
@@ -2787,9 +2788,11 @@ var RGVGM = (function () {
         if (!on && was) ext3Off(chip, op);
       }
       for (var op2 = 0; op2 < 4; op2++) {
-        if (!((bits >> op2) & 1) || car.indexOf(op2) < 0) continue;
+        // (YM2203: vai para o canal 3 estendido do Furnace, onde cada operador só soa com nota própria: todos ganham nota)
+        var allOps = chip.chip === 'YM2203';
+        if (!((bits >> op2) & 1) || (!allOps && car.indexOf(op2) < 0)) continue;
         var f = Math.round(ext3Freq(chip, op2) * 10);
-        if (seen[f]) { if ((prev >> op2) & 1) continue; continue; }
+        if (seen[f] && !allOps) { if ((prev >> op2) & 1) continue; continue; }
         seen[f] = 1;
         if (!((prev >> op2) & 1) || !(chip.mext && chip.mext[op2])) fmKey(chip, 2, 1, op2);
       }
@@ -2837,7 +2840,7 @@ var RGVGM = (function () {
       // canal 3 expandido: altura e volume de cada voz (operador)
       if (chip.ch3sp && chip.mext) for (var eo = 0; eo < 4; eo++) {
         var ec = chip.mext[eo]; if (!ec) continue;
-        var en = midiOf(ext3Freq(chip, eo)), ev = ext3Vol(chip, eo), eid = chip.chip + ' · FM 3';
+        var en = midiOf(ext3Freq(chip, eo)), ev = ext3Vol(chip, eo, ec.tl0), eid = chip.chip + ' · FM 3';
         if (Math.abs(en - ec.n) > 0.02 && en > 0) { REC.push({ c: eid, sub: eo, t: ts, k: 'pitch', n: en }); ec.n = en; }
         if (Math.abs(ev - ec.v) > 0.01) { REC.push({ c: eid, sub: eo, t: ts, k: 'vol', v: ev }); ec.v = ev; }
       }
@@ -3069,6 +3072,9 @@ var RGVGM = (function () {
           if (chip.ch3sp) { for (var eo = 0; eo < 4; eo++) ext3Off(chip, eo); chip.ext3bits = 0; }
           else if (chip.keyed[2]) { fmOff(chip, 2); chip.keyed[2] = 0; }
           chip.ch3sp = sp;
+          // RG: YM2203 vai para o Furnace no sistema de canal 3 estendido (FM 3 OP1-OP4): a troca de modo vai em 18xx
+          if (sp) chip.ext3Used = true;
+          if (REC && chip.chip === 'YM2203') REC.push({ c: chip.chip + ' · FM 3', t: t, k: 'fx', fx: 0x18, v: sp ? 1 : 0, g: 1 });
         }
       }
       if (port === 0 && a === 0x28) {
@@ -3638,7 +3644,7 @@ var RGVGM = (function () {
       // no máximo 4 s (e no máximo 48 kHz) para não pesar o navegador. antes o teto era 32 kHz: samples de 44,1 kHz
       // (PlayStation, DS...) caíam para 22 kHz pegando uma amostra a cada duas, sem filtro — som abafado e chiado de
       // serrilhado. agora só reduz acima de 48 kHz, e com média das amostras (filtro simples) em vez de pular
-      if (srate > 48000) { var f = Math.ceil(srate / 48000), nd = new Float32Array(Math.floor(data.length / f)); for (var i = 0; i < nd.length; i++) { var acc = 0; for (var q = 0; q < f; q++) acc += data[i * f + q]; nd[i] = acc / f; } data = nd; srate /= f; d.loop = d.loop >= 0 ? Math.floor(d.loop / f) : -1; }
+      if (srate > 48000 && !d.full) { var f = Math.ceil(srate / 48000), nd = new Float32Array(Math.floor(data.length / f)); for (var i = 0; i < nd.length; i++) { var acc = 0; for (var q = 0; q < f; q++) acc += data[i * f + q]; nd[i] = acc / f; } data = nd; srate /= f; d.loop = d.loop >= 0 ? Math.floor(d.loop / f) : -1; }
       var maxSec = d.long ? 180 : d.raw ? 60 : 4;   // (ADPCM do YM2610 com os bytes originais: a música inteira pode ser um sample de 5 s)   // áudio em fluxo (gravado do jeito que tocou) pode ser longo
       if (data.length > srate * maxSec) data = data.subarray(0, Math.floor(srate * maxSec));
       var id = 's' + (PCMSTORE.n++);
@@ -4283,7 +4289,7 @@ var RGVGM = (function () {
           var s = pcmSample('SegaPCM', st + ':' + en + ':' + (loops ? lp : -1), function () {
             var n = Math.min(en, mem.length) - st, out = new Float32Array(n);
             for (var i = 0; i < n; i++) out[i] = (mem[st + i] - 128) / 128;
-            return { data: out, loop: loops && lp >= st && lp < en ? lp - st : -1 };
+            return { data: out, loop: loops && lp >= st && lp < en ? lp - st : -1, full: true };   // (8 bits, pequeno: fica na taxa do chip mesmo a 62,5 kHz)
           }, spcm.clock / 128);
           var vl = spcm.r[0x02 + 8 * c] & 0x7F, vr = spcm.r[0x03 + 8 * c] & 0x7F;
           spcm.ch[c].keyOn(s, Math.max(spcmRate(c), spcm.clock / 128 / 1024), Math.max(vl, vr) / 127, vl + vr ? Math.round(64 + 63 * (vr - vl) / (vl + vr)) : 64);
@@ -5698,6 +5704,8 @@ var RGVGM = (function () {
       res.envHz = 44100 / FRAME;   // passos por segundo dos envelopes gravados (macros)
       res.gridHz = GRID ? 44100 / GRID : 0; res.gridPh = GRIDO && GRIDO.ph != null ? (GRIDO.ph / GRID) % 1 : 0; if (res.gridPh > 0.5) res.gridPh -= 1;
       res.clocks = clk;
+      res.ext3 = { ym2203: !!(fm.ym2203 && fm.ym2203.ext3Used) };
+      res.spcmClock = spcm ? spcm.clock : 0;
     }
     // samples do DAC do YM2612 (Mega Drive) viram timbres de sample, como os dos outros chips
     function dacTimbres(res) {
@@ -6510,7 +6518,12 @@ var RGMIDI = (function () {
         if (oc && Math.abs(oc - 3579545) > 3579545 * 0.002) ofl = Math.abs(oc - 4000000) < 8000 ? 'clockSel=2' : Math.abs(oc - 3546895) < 7000 ? 'clockSel=1' : 'customClock=' + Math.round(oc);
         return { id: 0x82, name: 'YM2151', flags: ofl, ch: chans(seq(8, 'FM', 'F', 'opm')), at: function (l) { return numOf(l) - 1; } };
       }
-      case 'YM2203': return { id: 0x8d, name: 'YM2203', flags: ckFlag('ym2203', 3579545), ayR: ckVal('ym2203', 3579545) / 16, fm: { ck: ckVal('ym2203', 3579545), fb: 4720270, pre: 72 }, ch: chans(seq(3, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'))),
+      // RG: canal 3 em modo especial (cada operador com a sua altura: Hang-On toca acordes de 4 notas no FM 3):
+      // sistema "Extended Channel 3" do Furnace, com o FM 3 em 4 canais de operador (antes ficava só a 1ª voz e o timbre mudava)
+      case 'YM2203': if (res && res.ext3 && res.ext3.ym2203) return { id: 0xb6, name: 'YM2203', ext3: true, flags: ckFlag('ym2203', 3579545), ayR: ckVal('ym2203', 3579545) / 16, fm: { ck: ckVal('ym2203', 3579545), fb: 4720270, pre: 72 },
+          ch: chans(seq(2, 'FM', 'F', 'fm').concat([1, 2, 3, 4].map(function (k) { return ['FM 3 OP' + k, 'O' + k, 'fm']; }), seq(3, 'SSG', 'S', 'ay'))),
+          at: function (l, e) { var m = /SSG ([ABC])/.exec(l); if (m) return 6 + 'ABC'.indexOf(m[1]); var nn = numOf(l); return nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn - 1; } };
+        return { id: 0x8d, name: 'YM2203', flags: ckFlag('ym2203', 3579545), ayR: ckVal('ym2203', 3579545) / 16, fm: { ck: ckVal('ym2203', 3579545), fb: 4720270, pre: 72 }, ch: chans(seq(3, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'))),
         at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 3 + 'ABC'.indexOf(m[1]) : numOf(l) - 1; } };
       case 'YM2608': return { id: 0x8e, name: 'YM2608', flags: ckFlag('ym2608', 8000000), ayR: ckVal('ym2608', 8000000) / 32, fm: { ck: ckVal('ym2608', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'),
           [['Kick', 'BD', 'rhythm'], ['Snare', 'SD', 'rhythm'], ['Top', 'TP', 'rhythm'], ['HiHat', 'HH', 'rhythm'], ['Tom', 'TM', 'rhythm'], ['Rim', 'RM', 'rhythm'], ['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
@@ -6589,7 +6602,8 @@ var RGMIDI = (function () {
       case 'SAA1099': return { id: 0x97, name: 'SAA1099', ch: chans(seq(6, 'PSG', 'S', 'saa')), at: function (l) { return numOf(l) - 1; } };
       case 'Pokey': return { id: 0x94, name: 'POKEY', ch: chans(seq(4, 'Channel', 'C', 'pokey')), at: function (l) { return numOf(l) - 1; } };
       case 'X1-010': return { id: 0xb0, name: 'X1-010', ch: chans(seq(16, 'Channel', 'C', 'x1')), at: function (l) { return numOf(l) - 1; } };
-      case 'SegaPCM': return { id: 0x9b, name: 'SegaPCM', ch: chans(seq(16, 'PCM', 'P', pcmFam(39, 127, { pan: 'lr', raw20: true }))), at: function (l) { return numOf(l) - 1; } };
+      // RG: relógio do SegaPCM (Hang-On usa 8 MHz; o Furnace parte de 4 MHz e o delta cru tocava uma oitava abaixo)
+      case 'SegaPCM': return { id: 0x9b, name: 'SegaPCM', flags: res && res.spcmClock && Math.abs(res.spcmClock - 4000000) > 2 ? (Math.abs(res.spcmClock - 32215900 / 8) < 3 ? 'clockSel=1' : 'customClock=' + Math.round(res.spcmClock)) : '', ch: chans(seq(16, 'PCM', 'P', pcmFam(39, 127, { pan: 'lr', raw20: true }))), at: function (l) { return numOf(l) - 1; } };
       case 'OKIM6295': return { id: 0xaa, name: 'MSM6295', ch: chans(seq(4, 'ADPCM', 'A', pcmFam(36, 8, { fixed: 8000, db: 3 }))), at: function (l) { return numOf(l) - 1; } };
       case 'K053260': return { id: 0xcc, name: 'K053260', ch: chans(seq(4, 'PCM', 'P', pcmFam(50, 127, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'RF5C68': case 'RF5C164': return { id: 0x95, name: 'RF5C68', ch: chans(seq(8, 'PCM', 'P', pcmFam(42, 255, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
@@ -6661,7 +6675,7 @@ var RGMIDI = (function () {
       if (!own.length) return;
       var at = addSys(def, chip);
       if (at == null) { own.forEach(function (c) { fb.push(c); }); return; }
-      own.forEach(function (c) { L.route[c.id] = { base: at, def: def, label: c.label }; });
+      own.forEach(function (c) { L.route[c.id] = { base: at, def: def, label: c.label }; if (def.ext3 && /FM 3$/.test(c.label)) (L.ext3 || (L.ext3 = {}))[c.id] = true; });
     });
     // reserva: até 32 canais de sample por ES5506 (timbres de chips que o Furnace não tem viram samples)
     for (var i = 0; i < fb.length; i += 32) {
@@ -7228,6 +7242,8 @@ var RGMIDI = (function () {
       var ch = chanOf(L, e); if ((ch == null || ch >= L.chans) && e.k === 'fx' && e.g) ch = gRoute(e);
       if (ch == null || ch >= L.chans) return;
       if (e.sub != null) {
+        // (cada operador no seu canal)
+        if (L.ext3 && L.ext3[e.c]) { per[ch].push({ f: Math.max(0, Math.round(e.t / spt - hzPhase)), e: e }); return; }
         var ow = extOwner[e.c];
         if (e.k === 'on') { if (ow != null && ow !== e.sub) return; extOwner[e.c] = e.sub; }
         else if (ow !== e.sub) return;
@@ -8257,6 +8273,11 @@ var RGMIDI = (function () {
     // código, como antes (o legato EAFF vinha depois na ordem e era cortado: a troca de altura virava nota nova).
     // (passar o resto para a linha seguinte foi testado: os ajustes valem até o próximo instrumento diferente e
     // estragavam a nota seguinte do mesmo instrumento; Super Monaco GP)
+    // RG: canal 3 estendido: a troca de modo 18xx vale depois da nota da linha no Furnace; com nota junto vai para a linha
+    // anterior (senão a nota normal que vem com a saída do modo especial não soava — Hang-On aos 34 s)
+    if (L.ext3) grid.forEach(function (m, ch) {
+      m.forEach(function (x, r) { if (x.fx[0x18] != null && x.note != null && x.note !== 180 && r > 0) { var xp = cell(ch, r - 1); if (xp.fx[0x18] == null) xp.fx[0x18] = x.fx[0x18]; delete x.fx[0x18]; } });
+    });
     var FXPRI = [0xED, 0xEA, 0x0B, 0x0D, 0xFF];
     var fxRank = function (k) { var i = FXPRI.indexOf(k); return i < 0 ? 100 + k : i; };
     grid.forEach(function (m) {

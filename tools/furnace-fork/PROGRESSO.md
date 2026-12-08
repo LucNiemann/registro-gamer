@@ -894,3 +894,11 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   reais do Mega Drive sem mudança (6 e 38); arcade reais 18 → 16; 60/60 VGMs convertem. Dos 60 VGMs da lista, os que
   mudaram (tique novo achado em arcade, PC-98 e Atari ST) soam igual ou melhor (libvgm, espectro por semitom); o Game
   Boy ficou de fora da detecção de tique (a 119,4/s soava um pouco pior).
+- Hang-On (arcade, YM2203 + SegaPCM), timbre diferente do player:
+  - O FM 3 fica no modo especial (cada operador numa altura: acorde de 4 notas num canal só). O YM2203 agora vai para
+    o sistema "Extended Channel 3" do Furnace (FM 3 OP1-OP4), cada operador com a sua nota e o volume certo.
+    Antes ficava só uma voz e os outros operadores iam junto na mesma altura.
+  - SegaPCM a 8 MHz: o .fur saía com 4 MHz e o delta cru tocava uma oitava abaixo. Agora sai com customClock. Os
+    samples ficam na taxa do chip (62,5 kHz; antes eram reduzidos para menos de 48 kHz e tocavam no dobro da velocidade).
+  - Resultado: SegaPCM 0/9 seções diferentes; YM2203 1/9. Falta a 1ª nota depois que a música sai do modo especial
+    (aos 34 s), que o Furnace não toca. Áudio pela libvgm: semelhança 0,96 → 0,99.
