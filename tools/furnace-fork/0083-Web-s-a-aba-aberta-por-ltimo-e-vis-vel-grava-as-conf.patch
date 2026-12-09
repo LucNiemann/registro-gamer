@@ -1,0 +1,78 @@
+From 4da28b4321875820583139842111ab40dfd1c5b4 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 21:05:05 -0300
+Subject: [PATCH 83/83] =?UTF-8?q?Web:=20s=C3=B3=20a=20aba=20aberta=20por?=
+ =?UTF-8?q?=20=C3=BAltimo=20(e=20vis=C3=ADvel)=20grava=20as=20configura?=
+ =?UTF-8?q?=C3=A7=C3=B5es=20no=20navegador;=20redefinir=20leiaute=20grava?=
+ =?UTF-8?q?=20na=20hora?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/gui/gui.cpp |  6 ++++++
+ src/main.cpp    | 17 ++++++++++++++++-
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/src/gui/gui.cpp b/src/gui/gui.cpp
+index 7fd3823..e674d5c 100644
+--- a/src/gui/gui.cpp
++++ b/src/gui/gui.cpp
+@@ -63,6 +63,9 @@ EM_ASYNC_JS(void, rgWebWaitFrame, (), { await new Promise(function (r) { request
+ #include <pwd.h>
+ #include <sys/stat.h>
+ #define LAYOUT_INI "/layout.ini"
++#ifdef __EMSCRIPTEN__
++void rgWebSyncConfigNow();
++#endif
+ #define MOBILE_LAYOUT_INI "/mobileLayout.ini"
+ #define BACKUPS_DIR "/backups"
+ #endif
+@@ -3367,6 +3370,9 @@ void FurnaceGUI::showWarning(String what, FurnaceGUIWarnings type) {
+           if (!ImGui::SaveIniSettingsToDisk(finalLayoutPath,true)) {
+             reportError(fmt::sprintf(_("could NOT save layout! %s"),strerror(errno)));
+           }
++#ifdef __EMSCRIPTEN__
++          rgWebSyncConfigNow(); // RG: grava no navegador na hora
++#endif
+           settingsChanged=true;
+         },true},
+         {tNo,kNo,[]{}},
+diff --git a/src/main.cpp b/src/main.cpp
+index fc14fe2..02a34fd 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -717,7 +717,19 @@ EM_ASYNC_JS(void, rgWebMountHome, (), {
+   FS.mount(IDBFS, {}, '/home/web_user/.config');
+   await new Promise(function (ok) { FS.syncfs(true, function () { ok(); }); });
+   ['Projetos', 'Exportados', 'Instrumentos'].forEach(function (d) { try { FS.mkdir('/home/web_user/' + d); } catch (e) {} });
+-  if (!Module.rgSyncTimer) Module.rgSyncTimer = setInterval(function () { FS.syncfs(false, function () {}); }, 4000);
++  // grava as configurações no navegador a cada 4 s, mas só a aba aberta por último e só enquanto ela está visível:
++  // com o Tracker aberto em outra aba (ou uma aba antiga esquecida depois de uma atualização), cada aba regravava a
++  // sua cópia por cima da outra e o leiaute voltava quebrado mesmo depois de "redefinir leiaute"
++  Module.rgSyncOff = false;
++  try {
++    var bc = new BroadcastChannel('rg-furnace-config'), me = Date.now() + Math.random();
++    bc.onmessage = function (ev) { if (ev.data && ev.data.inicio && ev.data.inicio !== me) { Module.rgSyncOff = true; if (Module.rgSyncTimer) { clearInterval(Module.rgSyncTimer); Module.rgSyncTimer = 0; } } };
++    bc.postMessage({ inicio: me });
++    Module.rgSyncBC = bc;
++  } catch (e) {}
++  Module.rgSyncNow = function () { if (!Module.rgSyncOff) FS.syncfs(false, function () {}); };
++  if (!Module.rgSyncTimer) Module.rgSyncTimer = setInterval(function () { if (document.visibilityState === 'visible') Module.rgSyncNow(); }, 4000);
++  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') Module.rgSyncNow(); });
+   if (Module.onRgReady) Module.onRgReady();
+ });
+ #endif
+@@ -725,6 +737,9 @@ EM_ASYNC_JS(void, rgWebMountHome, (), {
+ #ifdef __EMSCRIPTEN__
+ #include <SDL.h>
+ // Registro Gamer: a página pergunta se há alterações não salvas (para avisar ao fechar)
++// Registro Gamer: grava as configurações no navegador agora (depois de redefinir o leiaute)
++EM_JS(void, rgWebSyncConfig, (), { if (Module.rgSyncNow) Module.rgSyncNow(); });
++void rgWebSyncConfigNow() { rgWebSyncConfig(); }
+ extern "C" EMSCRIPTEN_KEEPALIVE int rg_web_modified() {
+   return g.rgIsModified()?1:0;
+ }
+-- 
+2.43.0
+
