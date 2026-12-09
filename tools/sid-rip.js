@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 /* SID (Commodore 64): roda o programa da música (6502) e grava cada escrita no chip de som.
    Só PSID/RSID simples: init + play (ou a interrupção que o próprio programa instala), a 50 Hz (PAL) ou no tempo do timer da CIA.
    Devolve o mesmo registro que o rg-rip.wasm: [tempo (s), chip 20, registrador, valor] ... */

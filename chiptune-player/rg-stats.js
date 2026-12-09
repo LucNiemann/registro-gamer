@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 // rg-stats: conta as páginas vistas do blog e do Chiptune Studio (Worker rg-stats no Cloudflare).
 // Uso: <script src=".../rg-stats.js" data-site="blog|studio" async></script>
 // Ações nos gadgets: window.rgEv('gadget', 'ação', 'item') — antes do script carregar, as chamadas ficam em

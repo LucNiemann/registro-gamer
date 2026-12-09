@@ -1,4 +1,11 @@
 // Leitor de VGM + conversores para MIDI e Furnace (Chiptune Studio · Registro Gamer)
+// Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer · SPDX-License-Identifier: GPL-3.0-or-later (com os termos de ADDITIONAL-TERMS.md)
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 /* SID (Commodore 64): roda o programa da música (6502) e grava cada escrita no chip de som.
    Só PSID/RSID simples: init + play (ou a interrupção que o próprio programa instala), a 50 Hz (PAL) ou no tempo do timer da CIA.
    Devolve o mesmo registro que o rg-rip.wasm: [tempo (s), chip 20, registrador, valor] ... */
@@ -224,6 +231,12 @@ var RGSID = (function () {
 })();
 
 
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 /* Outros formatos para o Chiptune Studio (teclado, piano roll e timbres):
    módulos de tracker (MOD, S3M, XM, IT/MPTM), MIDI (com os sons do SoundFont do player) e S98 (log de registradores, vira VGM).
    Devolve o mesmo formato do leitor de VGM: { info, chips, timbres, midi: { chans, events }, ... } */
@@ -1399,6 +1412,12 @@ var RGFMT_MAKE = function (api) {
   return { detect: detect, parse: parse, s98toVGM: s98toVGM, parseSF2: parseSF2, ripKind: ripKind, ripToVGM: ripToVGM, psfInfo: psfInfo, psfLoad: psfLoad, psfSecs: psfSecs, ndsImage: ndsImage, gbaImage: gbaImage };
 };
 
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 // ===== Extrator de timbres de arquivos VGM =====
 // Lê os registros dos chips e devolve os instrumentos que a música usa.
 var RGVGM = (function () {
@@ -5348,6 +5367,12 @@ var RGVGM = (function () {
 })();
 
 
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 // ===== Conversor VGM → MIDI (Chiptune Studio · Registro Gamer) =====
 // Usa as notas que o RGVGM registra (parse com { events: true }) e monta um .mid (formato 1).
 var RGMIDI = (function () {
@@ -5683,6 +5708,12 @@ var RGMIDI = (function () {
 })();
 
 
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 /* ===== VGM → Furnace (.fur) — Registro Gamer =====
    Converte o resultado de RGVGM.parse(buf, {events:true, pcm:true}) num módulo do Furnace,
    com os timbres exatos dos chips (instrumentos FM com os registradores originais,

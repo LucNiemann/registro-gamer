@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 // ===== Conversor VGM → MIDI (Chiptune Studio · Registro Gamer) =====
 // Usa as notas que o RGVGM registra (parse com { events: true }) e monta um .mid (formato 1).
 var RGMIDI = (function () {

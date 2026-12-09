@@ -1,3 +1,9 @@
+/*
+ * Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+ * GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+ */
 /* ===== VGM → Furnace (.fur) — Registro Gamer =====
    Converte o resultado de RGVGM.parse(buf, {events:true, pcm:true}) num módulo do Furnace,
    com os timbres exatos dos chips (instrumentos FM com os registradores originais,

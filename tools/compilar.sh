@@ -1,4 +1,8 @@
 #!/bin/sh
+# Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+# GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
 # Compila o rgloop: detector de loop de NSF/NSFe/GBS/KSS/SAP/AY/SID.
 # Usa o Game_Music_Emu e a libsidplayfp com um "grampo" que registra cada
 # escrita nos registradores do chip de som (gme-reglog.patch / sidplayfp-reglog.patch).

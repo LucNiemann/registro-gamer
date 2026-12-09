@@ -1,3 +1,7 @@
+# Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+# GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
 """Índice do Acervo para o Tracker (Chiptune Studio).
 
 O Chiptune Player usa chiptunes-index.json, que só tem o que ele toca. O Tracker abre também
