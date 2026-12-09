@@ -38,11 +38,14 @@ function insBlock(w, I) {
     // FM (OPN/OPM): ordem dos operadores do Furnace (registradores +0, +8, +4, +12 aparecem como 1, 2, 3, 4)
     var F = I.fm, en = 0; F.ops.forEach(function (o, k) { if (!o.off) en |= 16 << k; });
     w.tag('FM'); a = w.n; w.s(0);
-    w.c(en | 4); w.c(((F.alg & 7) << 4) | (F.fb & 7)); w.c(((F.ams & 3) << 3) | (F.fms & 7)); w.c(0x20); w.c(0);
-    F.ops.forEach(function (o) {
-      w.c(((o.dt & 7) << 4) | (o.mult & 15)); w.c(o.tl & 127); w.c(((o.rs & 3) << 6) | (o.ar & 31));
-      w.c((o.am ? 128 : 0) | (o.dr & 31)); w.c((2 << 5) | (o.d2r & 31)); w.c(((o.sl & 15) << 4) | (o.rr & 15));
-      w.c(o.ssg & 15); w.c(((o.dt2 || 0) & 3) << 3);   // DT2 (YM2151) nos bits 3-4 do último byte
+    // (OPL/OPLL: F.opCount 2 ou 4, F.b3 = byte 3 (32 = 4 operadores, bits 0-4 = instrumento de fábrica do OPLL);
+    // operador com ksr, sus, vib, ksl, egt, ws e ssg (no OPLL o bit 3 do ssg é o EGT))
+    var oc = F.opCount || 4;
+    w.c(en | oc); w.c(((F.alg & 7) << 4) | (F.fb & 7)); w.c(((F.ams & 3) << 3) | (F.fms & 7)); w.c(F.b3 != null ? F.b3 : 0x20); w.c(0);
+    F.ops.slice(0, oc).forEach(function (o) {
+      w.c((o.ksr ? 128 : 0) | (((o.dt || 0) & 7) << 4) | (o.mult & 15)); w.c((o.sus ? 128 : 0) | (o.tl & 127)); w.c((((o.rs || 0) & 3) << 6) | (o.vib ? 32 : 0) | (o.ar & 31));
+      w.c((o.am ? 128 : 0) | (((o.ksl || 0) & 3) << 5) | (o.dr & 31)); w.c((o.egt ? 128 : 0) | ((o.kvs != null ? o.kvs : 2) << 5) | ((o.d2r || 0) & 31)); w.c(((o.sl & 15) << 4) | (o.rr & 15));
+      w.c((o.ssg || 0) & 15); w.c((((o.dt2 || 0) & 3) << 3) | ((o.ws || 0) & 7));   // DT2 (YM2151) nos bits 3-4 do último byte; forma de onda do OPL nos bits 0-2
     });
     patchS(w, a);
   }

@@ -976,3 +976,35 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   Master), então ficou de fora.
 - Regressões: Mega Drive 0/47, OPN 0/26 + 35/35/35 + AY 0/12, arcade 0/49; lote de 20 VGMs do Mega Drive igual ou
   melhor que a versão publicada.
+
+## Família OPL: YM2413 (OPLL), YM3812 (OPL2) e YMF262 (OPL3), ida e volta com todos os efeitos (2026-12-09)
+- Testes novos (tools/testes/ida-e-volta): `opl.js` (projeto com todos os efeitos ao extremo, 6 variantes: opll,
+  opll-d, opl2, opl2-d, opl3, opl3-d — "-d" = modo bateria), `cmpopl.js` (compara os VGM canal por canal do chip, com
+  as 5 peças da bateria), `rodar-opl.sh` e `rodar-opl-reais.sh`. `mkfur.js` escreve instrumentos OPL/OPLL (2 ou 4
+  operadores, KSR, sustentar, vibrato, KSL, forma de onda, instrumento de fábrica).
+- Leitor do OPL (vgm-timbres.js) refeito no nível do OPN:
+  - parâmetros no meio da nota viram efeitos do Furnace (11, 12-15, 16, 1A-1D, 50-55, 57-5A, 5B, 2A; OPLL: 10 =
+    instrumento de fábrica); o que não tem efeito (algoritmo, 4 operadores; no OPLL meia onda e sustentar) troca o
+    instrumento sem ataque; parâmetro logo depois do KEY ON vai para o instrumento; troca na soltura também.
+  - volume seguido pelo TL inteiro (antes os passos abaixo de -40 dB se perdiam); 10xx/17xx (AM/vibrato do chip);
+    pan do OPL3.
+  - bateria: uma peça por canal (BD, SD, TOM, TC, HH) com o timbre, a altura e o volume dela e o fim de nota real
+    (antes notas fixas de 50 ms); modo ritmo ligado/desligado vira 18xx (só quando os canais 7-9 tocam nota com o
+    modo desligado: Double Dragon desliga o modo entre as batidas).
+  - OPLL: portadora com TL 0 (o volume do canal é à parte: antes as notas com volume baixo saíam mudas); sustentar e
+    meia onda no instrumento; altura/volume escritos logo depois do KEY ON (o OPLL liga a nota antes do F-num) e nota
+    que começa muda e ganha volume no quadro seguinte (Columns) ficam na nota.
+  - deslize abaixo do MIDI 0 continua (bateria descendo até o fim, a 250 Hz).
+- Conversor (vgm-fur.js):
+  - OPL3 na ordem de canais do Furnace (pares de 4 operadores; a bateria nos 5 últimos — antes no meio).
+  - relógio do chip (customClock) e altura exata: a nota e o E5 saem da conta do Furnace ao contrário (tabela em modo
+    frequência + escolha do bloco). F-num original que o bloco automático não alcança (acima de 685 no OPL / 342 no
+    OPLL e ímpar) usa um instrumento com o bloco fixo (campo "block"): antes até 5 cents fora.
+  - EC (corte) numa linha com ED (atraso): o Furnace conta o corte depois do atraso (vale para todos os chips; Doom
+    tinha notas curtas 43 ms mais longas).
+- Resultado: as 6 variantes sem diferença a 60, 120 e 250 Hz. A 500 Hz ficam as mesmas 3 seções do OPN (o leitor
+  limita o quadro a 300 Hz; o IMF do DOS fica em 60).
+- Músicas reais (40: Master System FM, Columns do MSX, Wolfenstein 3-D, Doom, OPL3 demos, Ygor G...): de 2706
+  problemas para ~230; 25 músicas sem nenhum. O resto é a linha do Tracker (curvas de altura e volume mais rápidas
+  que a linha: pitch bend do Doom, envelopes do Columns).
+- Regressões: Mega Drive 0/47, arcade 0/49, OPN 0/26 + 35/35/35 + AY 0/12, PSX 0/29, SNES 0/34, Saturn 0/37.

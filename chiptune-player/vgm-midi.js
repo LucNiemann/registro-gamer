@@ -1874,7 +1874,8 @@ var RGVGM = (function () {
       function op(m) {
         var b0 = P[m], ar = P[4 + m];
         return { am: b0 >> 7, vib: (b0 >> 6) & 1, egt: (b0 >> 5) & 1, ksr: (b0 >> 4) & 1, mul: b0 & 15,
-          ksl: m ? P[3] >> 6 : P[2] >> 6, tl: m ? (R[0x30 + ch] & 15) * 4 : P[2] & 63, ar: ar >> 4, dr: ar & 15, sl: P[6 + m] >> 4, rr: P[6 + m] & 15,
+          ksl: m ? P[3] >> 6 : P[2] >> 6, tl: m ? 0 : P[2] & 63,   // (RG: a portadora fica em 0: o volume do canal é à parte)
+          ar: ar >> 4, dr: ar & 15, sl: P[6 + m] >> 4, rr: P[6 + m] & 15,
           ws: m ? (P[3] >> 4) & 1 : (P[3] >> 3) & 1 };
       }
       return { inst: inst, fb: P[3] & 7, ops: [op(0), op(1)] };
@@ -1890,7 +1891,7 @@ var RGVGM = (function () {
       var snap;
       if (chip.kind === 'opll') {
         var pt = opllPatch(chip, ch);
-        snap = { alg: 0, fb: pt.fb, ops: pt.ops, four: false, inst: pt.inst };
+        snap = { alg: 0, fb: pt.fb, ops: pt.ops, four: false, inst: pt.inst, sus: (chip.regs[0][0x20 + ch] >> 5) & 1 };
       } else {
         var bank = ch >= 9 ? 1 : 0, c = ch % 9, R = chip.regs[bank], s0 = OPL_CHOP[c];
         var four = opl4of(chip, ch) === ch;
@@ -1911,91 +1912,254 @@ var RGVGM = (function () {
     }
     var OPL_CAR = [[1], [0, 1]], OPL_CAR4 = [[3], [0, 3], [1, 3], [0, 2, 3]];
     function oplCar(snap) { return snap.four ? OPL_CAR4[snap.alg] : OPL_CAR[snap.alg]; }
-    // estado do canal agora: nota, volume (0..1) e pan
+    // estado atual do canal agora: nota, volume (0..1) e pan (RG: e o TL/atenuação inteiros, para seguir volumes baixos —
+    // a diferença de 0,01 no volume linear não pegava os passos abaixo de -40 dB; ida e volta do OPL2)
     function oplState(chip, ch) {
-      var bank = ch >= 9 ? 1 : 0, c = ch % 9, R = chip.regs[bank], fnum, block, f, pan = 64, v;
+      if (ch >= chip.nch) return oplDrumState(chip, ch - chip.nch);
+      var bank = ch >= 9 ? 1 : 0, c = ch % 9, R = chip.regs[bank], fnum, block, f, pan = 64, v, tl, mute = false;
       if (chip.kind === 'opll') {
         R = chip.regs[0]; fnum = R[0x10 + ch] | ((R[0x20 + ch] & 1) << 8); block = (R[0x20 + ch] >> 1) & 7;
         f = fnum * chip.rate * Math.pow(2, block) / 524288;
-        v = Math.pow(10, -(R[0x30 + ch] & 15) * 3 / 20);
+        tl = R[0x30 + ch] & 15; v = Math.pow(10, -tl * 3 / 20);
       } else {
         fnum = R[0xA0 + c] | ((R[0xB0 + c] & 3) << 8); block = (R[0xB0 + c] >> 2) & 7;
         f = fnum * chip.rate * Math.pow(2, block) / 1048576;
         var snap = oplSnapshot(chip, ch), car = oplCar(snap), minTL = 63;
         car.forEach(function (i) { minTL = Math.min(minTL, snap.ops[i].tl); });
-        v = Math.pow(10, -minTL * 0.75 / 20);
-        if (chip.kind === 'opl3') { var lr = (R[0xC0 + c] >> 4) & 3; pan = lr === 1 ? 0 : lr === 2 ? 127 : 64; }
+        tl = minTL; v = Math.pow(10, -minTL * 0.75 / 20);
+        if (chip.kind === 'opl3') { var lr = (R[0xC0 + c] >> 4) & 3; pan = lr === 1 ? 0 : lr === 2 ? 127 : 64; mute = lr === 0; }
       }
-      return { n: midiOf(f), v: v, pan: pan };
+      return { n: midiOf(f), f: f, v: v, pan: pan, tl: tl, mute: mute, fn: fnum, blk: block };
     }
-    function oplKey(chip, ch) {
-      var snap = oplSnapshot(chip, ch), car = oplCar(snap), minTL = 63;
+    // RG: bateria do modo ritmo, uma peça por canal (como no Furnace): BD = canal 7 (2 operadores), SD = op2 do canal 8,
+    // TOM = op1 do 9, TC (prato) = op2 do 9, HH = op1 do 8; a altura é a do canal da peça. No OPLL o volume é o dos
+    // registradores 0x36-0x38 e o timbre é fixo
+    var OPLD_NAME = ['BD', 'SD', 'TOM', 'TC', 'HH'], OPLD_BIT = [16, 8, 4, 2, 1], OPLD_CH = [6, 7, 8, 8, 7];
+    var OPLD_OP = [null, [7, 1], [8, 0], [8, 1], [7, 0]];   // [canal, operador] das peças de 1 operador
+    function DOPL() { return { am: 0, vib: 0, egt: 0, ksr: 0, mul: 1, ksl: 0, tl: 0, ar: 15, dr: 0, sl: 0, rr: 0, ws: 0 }; }
+    function oplDrumSnap(chip, k) {
+      if (chip.kind === 'opll') return { alg: 0, fb: 0, four: false, ops: [DOPL(), DOPL()], inst: 16, drum: k };
+      if (!k) { var s0 = oplSnapshot(chip, 6); s0.drum = 0; return s0; }
+      var R = chip.regs[0], o = oplOp(R, OPL_CHOP[OPLD_OP[k][0]] + 3 * OPLD_OP[k][1]);
+      if (chip.kind === 'opl' || chip.kind === 'y8950') o.ws = 0; else if (chip.kind === 'opl2') o.ws = (R[1] & 0x20) ? o.ws & 3 : 0; else if (!(chip.regs[1][5] & 1)) o.ws &= 3;
+      return { alg: 0, fb: 0, four: false, ops: [o, Object.assign({}, o)], drum: k, dam: (R[0xBD] >> 7) & 1, dvb: (R[0xBD] >> 6) & 1 };
+    }
+    function oplDrumState(chip, k) {
+      var R = chip.regs[0], c = OPLD_CH[k], fnum, block, f, tl, v;
+      if (chip.kind === 'opll') {
+        fnum = R[0x10 + c] | ((R[0x20 + c] & 1) << 8); block = (R[0x20 + c] >> 1) & 7; f = fnum * chip.rate * Math.pow(2, block) / 524288;
+        tl = [R[0x36] & 15, R[0x37] & 15, R[0x38] >> 4, R[0x38] & 15, R[0x37] >> 4][k]; v = Math.pow(10, -tl * 3 / 20);
+      } else {
+        fnum = R[0xA0 + c] | ((R[0xB0 + c] & 3) << 8); block = (R[0xB0 + c] >> 2) & 7; f = fnum * chip.rate * Math.pow(2, block) / 1048576;
+        if (!k) { var s0 = oplSnapshot(chip, 6), car = oplCar(s0); tl = 63; car.forEach(function (i) { tl = Math.min(tl, s0.ops[i].tl); }); }
+        else tl = R[0x40 + OPL_SLOT[OPL_CHOP[OPLD_OP[k][0]] + 3 * OPLD_OP[k][1]]] & 63;
+        v = Math.pow(10, -tl * 0.75 / 20);
+      }
+      var pan = 64, mute = false;
+      if (chip.kind === 'opl3') { var lr = (R[0xC0 + c] >> 4) & 3; pan = lr === 1 ? 0 : lr === 2 ? 127 : 64; mute = lr === 0; }
+      return { n: midiOf(f), f: f, v: v, pan: pan, tl: tl, mute: mute, fn: fnum, blk: block };
+    }
+    function oplLabel(chip, ch) { return ch >= chip.nch ? 'Bateria ' + OPLD_NAME[ch - chip.nch] : 'FM ' + (ch + 1); }
+    // instantâneo do canal (melódico ou peça da bateria) com o TL das portadoras normalizado (a mais alta = 0)
+    function oplSnapN(chip, ch) {
+      var snap = ch >= chip.nch ? oplDrumSnap(chip, ch - chip.nch) : oplSnapshot(chip, ch);
+      if (chip.kind === 'opll') return snap;
+      var car = snap.drum ? [0, 1] : oplCar(snap), minTL = 63;
       car.forEach(function (i) { minTL = Math.min(minTL, snap.ops[i].tl); });
-      // volume da música mexe no TL das portadoras: normaliza a mais alta para 0
       snap.ops.forEach(function (o, i) { if (car.indexOf(i) >= 0) o.tl -= minTL; });
-      var st = oplState(chip, ch), lbl = 'FM ' + (ch + 1);
-      var key = chip.chip + '|opl|' + snap.alg + '|' + snap.fb + '|' + (snap.four ? 4 : 2) + '|' + (snap.inst || 0) + '|' +
+      return snap;
+    }
+    // RG: parâmetros do canal na forma dos efeitos do Furnace, para seguir mudanças no meio da nota (como no OPN).
+    // OPL: 11 feedback; por operador (ordem do chip) 12-15 TL, 1A-1D ataque, 57-5A decaimento e, com o operador no valor
+    // (chave + 256*op): 16 MULT, 50 AM, 51 SL, 52 RR, 53 vibrato, 54 KSL, 55 sustentar (EGT), 5B KSR, 2A forma de onda.
+    // OPLL: 10 instrumento de fábrica; no do usuário, os mesmos (sem forma de onda; 12 = TL do modulador)
+    function oplPk(chip, snap) {
+      var p = {};
+      if (chip.kind === 'opll') { if (snap.drum != null) return p; p[0x10] = snap.inst; if (snap.inst) return p; }
+      if (snap.drum == null || snap.drum === 0) p[0x11] = snap.fb;
+      var nop = snap.drum ? 1 : snap.ops.length;
+      snap.ops.slice(0, nop).forEach(function (o, m) {
+        var j = m + 1, J = j * 256;
+        if (chip.kind !== 'opll' || m === 0) p[0x12 + m] = o.tl;
+        p[0x1A + m] = o.ar; p[0x57 + m] = o.dr;
+        p[0x16 + J] = (j << 4) | o.mul; p[0x50 + J] = (j << 4) | o.am; p[0x51 + J] = (j << 4) | o.sl; p[0x52 + J] = (j << 4) | o.rr;
+        p[0x53 + J] = (j << 4) | o.vib; p[0x54 + J] = (j << 4) | o.ksl; p[0x55 + J] = (j << 4) | o.egt; p[0x5B + J] = (j << 4) | o.ksr;
+        if (chip.kind === 'opl2' || chip.kind === 'opl3') p[0x2A + J] = (j << 4) | o.ws;
+      });
+      return p;
+    }
+    // o que não tem efeito no Furnace (algoritmo, 4 operadores; no OPLL meia onda e sustentar): muda o instrumento (legato)
+    function oplCore(chip, snap) { return chip.kind === 'opll' ? (snap.inst ? '' : snap.ops[0].ws + '.' + snap.ops[1].ws) + '|' + (snap.sus || 0) : snap.alg + '|' + (snap.four ? 4 : 2); }
+    // timbre (instrumento) do canal agora
+    function oplTimbre(chip, ch, snap) {
+      var car = snap.drum ? [0] : oplCar(snap);
+      var key = chip.chip + '|opl|' + snap.alg + '|' + snap.fb + '|' + (snap.four ? 4 : 2) + '|' + (snap.inst || 0) + '|' + (snap.sus || 0) + '|' + (snap.drum != null ? 'd' + snap.drum : '') + '|' +
         snap.ops.map(function (o) { return [o.am, o.vib, o.egt, o.ksr, o.mul, o.ksl, o.tl, o.ar, o.dr, o.sl, o.rr, o.ws].join('.'); }).join('/');
-      var tbObj = col.add(key, function () {
+      return col.add(key, function () {
         // afinação: se a portadora soa uma oitava acima/abaixo (MUL 0, 2, 4, 8), corrige o teclado
         var best = null;
         car.forEach(function (i) { var o = snap.ops[i]; if (!best || o.tl < best.tl) best = o; });
         var mv = OPL_MUL[best.mul], tune = [0.5, 1, 2, 4, 8].indexOf(mv) >= 0 ? -12 * Math.log2(mv) : 0;
         return { type: 'opl', oplKind: chip.kind, clock: chip.clock, rate: chip.rate, alg: snap.alg, fb: snap.fb, four: snap.four, ops: snap.ops,
-          dam: snap.dam, dvb: snap.dvb, tune: tune, opllInst: chip.kind === 'opll' ? snap.inst : undefined,
-          presetName: chip.kind === 'opll' && snap.inst ? (chip.vrc7 ? 'Instrumento ' + snap.inst + ' do VRC7' : OPLL_NAMES[snap.inst]) : undefined };
-      }, lbl, st.n, chip.chip);
+          dam: snap.dam, dvb: snap.dvb, tune: tune, opllInst: chip.kind === 'opll' ? snap.inst : undefined, sus: snap.sus || 0, drum: snap.drum,
+          presetName: chip.kind === 'opll' && snap.inst && snap.inst < 16 ? (chip.vrc7 ? 'Instrumento ' + snap.inst + ' do VRC7' : OPLL_NAMES[snap.inst]) : undefined };
+      }, oplLabel(chip, ch), oplState(chip, ch).n, chip.chip);
+    }
+    // profundidade do AM (10xx) e do vibrato (17xx) do chip todo (registrador 0xBD), na ordem do tempo
+    function oplLfo(chip, id, tt) {
+      if (chip.kind === 'opll') return;
+      var bd = chip.regs[0][0xBD], ls = chip.lfoSent || (chip.lfoSent = {});
+      [[0x10, bd >> 7], [0x17, (bd >> 6) & 1]].forEach(function (x) { if (ls[x[0]] !== x[1]) { ls[x[0]] = x[1]; REC.push({ c: id, t: tt, k: 'fx', fx: x[0], v: x[1], g: 1 }); } });
+    }
+    function oplKey(chip, ch) {
+      var snap = oplSnapN(chip, ch), lbl = oplLabel(chip, ch);
+      var tbObj = oplTimbre(chip, ch, snap);
       if (REC) {
-        var id = chip.chip + ' · ' + lbl;
-        if (!chip.mseen[ch]) { chip.mseen[ch] = 1; mchan(id, chip.chip, lbl, 'fm'); }
-        REC.push({ c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj });
+        var id = chip.chip + ' · ' + lbl, st = oplState(chip, ch);
+        if (!chip.mseen[ch]) { chip.mseen[ch] = 1; mchan(id, chip.chip, lbl, ch >= chip.nch ? 'noise' : 'fm'); if (ch >= chip.nch) chip.drumSeen = true; }
+        oplLfo(chip, id, t);
+        var pk0 = oplPk(chip, snap);
+        (chip.mpk || (chip.mpk = []))[ch] = pk0; (chip.mcore || (chip.mcore = []))[ch] = oplCore(chip, snap);
+        if (chip.pend) chip.pend[ch] = null;
+        var onEv = { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0, fn: st.fn, blk: st.blk };
+        REC.push(onEv);
+        (chip.onEv || (chip.onEv = []))[ch] = onEv;
         chip.mcur[ch] = st;
       }
     }
     function oplOff(chip, ch) {
-      if (REC && chip.mcur[ch]) { REC.push({ c: chip.chip + ' · FM ' + (ch + 1), t: t, k: 'off' }); chip.mcur[ch] = null; }
-    }
-    function oplFrame(chip) {
-      for (var ch = 0; ch < chip.nch; ch++) {
-        var cur = chip.mcur[ch]; if (!cur || !chip.keyed[ch]) continue;
-        var st = oplState(chip, ch), id = chip.chip + ' · FM ' + (ch + 1);
-        if (Math.abs(st.n - cur.n) > 0.02 && st.n > 0) { REC.push({ c: id, t: col.ft, k: 'pitch', n: st.n }); cur.n = st.n; }
-        if (Math.abs(st.v - cur.v) > 0.01) { REC.push({ c: id, t: col.ft, k: 'vol', v: st.v }); cur.v = st.v; }
-        if (st.pan !== cur.pan) { REC.push({ c: id, t: col.ft, k: 'pan', pan: st.pan }); cur.pan = st.pan; }
+      if (REC && chip.mcur[ch]) {
+        // soltura (RR) trocada junto com o KEY OFF (52xy na linha do OFF)
+        if (chip.mpk && chip.mpk[ch]) {
+          var pk = oplPk(chip, oplSnapN(chip, ch)), old = chip.mpk[ch], pe = null;
+          for (var kk in pk) if (pk[kk] !== old[kk] && (kk & 0xFF) === 0x52) { chip.pend = chip.pend || []; pe = pe || chip.pend[ch] || (chip.pend[ch] = { t: t, d: {} }); pe.d[kk] = pk[kk]; }
+          if (pe) chip.mpk[ch] = pk;
+        }
+        REC.push({ c: chip.chip + ' · ' + oplLabel(chip, ch), t: t, k: 'off' }); chip.mcur[ch] = null; (chip.relT || (chip.relT = []))[ch] = t;
       }
     }
-    function oplDrums(chip, bits) { // modo ritmo: cada peça que acabou de bater vira uma nota de bateria
-      var rising = bits & ~chip.rhy; chip.rhy = bits;
-      if (!REC || !rising) return;
-      var id = chip.chip + ' · Bateria';
-      if (!chip.drumSeen) { chip.drumSeen = true; mchan(id, chip.chip, 'Bateria', 'noise'); }
-      OPL_DRUM.forEach(function (d) { if (rising & d[0]) { REC.push({ c: id, t: t, k: 'on', n: d[1], v: 0.9, pan: 64, noise: { ck: 'drum', d: d[1] } }); REC.push({ c: id, t: t + 2205, k: 'off' }); } });
+    function oplFrame(chip) {
+      // (a mudança vista neste quadro aconteceu na última escrita do chip dentro dele, como no OPN)
+      var ts = chip.lastW != null && chip.lastW >= (col.pft != null ? col.pft : col.ft - FRAME) && chip.lastW < col.ft ? chip.lastW : col.ft;
+      if (ts < col.ft) pcmOutOfOrder = true;
+      // mudanças de parâmetro esperando 1 quadro: se vier KEY ON nesse meio-tempo, eram do instrumento da próxima nota
+      if (chip.pend) for (var pc = 0; pc < chip.pend.length; pc++) {
+        var pd = chip.pend[pc]; if (!pd || col.ft - (pd.tf != null ? pd.tf : pd.t) < FRAME) continue;
+        var pid = chip.chip + ' · ' + oplLabel(chip, pc);
+        for (var pkk in pd.d) REC.push({ c: pid, t: pd.t, k: 'fx', fx: +pkk, v: pd.d[pkk] });
+        pcmOutOfOrder = true; chip.pend[pc] = null;
+      }
+      var nAll = chip.nch + 5;
+      for (var ch = 0; ch < nAll; ch++) {
+        var cur = chip.mcur[ch];
+        // soltura: parâmetros trocados com a nota anterior ainda soando depois do KEY OFF (até 2 s)
+        if (!cur && chip.mpk && chip.mpk[ch] && chip.relT && chip.relT[ch] != null && col.ft - chip.relT[ch] < 88200) {
+          var rsn = oplSnapN(chip, ch);
+          if (oplCore(chip, rsn) === chip.mcore[ch]) {
+            var rpk = oplPk(chip, rsn), rold = chip.mpk[ch], rdif = null;
+            for (var rk in rpk) if (rpk[rk] !== rold[rk]) (rdif || (rdif = {}))[rk] = rpk[rk];
+            if (rdif) {
+              chip.mpk[ch] = rpk; chip.pend = chip.pend || [];
+              var rpe = chip.pend[ch] || (chip.pend[ch] = { t: ts, tf: col.ft, d: {} });
+              for (rk in rdif) rpe.d[rk] = rdif[rk];
+            }
+          }
+        }
+        if (!cur) continue;
+        var st = oplState(chip, ch), id = chip.chip + ' · ' + oplLabel(chip, ch);
+        // RG: altura/volume escritos logo depois do KEY ON, no mesmo quadro (o OPLL tem o KEY ON no mesmo registrador do
+        // bloco: o jogo liga a nota e só depois escreve o F-num baixo e o volume — Columns do MSX): são da nota
+        var oeS = chip.onEv && chip.onEv[ch], same = oeS && oeS.c === id && oeS.t >= (col.pft != null ? col.pft : col.ft - FRAME) && !cur.moved;
+        if (Math.abs(st.n - cur.n) > 0.02 && st.f > 0) { if (same) { oeS.n = st.n; oeS.fn = st.fn; oeS.blk = st.blk; } else { REC.push({ c: id, t: ts, k: 'pitch', n: st.n }); cur.moved = 1; } cur.n = st.n; }   // (abaixo do MIDI 0 também)
+        // (nota que começa calada — volume mínimo — e ganha volume no quadro seguinte: o volume é da nota; Columns liga a
+        // nota com o volume 15 e só depois põe o volume)
+        var silent0 = oeS && oeS.c === id && !cur.moved && cur.tl === (chip.kind === 'opll' ? 15 : 63) && oeS.t >= (col.pft != null ? col.pft : col.ft - FRAME) - FRAME * 1.05;
+        if (st.tl !== cur.tl) { if (same || silent0) oeS.v = st.v; else { REC.push({ c: id, t: ts, k: 'vol', v: st.v }); cur.moved = 1; } cur.v = st.v; cur.tl = st.tl; }
+        if (st.pan !== cur.pan || st.mute !== cur.mute) { REC.push({ c: id, t: ts, k: 'pan', pan: st.pan, mute: st.mute }); cur.pan = st.pan; cur.mute = st.mute; }
+        if (chip.mpk && chip.mpk[ch]) {
+          oplLfo(chip, id, ts);
+          var sn = oplSnapN(chip, ch), core = oplCore(chip, sn), oe = chip.onEv && chip.onEv[ch];
+          var pk = oplPk(chip, sn), old = chip.mpk[ch], dif = null;
+          for (var kk in pk) if (pk[kk] !== old[kk]) (dif || (dif = {}))[kk] = pk[kk];
+          // parâmetro trocado logo depois do KEY ON (até 15 ms): é o instrumento da nota
+          if ((dif || core !== chip.mcore[ch]) && oe && oe.c === id && ts - oe.t < 661 && !(chip.pend && chip.pend[ch])) {
+            oe.tb = oplTimbre(chip, ch, sn); oe.fxBase = pk; chip.mpk[ch] = pk; chip.mcore[ch] = core; dif = null;
+          } else if (core !== chip.mcore[ch]) {
+            // algoritmo (ou 4 operadores, meia onda, sustentar do OPLL) trocado: instrumento novo sem ataque
+            REC.push({ c: id, t: ts, k: 'swap', n: st.n, tb: oplTimbre(chip, ch, sn) });
+            chip.mpk[ch] = pk; chip.mcore[ch] = core; dif = null; if (chip.pend) chip.pend[ch] = null; pcmOutOfOrder = true;
+          }
+          if (dif) {
+            chip.mpk[ch] = pk; chip.pend = chip.pend || [];
+            var pe = chip.pend[ch] || (chip.pend[ch] = { t: ts, tf: col.ft, d: {} });
+            for (kk in dif) pe.d[kk] = dif[kk];
+          }
+        }
+      }
+    }
+    // modo ritmo ligado/desligado: 18xx do Furnace (o sistema com bateria começa ligado). RG: muitos jogos escrevem 0 no
+    // registrador do ritmo entre as batidas (Double Dragon do Master System: desliga o modo e liga de novo a cada batida)
+    // — só vira 1800 quando os canais 7-9 tocam nota com o modo desligado; vai para o REC no fim, se a bateria tocou
+    function oplRhythm(chip, on) {
+      on = on ? 1 : 0;
+      if ((chip.rhyOn || 0) === on) return;
+      chip.rhyOn = on;
+      if (!on) chip.rhyOffT = t;
+      else if (chip.rhyFur === 0) { (chip.rhyTog || (chip.rhyTog = [])).push({ t: t, v: 1 }); chip.rhyFur = 1; }
+      // canais 7-9 e a bateria trocam de papel: fecha o que estava tocando
+      for (var c = 6; c < 9; c++) if (chip.keyed[c]) { oplOff(chip, c); chip.keyed[c] = 0; }
+      for (var k = 0; k < 5; k++) if (chip.mcur[chip.nch + k]) oplOff(chip, chip.nch + k);
+      chip.rhy = 0;
+    }
+    // nota melódica nos canais 7-9 com o modo ritmo desligado: no Furnace precisa do 1800
+    function oplMel69(chip) {
+      if (chip.rhyFur === 0) return;
+      chip.rhyFur = 0; (chip.rhyTog || (chip.rhyTog = [])).push({ t: chip.rhyOffT || 0, v: 0 });
+    }
+    function oplDrums(chip, bits) { // modo ritmo: cada peça que bateu vira uma nota no canal dela; a que soltou, OFF
+      var prev = chip.rhy || 0; chip.rhy = bits;
+      if (!REC) return;
+      for (var k = 0; k < 5; k++) {
+        var b = OPLD_BIT[k], ch = chip.nch + k;
+        if ((bits & b) && !(prev & b)) oplKey(chip, ch);
+        else if (!(bits & b) && (prev & b)) oplOff(chip, ch);
+      }
     }
     function oplWrite(chip, port, a, d) {
-      chip.used = true;
-      var R = chip.regs[port], old = R[a]; R[a] = d;
+      chip.used = true; chip.lastW = t;
+      var R = chip.regs[port]; R[a] = d;
       if (chip.kind === 'opll') {
-        if (a === 0x0E) { oplDrums(chip, (d & 0x20) ? d & 31 : 0); return; }
+        if (a === 0x0E) { oplRhythm(chip, d & 0x20); oplDrums(chip, (d & 0x20) ? d & 31 : 0); return; }
         if (a >= 0x20 && a <= 0x28) {
           var ch = a - 0x20, on = (d >> 4) & 1;
           if ((R[0x0E] & 0x20) && ch >= 6) return; // canais 7-9 viram bateria no modo ritmo
+          if (on && ch >= 6) oplMel69(chip);
           if (on && !chip.keyed[ch]) oplKey(chip, ch);
           if (!on && chip.keyed[ch]) oplOff(chip, ch);
           chip.keyed[ch] = on;
         }
         return;
       }
-      if (port === 0 && a === 0xBD) { oplDrums(chip, (d & 0x20) ? d & 31 : 0); return; }
+      if (port === 0 && a === 0xBD) { oplRhythm(chip, d & 0x20); oplDrums(chip, (d & 0x20) ? d & 31 : 0); return; }
       if (a >= 0xB0 && a <= 0xB8) {
         var c = a - 0xB0, ch2 = c + port * 9, on2 = (d >> 5) & 1;
         if (ch2 >= chip.nch) return;
         if (port === 0 && (chip.regs[0][0xBD] & 0x20) && c >= 6) return;
         var p4 = opl4of(chip, ch2);
         if (p4 >= 0 && p4 !== ch2) return;    // 2ª metade de um par de 4 operadores: quem manda é o 1º canal
+        if (on2 && port === 0 && c >= 6) oplMel69(chip);
         if (on2 && !chip.keyed[ch2]) oplKey(chip, ch2);
         if (!on2 && chip.keyed[ch2]) oplOff(chip, ch2);
         chip.keyed[ch2] = on2;
       }
+    }
+    // fim da música: as trocas do modo ritmo entram como 18xx se a bateria tocou (e 1800 no começo se os canais 7-9
+    // tocaram notas antes do modo ritmo ligar)
+    function oplRhyEnd(chip) {
+      if (!REC || !chip.drumSeen || !chip.rhyTog) return;
+      var id = chip.chip + ' · Bateria BD';
+      chip.rhyTog.forEach(function (x) { REC.push({ c: id, t: x.t, k: 'fx', fx: 0x18, v: x.v, g: 1 }); });
+      pcmOutOfOrder = true;
     }
     var opl = {};
     if (clk.ym3812) opl.ym3812 = new OPLChip('opl2', 'YM3812', clk.ym3812, 9);
@@ -4670,7 +4834,7 @@ var RGVGM = (function () {
     dacEnd();
     if (REC) {
       for (var fk2 in fm) for (var ch2 = 0; ch2 < fm[fk2].nch; ch2++) fmOff(fm[fk2], ch2);
-      for (var ok2 in opl) for (var ch3 = 0; ch3 < opl[ok2].nch; ch3++) oplOff(opl[ok2], ch3);
+      for (var ok2 in opl) { for (var ch3 = 0; ch3 < opl[ok2].nch + 5; ch3++) oplOff(opl[ok2], ch3); oplRhyEnd(opl[ok2]); }
       if (upd && upd.buf) updFlush();
       if (opx) Object.keys(opx.rec).forEach(function (k) { opxOff(opx.rec[k]); });
       pcmChans.forEach(function (c) { c.keyOff(); });
@@ -5529,11 +5693,12 @@ var RGMIDI = (function () {
   // nOff: soma na nota MIDI para virar a nota do Furnace (0 = C-5); vmax/vol: coluna de volume; ins: tipo do instrumento
   function linV(m) { return function (v) { return Math.max(0, Math.min(m, Math.round(v * m))); }; }
   function dbV(m, step) { return function (v) { return Math.max(0, Math.min(m, m - Math.round(dB(v) / step))); }; }
+  // (RG: OPL/OPLL: lowNote = deslize abaixo do MIDI 0 continua — ida e volta do OPL2 a 250 Hz, bateria descendo até o fim)
   var FAM = {
     fm:    { ins: 'fm', it: 1, nOff: 48, vmax: 127, vol: fmVol, pan: 'fm' },
     opm:   { ins: 'fm', it: 33, nOff: 48, vmax: 127, vol: fmVol, pan: 'fm' },
-    opl:   { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75), pan: null },
-    opll:  { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3), pan: null },
+    opl:   { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75), pan: null, lowNote: 1 },
+    opll:  { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3), pan: null, lowNote: 1 },
     // early: 0 — o Furnace atual escreve o SN no mesmo tique da nota e o leitor registra a nota na hora certa; adiantar um
     // quadro deixava todas as notas do PSG 1 tique antes (ida e volta do Mega Drive: 17 ms a 60 Hz, arpejo fora de fase a 250 Hz)
     sn:    { ins: 'psg', it: 0, nOff: 24, vmax: 15, vol: snVol, early: 0 },
@@ -5559,8 +5724,10 @@ var RGMIDI = (function () {
     c64:   { ins: 'psg', it: 3, nOff: 48, vmax: 15, vol: function () { return -1; }, c64: 1 },   // C64: volume é do chip todo; o envelope vem do ADSR
     dac:   { ins: 'smp', it: 4, nOff: 48, vmax: 127, vol: fmVol },
     rhythm:{ ins: 'rhythm', it: 37, nOff: 48, vmax: 31, vol: dbV(31, 0.75), pan: 'fm' },   // pan liga/desliga por lado (08xy)
-    oplDrum:  { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75) },
-    opllDrum: { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3) }
+    oplDrum:  { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75), lowNote: 1 },
+    opl3:  { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75), pan: 'fm', lowNote: 1 },
+    oplDrum3: { ins: 'opl', it: 14, nOff: 48, vmax: 63, vol: dbV(63, 0.75), pan: 'fm', lowNote: 1 },
+    opllDrum: { ins: 'opl', it: 13, nOff: 48, vmax: 15, vol: dbV(15, 3), lowNote: 1 }
   };
   // canais de sample: tipo de instrumento do chip, volume máximo e se o chip toca numa taxa fixa (o sample é refeito nessa taxa)
   function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : opt.pan === 'fm' ? 'fm' : 'pcm') : null, psx: !!opt.psx, raw20: !!opt.raw20, lowNote: !!opt.lowNote }; }
@@ -5633,21 +5800,30 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
           at: function (l) { var m = /SSG ([ABC])/.exec(l); if (m) return 4 + 'ABC'.indexOf(m[1]); if (/ADPCM-A/.test(l)) return 6 + numOf(l); if (/ADPCM-B/.test(l)) return 13; return { 2: 0, 3: 1, 5: 2, 6: 3 }[numOf(l)]; } };
       }
       case 'YM2413': case 'YM3526': case 'YM3812': case 'Y8950': case 'YMF262': {
-        var dr = has(/Bateria/), opll = base === 'YM2413', n = base === 'YMF262' ? 18 : 9, f = opll ? 'opll' : 'opl';
+        var dr = has(/Bateria/), opll = base === 'YM2413', o3 = base === 'YMF262', n = o3 ? 18 : 9, f = opll ? 'opll' : o3 ? 'opl3' : 'opl', fd = opll ? 'opllDrum' : o3 ? 'oplDrum3' : 'oplDrum';
         var id = { YM2413: [0x89, 0xa7], YM3526: [0x8f, 0xa2], YM3812: [0x90, 0xa3], Y8950: [0xb2, 0xb3], YMF262: [0x91, 0xa4] }[base][dr ? 1 : 0];
+        // RG: OPL3 no Furnace: canais na ordem dos pares de 4 operadores (1, 4, 2, 5, 3, 6 de cada metade do chip), depois
+        // 7-9 da 2ª metade e por fim 7-9 da 1ª (que viram a bateria); a bateria fica nos 5 últimos (antes ia no meio)
+        var FUR3 = [0, 2, 4, 1, 3, 5, 15, 16, 17, 6, 8, 10, 7, 9, 11, 12, 13, 14];
         var nm = n - (dr ? 3 : 0), list = seq(nm, 'FM', 'F', f);
-        if (dr) list = list.concat(opll ? [['Kick', 'BD', 'opllDrum'], ['Snare', 'SD', 'opllDrum'], ['Tom', 'TM', 'opllDrum'], ['Top', 'TP', 'opllDrum'], ['HiHat', 'HH', 'opllDrum']]
-          : [['Kick/FM 7', 'BD', 'oplDrum'], ['Snare', 'SD', 'oplDrum'], ['Tom', 'TM', 'oplDrum'], ['Top', 'TP', 'oplDrum'], ['HiHat', 'HH', 'oplDrum']]);
-        if (base === 'YMF262' && dr) list = seq(6, 'FM', 'F', f).concat(list.slice(6, 11), seq(9, 'FM', 'F', f).map(function (x, i) { return ['FM ' + (10 + i), 'F' + (10 + i), f]; }));
+        if (o3) list = seq(nm, 'FM', 'F', f).map(function (x, i) { return [i < 12 && !(i & 1) ? '4OP ' + (i + 1) : 'FM ' + (i + 1), '' + (i + 1), f]; });
+        if (dr) list = list.concat(opll ? [['Kick', 'BD', fd], ['Snare', 'SD', fd], ['Tom', 'TM', fd], ['Top', 'TP', fd], ['HiHat', 'HH', fd]]
+          : [['Kick/FM ' + (nm + 1), 'BD', fd], ['Snare', 'SD', fd], ['Tom', 'TM', fd], ['Top', 'TP', fd], ['HiHat', 'HH', fd]]);
         if (base === 'Y8950') list.push(['ADPCM', 'P', pcmFam(38, 255)]);
-        var drum0 = base === 'YMF262' && dr ? 6 : nm;
-        return { id: id, name: base + (dr ? ' ' + tr('com bateria', 'with drums') : ''), ch: chans(list),
+        var drum0 = nm, DRK = { BD: 0, SD: 1, TOM: 2, TC: 3, HH: 4 };
+        // RG: relógio do chip (customClock) e a conta de altura do Furnace (tabela + F-num/bloco), para a nota e o E5 darem
+        // o F-num original exato (o OPLL só tem 9 bits: antes ficava até 8 cents fora)
+        var okey = { YM2413: 'ym2413', YM3526: 'ym3526', YM3812: 'ym3812', Y8950: 'y8950', YMF262: 'ymf262' }[base], odef = o3 ? 14318180 : 3579545, ock = ckVal(okey, odef);
+        var oinf = opll ? { ck: ock, div: 1180068, max: 0xffff, cnum: 343, fmax: 0x1ff, want: 524288 * 72 / ock } : { ck: ock, div: o3 ? 32768 * 288 : 32768 * 72, max: 0x1ffff, cnum: 686, fmax: 0x3ff, want: 1048576 * (o3 ? 288 : 72) / ock };
+        return { id: id, name: base + (dr ? ' ' + tr('com bateria', 'with drums') : ''), flags: ckFlag(okey, odef), opl: oinf, ch: chans(list),
           at: function (l, e) {
             if (/ADPCM/.test(l)) return list.length - 1;
+            var md = /Bateria (BD|SD|TOM|TC|HH)/.exec(l);
+            if (md) return dr ? drum0 + DRK[md[1]] : null;
             if (/Bateria/.test(l)) { var k = e && e.noise ? DRUM_OPL[e.noise.d] : null; return drum0 + (k == null ? 0 : k); }
-            var c = numOf(l) - 1; if (dr && c >= 6 && c < 9) return null;   // canais 7-9 viram bateria no modo ritmo
-            if (base === 'YMF262' && dr && c >= 9) return c + 2;
-            return c;
+            // (canais 7-9 com o modo ritmo desligado, 1800: no Furnace são os 3 primeiros da bateria)
+            var c = numOf(l) - 1;
+            return o3 ? FUR3[c] : c;
           } };
       }
       case 'YMF278B': return { id: 0xae, name: 'YMF278B (OPL4)', ch: chans(seq(18, 'FM', 'F', 'opl').concat(seq(24, 'PCM', 'P', pcmFam(28, 127, { pan: 1 })))),
@@ -5768,7 +5944,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     function addSys(def, chipName) {
       if (L.sys.length >= 32 || L.names.length + def.ch.length > 128) return null;
       var base = L.names.length;
-      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', ayR: def.ayR || 0, fm: def.fm || null, key: chipName ? chipName.replace(/ #2$/, '') : 'reserva' });
+      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', ayR: def.ayR || 0, fm: def.fm || null, opl: def.opl || null, key: chipName ? chipName.replace(/ #2$/, '') : 'reserva' });
       def.ch.forEach(function (c) { L.names.push(c.n + (chipName && / #2$/.test(chipName) ? ' #2' : '')); L.shorts.push(c.s); L.fam.push(typeof c.f === 'string' ? FAM[c.f] : c.f); });
       return base;
     }
@@ -5875,9 +6051,11 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       var ord = n4 ? [0, 2, 1, 3] : [0, 1], en2 = 0;
       ord.forEach(function (m, i) { if (!t.ops[m].off) en2 |= 16 << i; });
       w.c(en2 | (n4 ? 4 : 2));
-      w.c(((t.alg & (n4 ? 3 : 1)) << 4) | (t.fb & 7));
-      w.c(0);
-      w.c((n4 ? 32 : 0) | (opll && t.opllInst ? t.opllInst & 31 : 0)); w.c(0);
+      // (OPLL: o "algoritmo" é o sustentar do canal; ams = meia onda do modulador (DM), fms = da portadora (DC);
+      // bateria = instrumento 16)
+      w.c(((opll ? (t.sus ? 1 : 0) : t.alg & (n4 ? 3 : 1)) << 4) | (t.fb & 7));
+      w.c(opll ? ((t.ops[0].ws & 1) << 3) | (t.ops[1].ws & 1) : 0);
+      w.c((n4 ? 32 : 0) | (opll && t.opllInst ? t.opllInst & 31 : 0)); w.c(x.blk || 0);   // (bloco fixo: 0 = automático, 1-8 = bloco 0-7)
       ord.forEach(function (m) {
         var o = t.ops[m];
         w.c((o.ksr ? 128 : 0) | (o.mul & 15));
@@ -6470,7 +6648,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         return { data: d, brr: brr, rate: rate, c4: c4, loop: loop, lmode: md ? md.lmode : 0, pcm8: md && md.pcm8 && !fam.fixed, name: (t.chip || '') + ' ' + (t.base == null ? tr('bateria', 'drum') : tr('sample', 'sample')) + ' ' + (smpList.length + 1) };
       });
     }
-    function insFor(t, fam, chIdx) {
+    function insFor(t, fam, chIdx, fixBlk) {
       if (!t && fam === FAM.oplDrum) t = DEF_OPL;
       if (!t && fam === FAM.opllDrum) t = DEF_OPLL;
       if (!t) return null;
@@ -6520,8 +6698,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       }
       if (fam.ins === 'opl') {
         if (t.type !== 'opl') return null;
-        key = 'o' + fam.it + '|' + JSON.stringify([t.alg, t.fb, t.four, t.ops]);
-        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor('FM', t), x: { it: fam.it } }); }
+        key = 'o' + fam.it + '|' + JSON.stringify([t.alg, t.fb, t.four, t.ops, t.opllInst || 0, t.sus || 0, t.drum == null ? -1 : t.drum]) + (fixBlk ? '|b' + fixBlk : '');
+        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor('FM', t) + (fixBlk ? ' (' + tr('bloco ', 'block ') + (fixBlk - 1) + ')' : ''), x: { it: fam.it, blk: fixBlk || 0 } }); }
         return insBy[key];
       }
       // PSG
@@ -6545,11 +6723,21 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       hitSmp[id] = insList.length; insList.push({ t: null, name: tr('Bateria ', 'Drum ') + (cnt.dac = (cnt.dac || 0) + 1), x: { kind: 'smp', it: 4, smp: si } });
       return hitSmp[id];
     }
+    // RG: OPL/OPLL: o Furnace escolhe o bloco pelo tamanho da frequência (F-num entre 343 e 685 no OPL, 171 e 342 no
+    // OPLL); um F-num original acima disso e ímpar não cabe (perde o último bit: até 5 cents no OPLL, 2,5 no OPL — Doom,
+    // Phantasy Star). Nessas notas o instrumento leva o bloco original fixo (campo "block" do instrumento)
+    var oplSysOf = []; L.sys.forEach(function (sy) { for (var k = 0; k < sy.n; k++) oplSysOf.push(sy.opl || null); });
+    function oplFixBlk(c, e) {
+      var o = oplSysOf[c]; if (!o || e.fn == null || !e.fn || L.fam[c].ins !== 'opl' || opts.rowMode === 'editar') return 0;
+      var v = e.fn * Math.pow(2, e.blk), k = Math.floor(v / o.cnum); if (k > 0) { var nb = 0; while (k) { nb++; k >>= 1; } k = nb; } if (k > 7) k = 7;
+      var fn = Math.floor(v / Math.pow(2, k));
+      return fn <= o.fmax && fn * Math.pow(2, k) === v ? 0 : e.blk + 1;
+    }
     // instrumento de cada nota (na ordem do tempo)
     for (c = 0; c < L.chans; c++) per[c].forEach(function (x) {
       var e = x.e;
       if (e.k === 'hit') x.ins = hitIns(e.id);
-      else if (e.k === 'on' || e.k === 'swap') x.ins = insFor(e.tb, L.fam[c], c);
+      else if (e.k === 'on' || e.k === 'swap') { x.fixBlk = oplFixBlk(c, e); x.ins = insFor(e.tb, L.fam[c], c, x.fixBlk); }
     });
     if (smpList.length > 255) throw new Error(tr('Samples demais para um módulo (', 'Too many samples for one module (') + smpList.length + ').');
     if (insList.length > 255) {
@@ -7030,7 +7218,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // contrário, para dar a frequência original (antes ficava 1-3 cents fora em toda música de Mega Drive)
     var fmOn = false, chSys = [];
     var chAyR = [], chFm = [];
-    L.sys.forEach(function (sy) { for (var k = 0; k < sy.n; k++) { chSys.push(sy.id); chAyR.push(sy.ayR || 0); chFm.push(sy.fm || null); } });
+    var chOpl = [];
+    L.sys.forEach(function (sy) { for (var k = 0; k < sy.n; k++) { chSys.push(sy.id); chAyR.push(sy.ayR || 0); chFm.push(sy.fm || null); chOpl.push(sy.opl || null); } });
     // (o mesmo vale para o FM do YM2203, YM2608 e YM2610: muda só o relógio e a base do Furnace — 4720270 no YM2203)
     var fmCk = 315000000 / 88 * 15 / 7, fmFb = 9437184, fmPre = 144;
     function fmOut(off) {
@@ -7044,9 +7233,38 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       if (bf > bt) { while (blk < 7 && bf > bt) { bf >>= 1; blk++; } if (bf > 2047) bf = 2047; }
       return bf * Math.pow(2, blk);
     }
+    // RG: OPL/OPLL: o Furnace tira a frequência linear (F-num << bloco) da tabela (DivPitchTable no modo frequência:
+    // 12 notas numa oitava alta, deslocadas com arredondamento e interpoladas pelo E5), escolhe o bloco pelo tamanho
+    // (bloco = bits de freq/686, ou /343 no OPLL) e trunca o F-num. A nota e o E5 saem da mesma conta ao contrário
+    var oplTabs = {}, oplOn = null;
+    function oplTab(o) {
+      var key = o.ck + ':' + o.div; if (oplTabs[key]) return oplTabs[key];
+      var sh = 14, i, p = [], d = [], r = o.div / o.ck;
+      while (sh > 0) { if (Math.round(440 * Math.pow(2, ((sh - 5) * 12 + 3) / 12) * r) <= o.max) break; sh--; }
+      for (i = 0; i <= 12; i++) p.push(Math.round(440 * Math.pow(2, (i + (sh - 5) * 12 + 3) / 12) * r));
+      for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
+      return (oplTabs[key] = { p: p, d: d, sh: sh });
+    }
+    function oplOut(o, off) {
+      var T = oplTab(o), co = Math.max(0, off >> 7), fi = off & 127, ix = co % 12, oc = T.sh - Math.floor(co / 12), r = T.p[ix], d = T.d[ix], v;
+      if (oc > 0) { r = (r >> oc) + ((r >> (oc - 1)) & 1); d = (d >> oc) + ((d >> (oc - 1)) & 1); }
+      v = oc < 0 ? o.max : r + ((d * fi) >> 7);
+      if (v < 0) v = 0; if (v > o.max) v = o.max;
+      var blk = Math.floor(v / o.cnum); if (blk > 0) { var nb = 0; while (blk) { nb++; blk >>= 1; } blk = nb; } if (blk > 7) blk = 7;
+      if (st.oplBlk) blk = st.oplBlk - 1;
+      var fn = v >> blk; if (fn > o.fmax) fn = o.fmax;
+      return fn * Math.pow(2, blk);
+    }
     var splitPitch0 = splitPitch;
     splitPitch = function (n) {
       var q = splitPitch0(n);
+      if (oplOn && isFinite(n) && !(typeof self !== 'undefined' && self.RG_NOPTAB)) {
+        var wantO = 440 * Math.pow(2, (n - 69) / 12) * oplOn.want, offO = ((q.b + st.nOff) << 7) + q.f, bO = offO, bE = 1e9;
+        for (var oo2 = offO - 64; oo2 <= offO + 64; oo2++) { var eO = Math.abs(oplOut(oplOn, oo2) / wantO - 1) * 1e6 + Math.abs(oo2 - offO) * 1e-3; if (eO < bE) { bE = eO; bO = oo2; } }
+        var bq = Math.round((bO - ((q.b + st.nOff) << 7)) / 128), fq = bO - ((q.b + bq + st.nOff) << 7);
+        if (fq >= -127 && fq <= 127) return { b: q.b + bq, f: fq };
+        return q;
+      }
       if (fmOn && !(typeof self !== 'undefined' && self.RG_NOFMTAB)) {
         var wantF = 440 * Math.pow(2, (n - 69) / 12) * 2097152 * fmPre / fmCk, off0 = ((q.b + st.nOff) << 7) + q.f, bo = off0, be2 = 1e9;
         for (var oo = off0 - 12; oo <= off0 + 12; oo++) { var ev2 = Math.abs(fmOut(oo) / wantF - 1) * 1e6 + Math.abs(oo - off0) * 1e-3; if (ev2 < be2) { be2 = ev2; bo = oo; } }
@@ -7097,6 +7315,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       splitExact = isPCM;
       snesOn = F.pan === 'lr' && !F.raw20; /* (a tabela de altura do S-DSP não vale para o SegaPCM) */ snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
       fmOn = F === FAM.fm && (chSys[c] === 0x83 || chSys[c] === 0xa0 || !!chFm[c]);
+      oplOn = F.ins === 'opl' ? chOpl[c] : null;
       if (fmOn) { var fc = chFm[c] || { ck: 315000000 / 88 * 15 / 7, fb: 9437184, pre: 144 }; fmCk = fc.ck; fmFb = fc.fb; fmPre = fc.pre; }
       ayR = F === FAM.ay ? (chAyR[c] || AY_R[chSys[c]] || 0) : 0;
       var isAY = F === FAM.ay || F === FAM.ay8930;
@@ -7111,7 +7330,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         var P = pos(F.early && x.f > 0 ? x.f - 1 : x.f);
         if (P.r > lastRow) return;
         var l = rows.get(P.r); if (!l) rows.set(P.r, l = []);
-        l.push({ e: x.e, d: P.d, ins: x.ins, f: x.f });
+        l.push({ e: x.e, d: P.d, ins: x.ins, f: x.f, fixBlk: x.fixBlk });
       });
       var keys = Array.from(rows.keys()).sort(function (a, b) { return a - b; });
       var carry = { pitch: null, vol: null };
@@ -7152,6 +7371,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
           if (e.k === 'on' || e.k === 'hit') {
             lastOffC = false;   // ataque depois do OFF no mesmo quadro: o OFF não vai para a linha seguinte
             if (x.ins == null) return;   // timbre que este canal não aceita
+            st.oplBlk = x.fixBlk || 0;   // (OPL: bloco fixo da nota)
             // vibrato do driver recomeça a cada nota (normalmente com atraso): para na nota nova, o evento 'vib' religa
             if (st.vib) { cl.fx[0x04] = 0; st.vib = 0; }
             var n, ins = x.ins, vol = -1, fixedNoise = false, drum = false;
@@ -7246,7 +7466,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
               // (antes o OFF sumia e a nota seguia soando; ida e volta do PSF a 120 Hz, fim do vibrato largo)
               cl.note = 180; cl.d = d; if (d) cl.fx[0xED] = d; else delete cl.fx[0xED];
             } else if (seenOn || (cl.note != null && cl.note !== 180)) {
-              if (d > (cl.d || 0)) cl.fx[0xEC] = d; // acaba dentro da mesma linha
+              if (d > (cl.d || 0)) cl.fx[0xEC] = d - (cl.d || 0); // acaba dentro da mesma linha (RG: o Furnace conta o EC depois do atraso ED da linha — Doom, notas curtas 43 ms mais longas)
               // nota mais curta que o que a linha resolve (KEY ON e OFF no mesmo quadro: Thunder Force IV solta 15 ms depois
               // do ataque e deixa a soltura soar): o OFF vai para a linha seguinte (antes sumia e a nota ficava presa)
               else lastOffC = true;
@@ -7286,7 +7506,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
             if (x.ins == null || seenOn) return;
             var sm1 = insList[x.ins] && insList[x.ins].x.smp != null ? smpList[insList[x.ins].x.smp] : null;
             if (sm1 && F.pan === 'lr') { snesC4Real = sm1.c4 || sm1.rate; snesC4 = Math.round(snesC4Real * 8363 / 8372); }
-            var psw = splitPitch(e.n + st.add);
+            st.oplBlk = x.fixBlk || 0; var psw = splitPitch(e.n + st.add);
             if (!st.leg) { cl.fx[0xEA] = 0xFF; st.leg = true; }
             cl.ins = x.ins; cl.note = clampNote(psw.b + st.nOff); st.note = psw.b;
             if (psw.f !== st.fine) { cl.fx[0xE5] = 0x80 + psw.f; st.fine = psw.f; }
