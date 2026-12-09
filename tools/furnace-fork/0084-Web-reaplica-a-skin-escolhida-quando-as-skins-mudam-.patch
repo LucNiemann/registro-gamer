@@ -1,0 +1,46 @@
+From 1704b834a36d396ea192d49d66f5f19659ea6126 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 21:19:56 -0300
+Subject: [PATCH 84/84] =?UTF-8?q?Web:=20reaplica=20a=20skin=20escolhida=20?=
+ =?UTF-8?q?quando=20as=20skins=20mudam=20de=20vers=C3=A3o=20(cores=20antig?=
+ =?UTF-8?q?as=20ficavam=20guardadas=20no=20navegador)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/gui/gui.cpp | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/gui/gui.cpp b/src/gui/gui.cpp
+index e674d5c..2290258 100644
+--- a/src/gui/gui.cpp
++++ b/src/gui/gui.cpp
+@@ -66,6 +66,8 @@ EM_ASYNC_JS(void, rgWebWaitFrame, (), { await new Promise(function (r) { request
+ #ifdef __EMSCRIPTEN__
+ void rgWebSyncConfigNow();
+ #endif
++// RG: aumentar quando as cores/fontes de alguma skin mudarem (o navegador reaplica a skin escolhida)
++#define RG_SKIN_VER 2
+ #define MOBILE_LAYOUT_INI "/mobileLayout.ini"
+ #define BACKUPS_DIR "/backups"
+ #endif
+@@ -9414,9 +9416,14 @@ void FurnaceGUI::syncState() {
+   // RG: a página manda a skin guardada no navegador (vale também para o Studio); aplica se for outra
+   {
+     String cur=rgCurrentSkin();
++    bool asked=false;
+     for (int i=0; i<rgSkinCount(); i++) {
+-      if (rgWebSkinIs(rgSkinId(i)) && cur!=rgSkinId(i)) rgRequestSkin(rgSkinId(i));
++      if (rgWebSkinIs(rgSkinId(i)) && cur!=rgSkinId(i)) { rgRequestSkin(rgSkinId(i)); asked=true; }
+     }
++    // as cores da skin ficam guardadas nas configurações: quando uma versão nova muda as cores de uma skin, o navegador
++    // que já tinha o Tracker continuava com as antigas (misturadas). Versão nova das skins: aplica de novo uma vez.
++    if (!asked && e->getConfInt("rgSkinVer",0)!=RG_SKIN_VER) rgRequestSkin(cur);
++    e->setConf("rgSkinVer",RG_SKIN_VER);
+   }
+ #endif
+ #ifdef __EMSCRIPTEN__
+-- 
+2.43.0
+
