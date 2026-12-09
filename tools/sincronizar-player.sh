@@ -1,0 +1,24 @@
+#!/bin/sh
+# Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+# GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+# Copia o Chiptune Player (motor + gadget) para o repositório próprio dele, github.com/LucNiemann/chiptune-player.
+# Uso: sh tools/sincronizar-player.sh /caminho/do/chiptune-player [/caminho/do/gadget-chiptune-player.html]
+# O blog continua carregando o Player daqui (registro-gamer/chiptune-player); o outro repositório é a casa do código.
+set -e
+R="$(cd "$(dirname "$0")/.." && pwd)"; D="$1"; G="$2"
+[ -d "$D/.git" ] || { echo "uso: $0 repositorio-do-player [gadget.html]"; exit 1; }
+P="$R/chiptune-player"
+mkdir -p "$D/player/icones" "$D/player/soundfonts" "$D/player/art" "$D/gadget"
+for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-audiodec.js rg-audiodec.wasm \
+         rg-furnace.js rg-furnace.wasm furnace.js furnace.wasm rg-ssf.js rg-ssf.wasm rg-snsf.js rg-snsf.wasm \
+         libopenmpt.js scriptprocessor_player.min.js ahx.js asap.js \
+         backend_ds.js 2sf.wasm backend_gsf.js gsf.wasm backend_n64.js n64.wasm backend_nez.js nez.wasm backend_psx.js psx.wasm \
+         chiptunes-index.json subfaixas.json playlists-fixas.json loops.json ganhos.json \
+         LICENCAS.txt COPYING.txt LICENSE-chiptune3.txt icones/player.svg soundfonts/gmgsx-plus.sf2; do
+  cp "$P/$f" "$D/player/$f"
+done
+cp "$P"/art/* "$D/player/art/"
+[ -n "$G" ] && cp "$G" "$D/gadget/chiptune-player.html"
+echo "pronto: $(find "$D/player" "$D/gadget" -type f | wc -l) arquivos em $D"

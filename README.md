@@ -6,6 +6,8 @@ Código do blog [Registro Gamer](https://lucniemanngames.blogspot.com), de Luc N
 
 - **Chiptune Player** (`chiptune-player/`) — toca música de videogame no navegador com o som do chip original
   (VGM, NSF, SPC, PSF, GSF, 2SF, SID, KSS, HES, SAP, MOD, XM, IT e muitos outros).
+  Repositório próprio: [LucNiemann/chiptune-player](https://github.com/LucNiemann/chiptune-player)
+  (atualizado com `tools/sincronizar-player.sh`).
 - **Chiptune Studio** — toca os timbres das músicas no teclado, converte para o Furnace, MIDI e áudio, e abre o
   Tracker. Página: [lucniemann.github.io/chiptune-studio](https://lucniemann.github.io/chiptune-studio/).
 - **Tracker** — o [Furnace](https://github.com/tildearrow/furnace), de tildearrow, compilado para o navegador e
@@ -31,7 +33,8 @@ O código de terceiros mantém a licença de cada projeto (`chiptune-player/LICE
 ## English
 
 Code for the [Registro Gamer](https://lucniemanngames.blogspot.com) blog by Luc Niemann: **Chiptune Player** (video
-game music in the browser with the original chip sound), **Chiptune Studio** (play the songs' sounds on a keyboard,
+game music in the browser with the original chip sound — own repository:
+[LucNiemann/chiptune-player](https://github.com/LucNiemann/chiptune-player)), **Chiptune Studio** (play the songs' sounds on a keyboard,
 convert to Furnace, MIDI and audio — [lucniemann.github.io/chiptune-studio](https://lucniemann.github.io/chiptune-studio/))
 and the **Tracker** ([Furnace](https://github.com/tildearrow/furnace) by tildearrow, built for the browser and
 extended — fork at [LucNiemann/furnace](https://github.com/LucNiemann/furnace/tree/registro-gamer)).
