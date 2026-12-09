@@ -2,45 +2,790 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Chiptune Studio · Registro Gamer</title>
-<meta name="description" content="Chiptune Studio: toque os timbres das músicas de videogame no teclado e componha no tracker (Furnace) direto no navegador.">
-<meta property="og:title" content="Chiptune Studio · Registro Gamer">
-<meta property="og:description" content="Toque os timbres das músicas de videogame no teclado e componha no tracker, direto no navegador.">
-<meta name="theme-color" content="#0b0b10">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// links antigos (/chiptune-studio/?f=... ou #...) abrem direto o Studio
+(function () { var q = location.search.replace(/[?&]lang=[a-z]+/, '').replace(/^&/, '?'); if ((q && q !== '?') || location.hash.length > 1) location.replace('app/' + location.search + location.hash); })();
+</script>
+<title>Chiptune Studio — os sons dos videogames no seu teclado</title>
+<meta name="description" content="Chiptune Studio: toque os timbres originais das músicas de videogame no teclado, converta para o Furnace e componha num tracker completo, direto no navegador. Grátis e de código aberto.">
+<meta property="og:title" content="Chiptune Studio">
+<meta property="og:description" content="Os sons dos videogames no seu teclado. Toque, edite, converta e componha direto no navegador.">
+<meta property="og:image" content="https://lucniemann.github.io/chiptune-studio/img/timbres-pt.webp">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0c0a14">
 <link rel="icon" href="/registro-gamer/chiptune-player/icones/studio.svg?v=2" type="image/svg+xml">
 <link rel="icon" href="/registro-gamer/chiptune-player/icones/studio-32.png?v=2" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/registro-gamer/chiptune-player/icones/studio-180.png?v=2">
 <link rel="manifest" href="/chiptune-studio/manifest.webmanifest">
-<meta property="og:image" content="https://lucniemann.github.io/registro-gamer/chiptune-player/icones/studio-512.png?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Oxanium:wght@500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
-html,body{margin:0;height:100%;background:#000;overflow:hidden}
-iframe{position:fixed;inset:0;width:100%;height:100%;height:100dvh;border:0;display:block}
+  :root {
+    --bg: #0c0a14;
+    --bg2: #13101f;
+    --card: #1a1629;
+    --card2: #211b34;
+    --line: #2d2645;
+    --text: #f1eefa;
+    --muted: #a49cbd;
+    --purple: #a855f7;
+    --purple-hi: #c084fc;
+    --purple-dk: #4c1d95;
+    --teal: #2dd4bf;
+    --teal-hi: #7ff5e3;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+    background:
+      radial-gradient(900px 500px at 85% -10%, rgba(168,85,247,.22), transparent 60%),
+      radial-gradient(700px 420px at -10% 30%, rgba(45,212,191,.08), transparent 60%);
+  }
+  a { color: var(--teal-hi); }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 22px; }
+  h1, h2, h3, .logo, .btn, .badge, .num { font-family: "Oxanium", "Inter", sans-serif; }
+
+  /* ---------- topo ---------- */
+  header { position: sticky; top: 0; z-index: 20; background: rgba(12,10,20,.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; letter-spacing: .5px; text-decoration: none; color: var(--text); text-transform: uppercase; }
+  .logo img { width: 34px; height: 34px; }
+  .logo span { color: var(--purple-hi); }
+  .topo-dir { display: flex; align-items: center; gap: 22px; }
+  header nav a { color: var(--muted); text-decoration: none; font-size: 15px; margin-left: 22px; }
+  header nav a:hover { color: var(--text); }
+  .lang-btn {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px;
+    background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    font: 600 13px "Inter", sans-serif; cursor: pointer;
+  }
+  .lang-btn:hover { border-color: var(--purple); }
+  .lang-btn svg { width: 16px; height: 16px; color: var(--purple-hi); }
+  .btn-mini { padding: 8px 16px; border-radius: 9px; font: 700 14px "Oxanium", sans-serif; text-decoration: none; color: #fff; background: linear-gradient(135deg, var(--purple), #7c3aed); }
+  .btn-mini:hover { filter: brightness(1.12); }
+
+  /* ---------- tela de idioma ---------- */
+  .idioma { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: rgba(8,6,14,.8); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 20px; }
+  .idioma.aberto { display: flex; animation: fade .2s ease; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .idioma-card { width: 100%; max-width: 420px; background: var(--bg2); border: 1px solid var(--line); border-radius: 18px; padding: 32px 28px 26px; text-align: center; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
+  .idioma-card img { width: 72px; height: 72px; margin-bottom: 14px; }
+  .idioma-card h2 { font-size: 22px; margin-bottom: 4px; }
+  .idioma-card p { color: var(--muted); font-size: 14px; margin-bottom: 22px; }
+  .opcoes { display: grid; gap: 10px; }
+  .opcao { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; text-align: left; cursor: pointer; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 11px; font: 600 16px "Inter", sans-serif; transition: border-color .15s, background .15s; }
+  .opcao:hover, .opcao:focus-visible { border-color: var(--purple); background: var(--card2); outline: none; }
+  .opcao.sugerido { border-color: rgba(168,85,247,.6); }
+  .opcao .sigla { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; flex: none; background: linear-gradient(135deg, var(--purple), var(--purple-dk)); color: #fff; font-size: 14px; font-weight: 800; }
+  .opcao small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; }
+
+  /* ---------- hero ---------- */
+  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; padding: 70px 0 84px; }
+  .badge { display: inline-block; font-size: 13px; font-weight: 600; color: var(--teal-hi); background: rgba(45,212,191,.09); border: 1px solid rgba(45,212,191,.3); padding: 4px 13px; border-radius: 99px; margin-bottom: 18px; letter-spacing: .3px; }
+  h1 { font-size: clamp(38px, 5.2vw, 60px); line-height: 1.05; letter-spacing: -.5px; font-weight: 800; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, var(--purple-hi), var(--teal-hi)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--muted); font-size: 18px; margin: 22px 0 32px; max-width: 500px; }
+  .acoes { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; font-weight: 700; font-size: 17px; padding: 14px 22px; border-radius: 12px; transition: filter .15s, transform .15s, border-color .15s; }
+  .btn svg { width: 22px; height: 22px; }
+  .btn.pri { color: #fff; background: linear-gradient(135deg, var(--purple), #7c3aed); box-shadow: 0 10px 40px rgba(168,85,247,.35); }
+  .btn.sec { color: var(--text); background: var(--card); border: 1px solid var(--line); }
+  .btn:hover { filter: brightness(1.12); transform: translateY(-2px); }
+  .btn.sec:hover { border-color: var(--teal); }
+  .meta { margin-top: 16px; font-size: 14px; color: var(--muted); }
+
+  /* ---------- demonstração (janela do Studio) ---------- */
+  .win { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 0 1px rgba(168,85,247,.08); overflow: hidden; user-select: none; -webkit-user-select: none; }
+  .win-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #0f0c19; }
+  .win-bar .tit { display: flex; align-items: center; gap: 9px; font: 700 13px "Oxanium", sans-serif; letter-spacing: .8px; text-transform: uppercase; }
+  .win-bar .tit img { width: 22px; height: 22px; }
+  .win-bar .chip { font: 500 11px "JetBrains Mono", monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; }
+  .win-body { padding: 14px; }
+  .timbres { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .timbre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 9px 7px; cursor: pointer; text-align: left; color: var(--text); font: inherit; transition: border-color .15s, background .15s; }
+  .timbre:hover { border-color: rgba(168,85,247,.6); }
+  .timbre.on { border-color: var(--purple); background: linear-gradient(160deg, rgba(168,85,247,.2), rgba(168,85,247,.04)); box-shadow: 0 0 0 1px var(--purple) inset; }
+  .timbre b { display: block; font: 700 13px "Oxanium", sans-serif; }
+  .timbre small { display: block; color: var(--muted); font-size: 11px; line-height: 1.3; margin-top: 2px; }
+  .timbre svg { display: block; width: 100%; height: 22px; margin-top: 5px; }
+  .scope-box { margin-top: 12px; background: #07060c; border: 1px solid var(--line); border-radius: 10px; position: relative; overflow: hidden; }
+  canvas#scope { display: block; width: 100%; height: 92px; }
+  .scope-box .nota { position: absolute; right: 10px; top: 8px; font: 600 12px "JetBrains Mono", monospace; color: var(--teal-hi); opacity: .85; }
+  .teclado { position: relative; height: 128px; margin-top: 12px; touch-action: none; }
+  .tecla { position: absolute; top: 0; border-radius: 0 0 7px 7px; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font: 600 10px "JetBrains Mono", monospace; transition: background .06s; }
+  .tecla.b { height: 100%; background: linear-gradient(#f5f3fb, #d9d4e8); color: #6b6484; border: 1px solid #b7b0cc; z-index: 1; }
+  .tecla.p { height: 60%; background: linear-gradient(#2a2440, #15111f); color: #8e86a8; border: 1px solid #000; z-index: 2; }
+  .tecla.b.on { background: linear-gradient(#7ff5e3, #22c3b0); color: #063b35; }
+  .tecla.p.on { background: linear-gradient(#c084fc, #7c3aed); color: #fff; }
+  .win-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .win-foot button { font: 600 13px "Inter", sans-serif; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 13px; cursor: pointer; }
+  .win-foot button:hover { border-color: var(--purple); }
+  .win-foot span { font-size: 12px; color: var(--muted); }
+  .demo-note { text-align: center; font-size: 13px; color: var(--muted); margin-top: 12px; }
+
+  /* ---------- seções ---------- */
+  section { padding: 84px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(28px, 3.4vw, 38px); letter-spacing: -.2px; margin-bottom: 8px; line-height: 1.15; }
+  h2 em { font-style: normal; color: var(--purple-hi); }
+  .sub { color: var(--muted); margin-bottom: 38px; max-width: 680px; font-size: 17px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+  .card h3 { font-size: 18px; margin-bottom: 8px; }
+  .card p, .card li { color: var(--muted); font-size: 15px; }
+  .card ul { padding-left: 18px; margin-top: 6px; }
+  .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; margin-bottom: 14px; background: rgba(168,85,247,.15); color: var(--purple-hi); }
+  .ico.t { background: rgba(45,212,191,.12); color: var(--teal-hi); }
+  .ico svg { width: 21px; height: 21px; }
+  .num { color: var(--teal-hi); font-size: 15px; font-weight: 700; margin-bottom: 10px; letter-spacing: 1px; }
+
+  /* galeria */
+  .abas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .aba { font: 600 14px "Inter", sans-serif; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 8px 16px; cursor: pointer; }
+  .aba:hover { color: var(--text); }
+  .aba.on { color: #fff; background: linear-gradient(135deg, var(--purple), #7c3aed); border-color: transparent; }
+  .tela { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 90px rgba(0,0,0,.5); background: var(--bg2); }
+  .tela img { display: block; width: 100%; height: auto; aspect-ratio: 1600 / 950; }
+  .legenda { color: var(--muted); margin-top: 14px; font-size: 15px; min-height: 48px; }
+
+  /* destaque: conversão */
+  .destaque { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }
+  .pontos { list-style: none; margin-top: 22px; display: grid; gap: 14px; }
+  .pontos li { display: flex; gap: 12px; color: var(--muted); }
+  .pontos li b { color: var(--text); }
+  .pontos li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 2px; margin-top: 9px; background: var(--teal); box-shadow: 0 0 10px var(--teal); }
+
+  /* chips e formatos */
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tag { font: 500 14px "Inter", sans-serif; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+  .tag small { color: var(--muted); margin-left: 4px; }
+  .tags.fmt .tag { font-family: "JetBrains Mono", monospace; font-size: 13px; color: var(--teal-hi); }
+  .bloco + .bloco { margin-top: 30px; }
+  .bloco h3 { font-size: 17px; margin-bottom: 12px; color: var(--muted); font-weight: 600; letter-spacing: .5px; }
+
+  /* faq */
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin-top: 10px; }
+
+  /* chamada final */
+  .final { text-align: center; padding: 90px 0; }
+  .final img { width: 96px; height: 96px; margin-bottom: 18px; filter: drop-shadow(0 12px 40px rgba(168,85,247,.45)); }
+  .final .acoes { justify-content: center; margin-top: 28px; }
+
+  footer { border-top: 1px solid var(--line); padding: 30px 0 40px; color: var(--muted); font-size: 14px; text-align: center; }
+  footer p + p { margin-top: 8px; }
+  footer .priv { font-size: 12px; opacity: .8; max-width: 760px; margin-left: auto; margin-right: auto; }
+
+  @media (max-width: 920px) {
+    .hero, .destaque { grid-template-columns: 1fr; gap: 40px; }
+    .hero { padding: 44px 0 60px; }
+    .grid2, .grid3 { grid-template-columns: 1fr; }
+    .grid4 { grid-template-columns: repeat(2, 1fr); }
+    header nav { display: none; }
+  }
+  @media (max-width: 560px) {
+    .timbres { grid-template-columns: repeat(3, 1fr); }
+    .grid4 { grid-template-columns: 1fr; }
+    .btn-mini { display: none; }
+    .tecla { font-size: 0; }
+  }
 </style>
 </head>
 <body>
-<!-- Link curto: o Chiptune Studio de verdade fica em /registro-gamer/chiptune-player/ (mesmo site), aberto aqui em tela cheia -->
-<iframe id="st" allow="midi; autoplay; fullscreen; clipboard-read; clipboard-write; gamepad; local-network-access" allowfullscreen></iframe>
+
+<div class="idioma" id="idioma" role="dialog" aria-modal="true" aria-labelledby="idioma-titulo">
+  <div class="idioma-card">
+    <img src="/registro-gamer/chiptune-player/icones/studio.svg?v=2" alt="">
+    <h2 id="idioma-titulo">Escolha o idioma</h2>
+    <p>Choose your language</p>
+    <div class="opcoes">
+      <button class="opcao" data-lang="pt"><span class="sigla">PT</span><span>Português<small>Brasil</small></span></button>
+      <button class="opcao" data-lang="en"><span class="sigla">EN</span><span>English<small>United States</small></span></button>
+    </div>
+  </div>
+</div>
+
+<header>
+  <div class="wrap">
+    <a class="logo" href="#"><img src="/registro-gamer/chiptune-player/icones/studio.svg?v=2" alt=""><span>Chiptune</span>Studio</a>
+    <div class="topo-dir">
+      <nav>
+        <a href="#recursos" data-i18n="nav_recursos">Recursos</a>
+        <a href="#converter" data-i18n="nav_converter">Converter</a>
+        <a href="#chips" data-i18n="nav_chips">Chips</a>
+        <a href="#perguntas" data-i18n="nav_perguntas">Perguntas</a>
+      </nav>
+      <button class="lang-btn" id="lang-btn" title="Idioma / Language">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <span id="lang-atual">PT</span>
+      </button>
+      <a class="btn-mini" href="app/" data-i18n="abrir_curto">Abrir</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <div>
+      <span class="badge" data-i18n="badge">Grátis · no navegador · sem instalar</span>
+      <h1 data-i18n="h1">Os sons dos videogames<br><em>no seu teclado.</em></h1>
+      <p class="lead" data-i18n="lead">Abra uma música de Mega Drive, NES, Super Nintendo, PlayStation ou arcade e o Chiptune Studio separa cada timbre que o chip usou. Toque no teclado, edite o som, converta para o Furnace e componha num tracker completo.</p>
+      <div class="acoes">
+        <a class="btn pri" href="app/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13-8z"/></svg>
+          <span data-i18n="abrir">Abrir o Chiptune Studio</span>
+        </a>
+        <a class="btn sec" href="tracker">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 9v11M13 9v11"/></svg>
+          <span data-i18n="abrir_tracker">Abrir o Tracker</span>
+        </a>
+      </div>
+      <p class="meta" data-i18n="meta">Computador, celular ou tablet · teclado MIDI por USB · código aberto</p>
+    </div>
+
+    <div>
+      <div class="win" aria-label="Demonstração">
+        <div class="win-bar">
+          <span class="tit"><img src="/registro-gamer/chiptune-player/icones/studio.svg?v=2" alt="">Chiptune Studio</span>
+          <span class="chip" id="d-chip">2A03 · NES</span>
+        </div>
+        <div class="win-body">
+          <div class="timbres" id="d-timbres"></div>
+          <div class="scope-box"><canvas id="scope" width="1000" height="184"></canvas><span class="nota" id="d-nota"></span></div>
+          <div class="teclado" id="d-teclado"></div>
+          <div class="win-foot">
+            <button id="d-tocar" data-i18n="d_tocar">▶ Ouvir um trecho</button>
+            <span data-i18n="d_teclas">Teclado do PC: Z S X D C… e Q 2 W 3 E…</span>
+          </div>
+        </div>
+      </div>
+      <p class="demo-note" data-i18n="demo_nota">Demonstração: escolha um timbre e toque. No Chiptune Studio de verdade, os timbres vêm da própria música.</p>
+    </div>
+  </div>
+</main>
+
+<section id="recursos">
+  <div class="wrap">
+    <h2 data-i18n="tour_titulo">Por dentro do <em>Chiptune Studio</em></h2>
+    <p class="sub" data-i18n="tour_sub">Telas reais, com Green Hill Zone (Sonic the Hedgehog, Mega Drive) aberta.</p>
+    <div class="abas" id="abas">
+      <button class="aba on" data-tela="timbres" data-i18n="aba_timbres">Timbres</button>
+      <button class="aba" data-tela="notas" data-i18n="aba_notas">Notas</button>
+      <button class="aba" data-tela="editor" data-i18n="aba_editor">Editor de timbre</button>
+      <button class="aba" data-tela="fur" data-i18n="aba_fur">Converter para o Furnace</button>
+      <button class="aba" data-tela="tracker" data-i18n="aba_tracker">Tracker</button>
+    </div>
+    <div class="tela"><img id="tela-img" src="img/timbres-pt.webp" alt="" width="1600" height="950"></div>
+    <p class="legenda" id="legenda"></p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2 data-i18n="rec_titulo">O que dá para fazer</h2>
+    <p class="sub" data-i18n="rec_sub">Do primeiro play até um projeto pronto para editar, tudo na mesma janela.</p>
+    <div class="grid3">
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+        <h3 data-i18n="r1_t">Acervo pronto para tocar</h3>
+        <p data-i18n="r1_p">Mais de 5.700 músicas de jogos e módulos de chiptune, com busca por música ou jogo. Ou abra os seus próprios arquivos do aparelho.</p>
+      </div>
+      <div class="card">
+        <div class="ico t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M7 6v8M12 6v8M17 6v8"/></svg></div>
+        <h3 data-i18n="r2_t">Cada timbre no teclado</h3>
+        <p data-i18n="r2_p">O Studio lê a música e lista os instrumentos que o chip usou: baixo, melodia, bateria. Escolha um e toque no teclado MIDI, no teclado do computador ou na tela do celular.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></div>
+        <h3 data-i18n="r3_t">Editor de timbres</h3>
+        <p data-i18n="r3_p">Mexa no algoritmo, nos operadores e no envelope e ouça a mudança na hora. Crie timbres do zero e salve como instrumento do Furnace (.fui).</p>
+      </div>
+      <div class="card">
+        <div class="ico t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+        <h3 data-i18n="r4_t">Funções de teclado profissional</h3>
+        <p data-i18n="r4_p">Split, camada, transposição, arpejador, acordes, harmonia e troca de timbre programada pelo tempo da música.</p>
+      </div>
+      <div class="card">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h4M9 12h6M13 16h4"/></svg></div>
+        <h3 data-i18n="r5_t">Notas da música</h3>
+        <p data-i18n="r5_p">Toque junto com a música vendo as notas num piano roll e acendendo no teclado. Cale ou deixe só um canal para estudar cada parte.</p>
+      </div>
+      <div class="card">
+        <div class="ico t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 11l6 6 6-6M4 21h16"/></svg></div>
+        <h3 data-i18n="r6_t">Converta e baixe</h3>
+        <p data-i18n="r6_p">Projeto do Furnace (.fur) com os timbres exatos do chip, MIDI com o andamento detectado, ou áudio em MP3, WAV, OGG, FLAC, Opus e AIFF.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="converter">
+  <div class="wrap destaque">
+    <div>
+      <h2 data-i18n="cv_titulo">Da música do jogo para um <em>projeto editável</em></h2>
+      <p class="sub" data-i18n="cv_sub" style="margin-bottom:0">O coração do Chiptune Studio: transformar a música gravada do console num módulo do Furnace que você pode abrir, mudar e exportar de volta.</p>
+      <ul class="pontos">
+        <li data-i18n="cv_1"><span><b>Direto do chip, sem passar pelo MIDI.</b> Os instrumentos saem com os registradores originais, a bateria com os samples do próprio jogo.</span></li>
+        <li data-i18n="cv_2"><span><b>Fiel ou para editar.</b> Escolha entre a versão que soa idêntica ao original ou uma com as linhas na batida da música, mais fácil de mexer.</span></li>
+        <li data-i18n="cv_3"><span><b>Testado em ida e volta.</b> Cada família de chips passa por um teste: projeto com todos os efeitos ao extremo, exportar, importar de novo e comparar canal por canal. E por centenas de músicas reais de jogos.</span></li>
+        <li data-i18n="cv_4"><span><b>Exporta nos formatos dos consoles.</b> Do Tracker sai NSF, SPC, PSF, SSF, GBS, SID, HES, KSS e outros, que tocam no console de verdade ou em emulador.</span></li>
+      </ul>
+    </div>
+    <div class="tela"><img id="cv-img" src="img/fur-pt.webp" alt="" width="1600" height="950" loading="lazy"></div>
+  </div>
+</section>
+
+<section id="chips">
+  <div class="wrap">
+    <h2 data-i18n="ch_titulo">Chips e formatos</h2>
+    <p class="sub" data-i18n="ch_sub">Dos 8 bits aos 32 bits, de console de mesa a arcade.</p>
+    <div class="bloco">
+      <h3 data-i18n="ch_sistemas">SISTEMAS</h3>
+      <div class="tags">
+        <span class="tag">Mega Drive <small>YM2612 · SN76489</small></span>
+        <span class="tag">Master System <small>SN76489 · YM2413</small></span>
+        <span class="tag">NES / Famicom <small>2A03 · FDS · VRC6 · VRC7 · N163 · MMC5 · 5B</small></span>
+        <span class="tag">Super Nintendo <small>SPC700</small></span>
+        <span class="tag">Game Boy</span>
+        <span class="tag">Game Boy Advance</span>
+        <span class="tag">Nintendo DS</span>
+        <span class="tag">PlayStation <small>SPU</small></span>
+        <span class="tag">Sega Saturn <small>SCSP</small></span>
+        <span class="tag">PC Engine</span>
+        <span class="tag">Neo Geo <small>YM2610</small></span>
+        <span class="tag">Arcade <small>YM2151 · OKI · SegaPCM</small></span>
+        <span class="tag">Sharp X68000</span>
+        <span class="tag">PC-98 <small>YM2203 · YM2608</small></span>
+        <span class="tag">MSX <small>PSG · SCC · FM-PAC</small></span>
+        <span class="tag">PC / DOS <small>OPL2 · OPL3</small></span>
+        <span class="tag">ZX Spectrum</span>
+        <span class="tag">Commodore 64 <small>SID</small></span>
+        <span class="tag">Atari <small>POKEY</small></span>
+      </div>
+    </div>
+    <div class="bloco">
+      <h3 data-i18n="ch_formatos">FORMATOS QUE ABRE</h3>
+      <div class="tags fmt">
+        <span class="tag">VGM</span><span class="tag">VGZ</span><span class="tag">S98</span><span class="tag">NSF</span><span class="tag">NSFE</span><span class="tag">SPC</span><span class="tag">GBS</span><span class="tag">GSF</span><span class="tag">2SF</span><span class="tag">PSF</span><span class="tag">SSF</span><span class="tag">HES</span><span class="tag">KSS</span><span class="tag">AY</span><span class="tag">SID</span><span class="tag">SAP</span><span class="tag">MOD</span><span class="tag">XM</span><span class="tag">S3M</span><span class="tag">IT</span><span class="tag">FUR</span><span class="tag">DMF</span><span class="tag">FTM</span><span class="tag">0CC</span><span class="tag">MIDI</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2 data-i18n="como_titulo">Como usar</h2>
+    <p class="sub" data-i18n="como_sub">Não precisa instalar nada nem criar conta.</p>
+    <div class="grid3">
+      <div class="card">
+        <div class="num">01</div>
+        <h3 data-i18n="c1_t">Abra</h3>
+        <p data-i18n="c1_p">Clique em "Abrir o Chiptune Studio". Funciona no computador, no celular e no tablet.</p>
+      </div>
+      <div class="card">
+        <div class="num">02</div>
+        <h3 data-i18n="c2_t">Escolha uma música</h3>
+        <p data-i18n="c2_p">Procure no acervo ou abra um arquivo seu em "Local". Os timbres aparecem em cartões.</p>
+      </div>
+      <div class="card">
+        <div class="num">03</div>
+        <h3 data-i18n="c3_t">Toque, edite, converta</h3>
+        <p data-i18n="c3_p">Escolha um timbre e toque. Quando quiser ir além, converta para o Furnace e abra no Tracker.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="perguntas">
+  <div class="wrap">
+    <h2 data-i18n="faq_titulo">Perguntas</h2>
+    <p class="sub" data-i18n="faq_sub">As dúvidas mais comuns.</p>
+    <details><summary data-i18n="f1_q">Precisa instalar alguma coisa?</summary><p data-i18n="f1_a">Não. O Chiptune Studio e o Tracker rodam no navegador. No celular, eles abrem num modo próprio, com o teclado na tela.</p></details>
+    <details><summary data-i18n="f2_q">Funciona com teclado MIDI?</summary><p data-i18n="f2_a">Sim. Ligue o teclado por USB e aceite o pedido de permissão do navegador. Funciona no Chrome, no Edge e no Opera; no Firefox o navegador pede uma permissão a mais; o Safari ainda não tem MIDI. Sem teclado MIDI, o teclado do computador toca as notas.</p></details>
+    <details><summary data-i18n="f3_q">Minhas músicas são enviadas para algum lugar?</summary><p data-i18n="f3_a">Não. Os arquivos que você abre do aparelho são lidos e convertidos no seu próprio navegador. Salvar é baixar o arquivo, como num programa de computador.</p></details>
+    <details><summary data-i18n="f4_q">O projeto convertido abre no Furnace do computador?</summary><p data-i18n="f4_a">Sim, o .fur abre no Furnace oficial. A exceção são projetos com os chips do PlayStation e do Saturn, que só existem no Tracker do Chiptune Studio.</p></details>
+    <details><summary data-i18n="f5_q">O que é o Tracker?</summary><p data-i18n="f5_a">É o Furnace, de tildearrow, o tracker de chiptune multi-sistema de código aberto, compilado para o navegador e ampliado: chips do PlayStation e do Saturn, piano roll, skins e exportação nos formatos originais dos consoles.</p></details>
+    <details><summary data-i18n="f6_q">É grátis? Tem código aberto?</summary><p data-i18n="f6_a">Grátis, sem propaganda e de código aberto (licença GPL, a mesma do Furnace). O código do Tracker está no <a href="https://github.com/LucNiemann/furnace">fork do Furnace</a> e o do Studio no <a href="https://github.com/LucNiemann/registro-gamer">repositório do Registro Gamer</a>.</p></details>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <img src="/registro-gamer/chiptune-player/icones/studio.svg?v=2" alt="">
+    <h2 data-i18n="fim_titulo">Pronto para tocar?</h2>
+    <div class="acoes">
+      <a class="btn pri" href="app/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13-8z"/></svg><span data-i18n="abrir">Abrir o Chiptune Studio</span></a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><span data-i18n="rodape">Chiptune Studio · feito para o blog</span> <a href="https://lucniemanngames.blogspot.com">Registro Gamer</a> · <span data-i18n="rodape2">Tracker baseado no</span> <a href="https://github.com/tildearrow/furnace">Furnace</a>, <span data-i18n="rodape3">de</span> <a href="https://github.com/tildearrow">tildearrow</a> · <a href="https://github.com/LucNiemann/furnace" data-i18n="codigo">código-fonte</a></p>
+    <p class="priv" data-i18n="priv">Este site conta as visitas (página, país, aparelho e tempo na página) só para estatística do próprio site; nada é vendido nem compartilhado. Contato: luciano_333_games@hotmail.com</p>
+  </div>
+</footer>
+
 <script>
-(function () {
-  var BASE = '/registro-gamer/chiptune-player/';
-  var BLOG = 'https://lucniemanngames.blogspot.com/';
-  var f = document.getElementById('st');
-  // /chiptune-studio/?f=... e /chiptune-studio/#... passam adiante; /chiptune-studio/tracker abre direto o tracker
-  var sub = location.pathname.replace(/^\/chiptune-studio\/?/, '').replace(/\/$/, '');
-  var page = /^tracker(\.html)?$/i.test(sub) ? 'tracker.html' : 'estudio.html';
-  f.src = BASE + page + location.search + location.hash;
-  // o título da aba acompanha a página aberta (Studio ou Tracker)
-  f.addEventListener('load', function () {
-    try { if (f.contentDocument && f.contentDocument.title) document.title = f.contentDocument.title; } catch (e) {}
-    try { f.contentWindow.focus(); } catch (e) {}
+  // ================================================================ textos
+  var TEXTOS = {
+    pt: {
+      _title: "Chiptune Studio — os sons dos videogames no seu teclado",
+      _desc: "Chiptune Studio: toque os timbres originais das músicas de videogame no teclado, converta para o Furnace e componha num tracker completo, direto no navegador. Grátis e de código aberto.",
+      _htmlLang: "pt-BR",
+      nav_recursos: "Recursos", nav_converter: "Converter", nav_chips: "Chips", nav_perguntas: "Perguntas", abrir_curto: "Abrir",
+      badge: "Grátis · no navegador · sem instalar",
+      h1: "Os sons dos videogames<br><em>no seu teclado.</em>",
+      lead: "Abra uma música de Mega Drive, NES, Super Nintendo, PlayStation ou arcade e o Chiptune Studio separa cada timbre que o chip usou. Toque no teclado, edite o som, converta para o Furnace e componha num tracker completo.",
+      abrir: "Abrir o Chiptune Studio", abrir_tracker: "Abrir o Tracker",
+      meta: "Computador, celular ou tablet · teclado MIDI por USB · código aberto",
+      d_tocar: "▶ Ouvir um trecho", d_parar: "■ Parar", d_teclas: "Teclado do PC: Z S X D C… e Q 2 W 3 E…",
+      demo_nota: "Demonstração: escolha um timbre e toque. No Chiptune Studio de verdade, os timbres vêm da própria música.",
+      tour_titulo: "Por dentro do <em>Chiptune Studio</em>",
+      tour_sub: "Telas reais, com Green Hill Zone (Sonic the Hedgehog, Mega Drive) aberta.",
+      aba_timbres: "Timbres", aba_notas: "Notas", aba_editor: "Editor de timbre", aba_fur: "Converter para o Furnace", aba_tracker: "Tracker",
+      leg_timbres: "Cada instrumento que o chip usou vira um cartão: em que canais tocou, quantas notas, a extensão e o envelope. Clique e toque no teclado.",
+      leg_notas: "Com a música tocando, as notas do timbre escolhido aparecem no piano roll e acendem no teclado. Os botões dos canais calam ou isolam cada parte.",
+      leg_editor: "O editor mostra o timbre como o chip o guarda (aqui, FM de 4 operadores do YM2612). Mude qualquer valor e o som muda na hora.",
+      leg_fur: "A conversão para o Furnace mostra o que vai sair antes de baixar: sistema, instrumentos, samples, tamanho da linha e onde a música repete.",
+      leg_tracker: "O projeto abre no Tracker, o Furnace no navegador, pronto para editar, tocar e exportar de volta.",
+      rec_titulo: "O que dá para fazer",
+      rec_sub: "Do primeiro play até um projeto pronto para editar, tudo na mesma janela.",
+      r1_t: "Acervo pronto para tocar", r1_p: "Mais de 5.700 músicas de jogos e módulos de chiptune, com busca por música ou jogo. Ou abra os seus próprios arquivos do aparelho.",
+      r2_t: "Cada timbre no teclado", r2_p: "O Studio lê a música e lista os instrumentos que o chip usou: baixo, melodia, bateria. Escolha um e toque no teclado MIDI, no teclado do computador ou na tela do celular.",
+      r3_t: "Editor de timbres", r3_p: "Mexa no algoritmo, nos operadores e no envelope e ouça a mudança na hora. Crie timbres do zero e salve como instrumento do Furnace (.fui).",
+      r4_t: "Funções de teclado profissional", r4_p: "Split, camada, transposição, arpejador, acordes, harmonia e troca de timbre programada pelo tempo da música.",
+      r5_t: "Notas da música", r5_p: "Toque junto com a música vendo as notas num piano roll e acendendo no teclado. Cale ou deixe só um canal para estudar cada parte.",
+      r6_t: "Converta e baixe", r6_p: "Projeto do Furnace (.fur) com os timbres exatos do chip, MIDI com o andamento detectado, ou áudio em MP3, WAV, OGG, FLAC, Opus e AIFF.",
+      cv_titulo: "Da música do jogo para um <em>projeto editável</em>",
+      cv_sub: "O coração do Chiptune Studio: transformar a música gravada do console num módulo do Furnace que você pode abrir, mudar e exportar de volta.",
+      cv_1: "<span><b>Direto do chip, sem passar pelo MIDI.</b> Os instrumentos saem com os registradores originais, a bateria com os samples do próprio jogo.</span>",
+      cv_2: "<span><b>Fiel ou para editar.</b> Escolha entre a versão que soa idêntica ao original ou uma com as linhas na batida da música, mais fácil de mexer.</span>",
+      cv_3: "<span><b>Testado em ida e volta.</b> Cada família de chips passa por um teste: projeto com todos os efeitos ao extremo, exportar, importar de novo e comparar canal por canal. E por centenas de músicas reais de jogos.</span>",
+      cv_4: "<span><b>Exporta nos formatos dos consoles.</b> Do Tracker sai NSF, SPC, PSF, SSF, GBS, SID, HES, KSS e outros, que tocam no console de verdade ou em emulador.</span>",
+      ch_titulo: "Chips e formatos", ch_sub: "Dos 8 bits aos 32 bits, de console de mesa a arcade.",
+      ch_sistemas: "SISTEMAS", ch_formatos: "FORMATOS QUE ABRE",
+      como_titulo: "Como usar", como_sub: "Não precisa instalar nada nem criar conta.",
+      c1_t: "Abra", c1_p: "Clique em \"Abrir o Chiptune Studio\". Funciona no computador, no celular e no tablet.",
+      c2_t: "Escolha uma música", c2_p: "Procure no acervo ou abra um arquivo seu em \"Local\". Os timbres aparecem em cartões.",
+      c3_t: "Toque, edite, converta", c3_p: "Escolha um timbre e toque. Quando quiser ir além, converta para o Furnace e abra no Tracker.",
+      faq_titulo: "Perguntas", faq_sub: "As dúvidas mais comuns.",
+      f1_q: "Precisa instalar alguma coisa?", f1_a: "Não. O Chiptune Studio e o Tracker rodam no navegador. No celular, eles abrem num modo próprio, com o teclado na tela.",
+      f2_q: "Funciona com teclado MIDI?", f2_a: "Sim. Ligue o teclado por USB e aceite o pedido de permissão do navegador. Funciona no Chrome, no Edge e no Opera; no Firefox o navegador pede uma permissão a mais; o Safari ainda não tem MIDI. Sem teclado MIDI, o teclado do computador toca as notas.",
+      f3_q: "Minhas músicas são enviadas para algum lugar?", f3_a: "Não. Os arquivos que você abre do aparelho são lidos e convertidos no seu próprio navegador. Salvar é baixar o arquivo, como num programa de computador.",
+      f4_q: "O projeto convertido abre no Furnace do computador?", f4_a: "Sim, o .fur abre no Furnace oficial. A exceção são projetos com os chips do PlayStation e do Saturn, que só existem no Tracker do Chiptune Studio.",
+      f5_q: "O que é o Tracker?", f5_a: "É o Furnace, de tildearrow, o tracker de chiptune multi-sistema de código aberto, compilado para o navegador e ampliado: chips do PlayStation e do Saturn, piano roll, skins e exportação nos formatos originais dos consoles.",
+      f6_q: "É grátis? Tem código aberto?", f6_a: "Grátis, sem propaganda e de código aberto (licença GPL, a mesma do Furnace). O código do Tracker está no <a href=\"https://github.com/LucNiemann/furnace\">fork do Furnace</a> e o do Studio no <a href=\"https://github.com/LucNiemann/registro-gamer\">repositório do Registro Gamer</a>.",
+      fim_titulo: "Pronto para tocar?",
+      rodape: "Chiptune Studio · feito para o blog", rodape2: "Tracker baseado no", rodape3: "de", codigo: "código-fonte",
+      priv: "Este site conta as visitas (página, país, aparelho e tempo na página) só para estatística do próprio site; nada é vendido nem compartilhado. Contato: luciano_333_games@hotmail.com",
+      t_nomes: ["Pulso 12,5%", "Pulso 50%", "Triângulo", "FM", "Ruído"],
+      t_desc: ["NES · melodia", "NES · quadrada", "NES · baixo", "Mega Drive", "bateria"]
+    },
+    en: {
+      _title: "Chiptune Studio — video game sounds on your keyboard",
+      _desc: "Chiptune Studio: play the original sounds of video game music on your keyboard, convert to Furnace and compose in a full tracker, right in your browser. Free and open source.",
+      _htmlLang: "en",
+      nav_recursos: "Features", nav_converter: "Convert", nav_chips: "Chips", nav_perguntas: "FAQ", abrir_curto: "Open",
+      badge: "Free · in the browser · no install",
+      h1: "Video game sounds<br><em>on your keyboard.</em>",
+      lead: "Open a Mega Drive, NES, Super Nintendo, PlayStation or arcade song and Chiptune Studio pulls out every sound the chip used. Play it on your keyboard, tweak it, convert to Furnace and compose in a full tracker.",
+      abrir: "Open Chiptune Studio", abrir_tracker: "Open the Tracker",
+      meta: "Computer, phone or tablet · USB MIDI keyboard · open source",
+      d_tocar: "▶ Hear a riff", d_parar: "■ Stop", d_teclas: "PC keyboard: Z S X D C… and Q 2 W 3 E…",
+      demo_nota: "Demo: pick a sound and play. In the real Chiptune Studio, the sounds come from the song itself.",
+      tour_titulo: "Inside <em>Chiptune Studio</em>",
+      tour_sub: "Real screens, with Green Hill Zone (Sonic the Hedgehog, Mega Drive) loaded.",
+      aba_timbres: "Sounds", aba_notas: "Notes", aba_editor: "Sound editor", aba_fur: "Convert to Furnace", aba_tracker: "Tracker",
+      leg_timbres: "Every instrument the chip used becomes a card: which channels it played on, how many notes, its range and envelope. Click it and play.",
+      leg_notas: "While the song plays, the notes of the chosen sound show up on a piano roll and light up on the keyboard. Channel buttons mute or solo each part.",
+      leg_editor: "The editor shows the sound the way the chip stores it (here, the YM2612's 4-operator FM). Change any value and hear it right away.",
+      leg_fur: "Converting to Furnace shows what you will get before downloading: system, instruments, samples, row length and where the song loops.",
+      leg_tracker: "The project opens in the Tracker, Furnace in the browser, ready to edit, play and export back.",
+      rec_titulo: "What you can do",
+      rec_sub: "From the first play to a project ready to edit, all in the same window.",
+      r1_t: "A library ready to play", r1_p: "Over 5,700 game songs and chiptune modules, searchable by song or game. Or open your own files from your device.",
+      r2_t: "Every sound on your keyboard", r2_p: "Studio reads the song and lists the instruments the chip used: bass, lead, drums. Pick one and play it on a MIDI keyboard, your computer keyboard or your phone screen.",
+      r3_t: "Sound editor", r3_p: "Change the algorithm, operators and envelope and hear it instantly. Create sounds from scratch and save them as Furnace instruments (.fui).",
+      r4_t: "Pro keyboard functions", r4_p: "Split, layer, transpose, arpeggiator, chords, harmony and sound changes scheduled by song time.",
+      r5_t: "The song's notes", r5_p: "Play along with the song while the notes scroll on a piano roll and light up on the keyboard. Mute or solo channels to study each part.",
+      r6_t: "Convert and download", r6_p: "A Furnace project (.fur) with the chip's exact sounds, MIDI with the detected tempo, or audio in MP3, WAV, OGG, FLAC, Opus and AIFF.",
+      cv_titulo: "From game music to an <em>editable project</em>",
+      cv_sub: "The heart of Chiptune Studio: turning music recorded from the console into a Furnace module you can open, change and export back.",
+      cv_1: "<span><b>Straight from the chip, no MIDI in between.</b> Instruments keep the original registers, drums use the game's own samples.</span>",
+      cv_2: "<span><b>Faithful or editable.</b> Choose the version that sounds identical to the original, or one with rows on the beat, easier to work with.</span>",
+      cv_3: "<span><b>Round-trip tested.</b> Every chip family goes through a test: a project with every effect at its extreme, exported, imported again and compared channel by channel. Plus hundreds of real game songs.</span>",
+      cv_4: "<span><b>Exports to console formats.</b> The Tracker writes NSF, SPC, PSF, SSF, GBS, SID, HES, KSS and more, playable on real hardware or emulators.</span>",
+      ch_titulo: "Chips and formats", ch_sub: "From 8 to 32 bits, from home consoles to arcades.",
+      ch_sistemas: "SYSTEMS", ch_formatos: "FORMATS IT OPENS",
+      como_titulo: "How to use", como_sub: "Nothing to install, no account needed.",
+      c1_t: "Open", c1_p: "Click \"Open Chiptune Studio\". Works on computers, phones and tablets.",
+      c2_t: "Pick a song", c2_p: "Search the library or open your own file under \"Local\". The sounds show up as cards.",
+      c3_t: "Play, edit, convert", c3_p: "Pick a sound and play. When you want more, convert to Furnace and open it in the Tracker.",
+      faq_titulo: "FAQ", faq_sub: "The most common questions.",
+      f1_q: "Do I need to install anything?", f1_a: "No. Chiptune Studio and the Tracker run in the browser. On phones they open in their own mode, with an on-screen keyboard.",
+      f2_q: "Does it work with a MIDI keyboard?", f2_a: "Yes. Plug it in via USB and accept the browser's permission prompt. Works in Chrome, Edge and Opera; Firefox asks for an extra permission; Safari has no MIDI yet. Without a MIDI keyboard, your computer keyboard plays the notes.",
+      f3_q: "Are my songs uploaded anywhere?", f3_a: "No. Files you open from your device are read and converted in your own browser. Saving means downloading the file, like a desktop program.",
+      f4_q: "Does the converted project open in desktop Furnace?", f4_a: "Yes, the .fur opens in official Furnace. The exception is projects using the PlayStation and Saturn chips, which only exist in the Chiptune Studio Tracker.",
+      f5_q: "What is the Tracker?", f5_a: "It is Furnace by tildearrow, the open-source multi-system chiptune tracker, built for the browser and extended: PlayStation and Saturn chips, piano roll, skins and export to original console formats.",
+      f6_q: "Is it free? Is it open source?", f6_a: "Free, no ads and open source (GPL, same as Furnace). The Tracker's code is in the <a href=\"https://github.com/LucNiemann/furnace\">Furnace fork</a> and Studio's in the <a href=\"https://github.com/LucNiemann/registro-gamer\">Registro Gamer repository</a>.",
+      fim_titulo: "Ready to play?",
+      rodape: "Chiptune Studio · made for the blog", rodape2: "Tracker based on", rodape3: "by", codigo: "source code",
+      priv: "This site counts visits (page, country, device and time on page) only for its own statistics; nothing is sold or shared. Contact: luciano_333_games@hotmail.com",
+      t_nomes: ["Pulse 12.5%", "Pulse 50%", "Triangle", "FM", "Noise"],
+      t_desc: ["NES · lead", "NES · square", "NES · bass", "Mega Drive", "drums"]
+    }
+  };
+
+  var LANG = "pt";
+  function T(k) { return (TEXTOS[LANG] && TEXTOS[LANG][k] !== undefined) ? TEXTOS[LANG][k] : TEXTOS.pt[k]; }
+  function guardaIdioma(l) { try { localStorage.setItem("chiptune-studio-idioma", l); } catch (e) {} }
+  function idiomaGuardado() { try { return localStorage.getItem("chiptune-studio-idioma"); } catch (e) { return null; } }
+
+  var telaAtual = "timbres";
+  function mostraTela() {
+    var img = document.getElementById("tela-img");
+    img.src = "img/" + telaAtual + (telaAtual === "tracker" ? "" : "-" + LANG) + ".webp";
+    img.alt = T("aba_" + telaAtual);
+    document.getElementById("legenda").textContent = T("leg_" + telaAtual);
+    document.getElementById("cv-img").src = "img/fur-" + LANG + ".webp";
+  }
+
+  function aplicaIdioma(l) {
+    LANG = TEXTOS[l] ? l : "pt";
+    document.documentElement.lang = T("_htmlLang");
+    document.title = T("_title");
+    document.querySelector('meta[name="description"]').setAttribute("content", T("_desc"));
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      var v = TEXTOS[LANG][el.getAttribute("data-i18n")];
+      if (typeof v === "string") el.innerHTML = v;
+    });
+    document.getElementById("lang-atual").textContent = LANG.toUpperCase();
+    mostraTela();
+    if (window.demoTraduz) window.demoTraduz();
+  }
+
+  // ================================================================ tela de idioma
+  (function () {
+    var tela = document.getElementById("idioma");
+    var param = new URLSearchParams(location.search).get("lang");
+    var guardado = idiomaGuardado();
+    var sugerido = (navigator.language || "pt").toLowerCase().indexOf("pt") === 0 ? "pt" : "en";
+    function abre() {
+      tela.classList.add("aberto");
+      tela.querySelectorAll(".opcao").forEach(function (b) { b.classList.toggle("sugerido", b.getAttribute("data-lang") === (guardado || sugerido)); });
+      var foco = tela.querySelector('.opcao[data-lang="' + (guardado || sugerido) + '"]');
+      if (foco) foco.focus();
+    }
+    function fecha() { tela.classList.remove("aberto"); }
+    tela.querySelectorAll(".opcao").forEach(function (b) {
+      b.addEventListener("click", function () { var l = b.getAttribute("data-lang"); guardado = l; guardaIdioma(l); aplicaIdioma(l); fecha(); });
+    });
+    tela.addEventListener("click", function (e) { if (e.target === tela && idiomaGuardado()) fecha(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && idiomaGuardado()) fecha(); });
+    document.getElementById("lang-btn").addEventListener("click", abre);
+    if (param && TEXTOS[param]) { guardaIdioma(param); aplicaIdioma(param); }
+    else if (guardado) aplicaIdioma(guardado);
+    else { aplicaIdioma(sugerido); abre(); }
+  })();
+
+  // ================================================================ galeria
+  document.querySelectorAll(".aba").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll(".aba").forEach(function (x) { x.classList.toggle("on", x === b); });
+      telaAtual = b.getAttribute("data-tela");
+      mostraTela();
+    });
   });
-  // botão de fechar do Studio: volta para o blog
-  window.addEventListener('message', function (e) {
-    if (e.source !== f.contentWindow || !e.data) return;
-    if (e.data.type === 'rg-studio-close') location.href = BLOG;
-  });
-})();
+  // pré-carrega as telas do idioma atual
+  setTimeout(function () { ["notas", "editor", "tracker"].forEach(function (n) { new Image().src = "img/" + n + (n === "tracker" ? "" : "-" + LANG) + ".webp"; }); }, 2500);
+
+  // ================================================================ demonstração: timbres de chip com Web Audio
+  (function () {
+    var ctx = null, saida = null, analisador = null, ondas = {}, ruidoBuf = null;
+    var sel = 0, vozes = {};
+    var CHIPS = ["2A03 · NES", "2A03 · NES", "2A03 · NES", "YM2612 · Mega Drive", "2A03 · NES"];
+
+    function onda(tab) {
+      // série de Fourier de uma tabela de 1 ciclo (é assim que os chips de tabela soam: degraus e tudo)
+      var N = tab.length, H = 64, re = new Float32Array(H), im = new Float32Array(H);
+      var m = 0; tab.forEach(function (v) { m += v; }); m /= N;
+      for (var k = 1; k < H; k++) {
+        var a = 0, b = 0;
+        for (var n = 0; n < N; n++) {
+          // valor constante dentro de cada degrau: integra o degrau inteiro
+          var t0 = n / N, t1 = (n + 1) / N, v = tab[n] - m;
+          a += v * (Math.sin(2 * Math.PI * k * t1) - Math.sin(2 * Math.PI * k * t0)) / (Math.PI * k);
+          b += v * (Math.cos(2 * Math.PI * k * t0) - Math.cos(2 * Math.PI * k * t1)) / (Math.PI * k);
+        }
+        re[k] = a; im[k] = b;
+      }
+      return ctx.createPeriodicWave(re, im, { disableNormalization: false });
+    }
+    function iniciaAudio() {
+      if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      saida = ctx.createGain(); saida.gain.value = 0.22;
+      analisador = ctx.createAnalyser(); analisador.fftSize = 2048;
+      saida.connect(analisador); analisador.connect(ctx.destination);
+      ondas.p125 = onda([1, 0, 0, 0, 0, 0, 0, 0]);
+      ondas.p50 = onda([1, 1, 1, 1, 0, 0, 0, 0]);
+      var tri = []; for (var i = 0; i < 32; i++) tri.push(i < 16 ? 15 - i : i - 16);
+      ondas.tri = onda(tri);
+      // ruído do NES: registrador de 15 bits
+      var len = 32767, d = new Float32Array(len), r = 1;
+      for (var j = 0; j < len; j++) { var bit = (r ^ (r >> 1)) & 1; r = (r >> 1) | (bit << 14); d[j] = (r & 1) ? 0.8 : -0.8; }
+      ruidoBuf = ctx.createBuffer(1, len, 44100); ruidoBuf.getChannelData(0).set(d);
+    }
+    function freq(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+
+    function liga(n, dur) {
+      iniciaAudio();
+      desliga(n, true);
+      var t = ctx.currentTime, g = ctx.createGain(), nodes = [], f = freq(n);
+      g.connect(saida);
+      if (sel === 4) {
+        var src = ctx.createBufferSource(); src.buffer = ruidoBuf; src.loop = true;
+        src.playbackRate.value = Math.min(4, Math.max(0.05, f / 523));
+        src.connect(g); nodes.push(src);
+        g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      } else if (sel === 3) {
+        // FM de 2 operadores: modulador (x2) com envelope próprio, portadora senoidal
+        var car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain();
+        car.frequency.value = f; mod.frequency.value = f * 2;
+        mg.gain.setValueAtTime(f * 3.2, t); mg.gain.exponentialRampToValueAtTime(f * 0.6, t + 0.6);
+        mod.connect(mg); mg.connect(car.frequency); car.connect(g);
+        nodes.push(car, mod);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.85, t + 0.005); g.gain.exponentialRampToValueAtTime(0.45, t + 0.5);
+      } else {
+        var o = ctx.createOscillator();
+        o.setPeriodicWave(sel === 0 ? ondas.p125 : sel === 1 ? ondas.p50 : ondas.tri);
+        o.frequency.value = f; o.connect(g); nodes.push(o);
+        var pico = sel === 2 ? 1.0 : 0.6;
+        g.gain.setValueAtTime(pico, t);
+        if (sel !== 2) g.gain.linearRampToValueAtTime(pico * 0.7, t + 0.25);
+      }
+      nodes.forEach(function (x) { x.start(t); });
+      vozes[n] = { g: g, nodes: nodes };
+      marca(n, true);
+      document.getElementById("d-nota").textContent = nomeNota(n);
+      if (dur) setTimeout(function () { desliga(n); }, dur);
+    }
+    function desliga(n, ja) {
+      var v = vozes[n]; if (!v) return;
+      delete vozes[n];
+      var t = ctx.currentTime, rel = ja ? 0.01 : (sel === 2 ? 0.02 : 0.08);
+      try { v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t); v.g.gain.linearRampToValueAtTime(0, t + rel); } catch (e) {}
+      v.nodes.forEach(function (x) { try { x.stop(t + rel + 0.02); } catch (e) {} });
+      if (!ja) marca(n, false);
+    }
+    var NOMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    function nomeNota(n) { return NOMES[n % 12] + (Math.floor(n / 12) - 1); }
+
+    // ---------- timbres ----------
+    var tb = document.getElementById("d-timbres");
+    var DESENHO = ["M0 18 H4 V4 H8 V18 H32 V4 H36 V18 H60 V4 H64 V18 H100", "M0 18 H4 V4 H20 V18 H36 V4 H52 V18 H68 V4 H84 V18 H100",
+      "M0 18 L12 4 L24 18 L36 4 L48 18 L60 4 L72 18 L84 4 L96 18", "M0 11 C6 0 10 0 14 11 S20 22 26 11 S30 2 34 11 S42 22 48 11 S52 0 58 11 S66 20 72 11 S78 4 84 11 S92 18 100 11",
+      "M0 12 L4 5 L8 16 L12 8 L16 18 L20 6 L24 13 L28 4 L32 15 L36 9 L40 17 L44 5 L48 12 L52 18 L56 7 L60 14 L64 4 L68 16 L72 9 L76 17 L80 6 L84 13 L88 18 L92 8 L96 15 L100 10"];
+    function desenhaTimbres() {
+      tb.innerHTML = "";
+      T("t_nomes").forEach(function (nome, i) {
+        var b = document.createElement("button");
+        b.className = "timbre" + (i === sel ? " on" : "");
+        b.innerHTML = "<b>" + nome + "</b><small>" + T("t_desc")[i] + "</small><svg viewBox='0 0 100 22' preserveAspectRatio='none'><path d='" + DESENHO[i] + "' fill='none' stroke='" + (i === sel ? "#7ff5e3" : "#a855f7") + "' stroke-width='2' vector-effect='non-scaling-stroke'/></svg>";
+        b.onclick = function () { sel = i; desenhaTimbres(); document.getElementById("d-chip").textContent = CHIPS[i]; liga(i === 4 ? 72 : i === 2 ? 48 : 64, 260); };
+        tb.appendChild(b);
+      });
+    }
+
+    // ---------- teclado ----------
+    var kb = document.getElementById("d-teclado"), BASE = 60, OIT = 2;
+    var PC = { z: 0, s: 1, x: 2, d: 3, c: 4, v: 5, g: 6, b: 7, h: 8, n: 9, j: 10, m: 11, ",": 12, l: 13, ".": 14, ";": 15, "/": 16,
+               q: 12, "2": 13, w: 14, "3": 15, e: 16, r: 17, "5": 18, t: 19, "6": 20, y: 21, "7": 22, u: 23, i: 24 };
+    var ROTULO = {}; ["z", "s", "x", "d", "c", "v", "g", "b", "h", "n", "j", "m"].forEach(function (k, i) { ROTULO[i] = k.toUpperCase(); });
+    ["q", "2", "w", "3", "e", "r", "5", "t", "6", "y", "7", "u", "i"].forEach(function (k, i) { ROTULO[12 + i] = k.toUpperCase(); });
+    var teclas = {};
+    (function () {
+      var brancas = [], pretas = [], wi = 0;
+      for (var n = 0; n <= OIT * 12; n++) {
+        var pc = n % 12, preta = [1, 3, 6, 8, 10].indexOf(pc) >= 0;
+        if (preta) pretas.push({ n: n, x: wi }); else { brancas.push({ n: n, x: wi }); wi++; }
+      }
+      var W = 100 / wi;
+      brancas.forEach(function (k) { cria(k.n, "b", k.x * W, W); });
+      pretas.forEach(function (k) { cria(k.n, "p", k.x * W - W * 0.32, W * 0.64); });
+      function cria(n, tipo, x, w) {
+        var el = document.createElement("div");
+        el.className = "tecla " + tipo;
+        el.style.left = x + "%"; el.style.width = w + "%";
+        el.textContent = ROTULO[n] || "";
+        el.dataset.n = BASE + n;
+        kb.appendChild(el); teclas[BASE + n] = el;
+      }
+    })();
+    function marca(n, on) { if (teclas[n]) teclas[n].classList.toggle("on", on); }
+    var apertado = false, notaPtr = null;
+    function notaDe(e) { var el = document.elementFromPoint(e.clientX, e.clientY); return el && el.dataset && el.dataset.n ? +el.dataset.n : null; }
+    kb.addEventListener("pointerdown", function (e) { e.preventDefault(); apertado = true; var n = notaDe(e); if (n != null) { notaPtr = n; liga(n); } });
+    kb.addEventListener("pointermove", function (e) { if (!apertado) return; var n = notaDe(e); if (n != null && n !== notaPtr) { if (notaPtr != null) desliga(notaPtr); notaPtr = n; liga(n); } });
+    window.addEventListener("pointerup", function () { apertado = false; if (notaPtr != null) desliga(notaPtr); notaPtr = null; });
+    var pcOn = {};
+    document.addEventListener("keydown", function (e) {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /input|textarea/i.test(e.target.tagName)) return;
+      var k = e.key.toLowerCase(); if (!(k in PC)) return;
+      var n = BASE + PC[k]; pcOn[k] = n; liga(n);
+    });
+    document.addEventListener("keyup", function (e) { var k = e.key.toLowerCase(); if (pcOn[k] != null) { desliga(pcOn[k]); delete pcOn[k]; } });
+
+    // ---------- trecho (melodia original, feita para a demonstração) ----------
+    var tocando = null;
+    var TRECHO = [[0, 64, 1], [1, 67, 1], [2, 71, 1], [3, 72, 2], [5, 71, 1], [6, 67, 2], [8, 69, 1], [9, 72, 1], [10, 76, 2], [12, 74, 1], [13, 72, 1], [14, 71, 2],
+                  [16, 64, 1], [17, 67, 1], [18, 71, 1], [19, 72, 2], [21, 74, 1], [22, 76, 2], [24, 79, 1], [25, 77, 1], [26, 76, 1], [27, 74, 1], [28, 72, 4]];
+    var btn = document.getElementById("d-tocar");
+    btn.onclick = function () {
+      if (tocando) { tocando.forEach(clearTimeout); tocando = null; Object.keys(vozes).forEach(function (n) { desliga(+n); }); btn.textContent = T("d_tocar"); return; }
+      iniciaAudio(); tocando = []; var passo = 150;
+      TRECHO.forEach(function (x) { tocando.push(setTimeout(function () { liga(x[1], x[2] * passo - 25); }, x[0] * passo)); });
+      tocando.push(setTimeout(function () { tocando = null; btn.textContent = T("d_tocar"); }, 32 * passo + 200));
+      btn.textContent = T("d_parar");
+    };
+
+    // ---------- osciloscópio ----------
+    var cv = document.getElementById("scope"), g2 = cv.getContext("2d"), buf = null;
+    function quadro() {
+      var W = cv.width, H = cv.height;
+      g2.clearRect(0, 0, W, H);
+      g2.strokeStyle = "rgba(168,85,247,.18)"; g2.lineWidth = 1;
+      g2.beginPath(); g2.moveTo(0, H / 2); g2.lineTo(W, H / 2); g2.stroke();
+      g2.lineWidth = 3; g2.strokeStyle = "#7ff5e3"; g2.shadowColor = "#2dd4bf"; g2.shadowBlur = 12;
+      g2.beginPath();
+      if (analisador) {
+        if (!buf) buf = new Float32Array(analisador.fftSize);
+        analisador.getFloatTimeDomainData(buf);
+        // gatilho na subida para a onda ficar parada
+        var ini = 0; for (var i = 1; i < 600; i++) if (buf[i - 1] < 0 && buf[i] >= 0) { ini = i; break; }
+        var n = 900;
+        for (var j = 0; j < n; j++) { var x = j / (n - 1) * W, y = H / 2 - buf[ini + j] * H * 1.6; j ? g2.lineTo(x, y) : g2.moveTo(x, y); }
+      } else { g2.moveTo(0, H / 2); g2.lineTo(W, H / 2); }
+      g2.stroke(); g2.shadowBlur = 0;
+      requestAnimationFrame(quadro);
+    }
+    requestAnimationFrame(quadro);
+
+    window.demoTraduz = function () { desenhaTimbres(); if (!tocando) btn.textContent = T("d_tocar"); };
+    desenhaTimbres();
+  })();
 </script>
+<script src="/registro-gamer/chiptune-player/rg-stats.js" data-site="studio" async></script>
 </body>
 </html>

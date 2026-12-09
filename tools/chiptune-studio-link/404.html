@@ -19,12 +19,12 @@ iframe{position:fixed;inset:0;width:100%;height:100%;height:100dvh;border:0;disp
 </style>
 </head>
 <body>
-<!-- Link curto: o Chiptune Studio de verdade fica em /registro-gamer/chiptune-player/ (mesmo site), aberto aqui em tela cheia -->
+<!-- /chiptune-studio/app/ e /chiptune-studio/tracker: o Chiptune Studio de verdade fica em /registro-gamer/chiptune-player/ (mesmo site), aberto aqui em tela cheia; /chiptune-studio/ é a página de apresentação -->
 <iframe id="st" allow="midi; autoplay; fullscreen; clipboard-read; clipboard-write; gamepad; local-network-access" allowfullscreen></iframe>
 <script>
 (function () {
   var BASE = '/registro-gamer/chiptune-player/';
-  var BLOG = 'https://lucniemanngames.blogspot.com/';
+  var BLOG = '/chiptune-studio/';   // fechar volta para a página do Chiptune Studio
   var f = document.getElementById('st');
   // /chiptune-studio/?f=... e /chiptune-studio/#... passam adiante; /chiptune-studio/tracker abre direto o tracker
   var sub = location.pathname.replace(/^\/chiptune-studio\/?/, '').replace(/\/$/, '');
