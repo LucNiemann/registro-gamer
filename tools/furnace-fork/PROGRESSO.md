@@ -952,3 +952,27 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   Lake Side Memory 0,630 → 0,805; Cool Spot, Comix Zone e Kid Chameleon Opening iguais. Acorde sintético de 4 notas no
   YM2612, YM2608 e YM2610: as 4 notas no volume do original (antes só uma). Hang-On (YM2203) igual.
 - Regressões: Mega Drive 0/47, OPN 0/26, arcade 0/49.
+
+## As três pendências do VGM (2026-12-08)
+- **Hang-On (YM2203): a 1ª nota depois de sair do modo especial do FM 3** — eram dois problemas no Furnace (fork):
+  - o 18xx era um efeito "post" (roda depois da nota da linha): a nota entrava no modo antigo. Agora 18xx (canal 3
+    estendido e bateria do OPL) vale antes da nota.
+  - no modo normal os 4 canais de operador tocam o canal 3 inteiro, e o fim de nota dos operadores soltos na linha
+    seguinte cortava a nota nova. Agora só o canal que tocou a nota a termina.
+  - E um no conversor: parâmetro trocado até 15 ms depois do KEY ON (Name Entry: MUL do operador 3, 3 ms depois) vai
+    para o instrumento da nota; como efeito ele caía na linha da nota e o Furnace o aplica antes da nota (perdia).
+    Comparadores (cmpopn/cmpvgm) aceitam o instrumento como ficou até 20 ms depois do KEY ON.
+  - Hang-On: as 4 músicas sem diferença (antes Main Theme 1/9 e Name Entry 2/5).
+- **YM2151 mais alto no player (Hard Road, Splash Wave, Super Monaco GP 04)**:
+  - Hard Road e Monaco 04: era medida. O libvgm deixa passar um nível contínuo que muda nota a nota (abaixo de 5 Hz,
+    inaudível); o Furnace tira. Acima de 20 Hz: 0,0 dB.
+  - Splash Wave (+1,9 dB): cada canal sozinho bate (±0,1 dB). O jogo liga o canal 3 1 ms depois do canal 1 (44-58
+    amostras), e a fase entre os dois muda a soma. O Furnace liga os dois no mesmo tique, e um tique não chega a 1 ms.
+    Fica como limite do tracker. YM2151 do libvgm no Furnace: as escritas do tique entram todas na mesma amostra
+    (antes uma por amostra).
+- **Thunder Force IV e Gauntlet IV (driver fora da grade de 60 Hz)**: Gauntlet IV sem diferença. Thunder Force IV
+  (driver no Timer B do YM2612, ~51 Hz, escritas espalhadas no quadro): de 30 problemas em 4 músicas para 7. O resto é
+  nota do PSG mais curta que um quadro. A 120 Hz some, mas dobrar o tique sozinho piorou outras músicas (Elemental
+  Master), então ficou de fora.
+- Regressões: Mega Drive 0/47, OPN 0/26 + 35/35/35 + AY 0/12, arcade 0/49; lote de 20 VGMs do Mega Drive igual ou
+  melhor que a versão publicada.

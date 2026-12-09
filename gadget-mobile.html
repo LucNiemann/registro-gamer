@@ -1020,7 +1020,7 @@
     function ctFrame(){return cg('ct-iframe');}
     function ctEnsurePlayer(){
       var f=ctFrame();if(!f)return null;
-      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=9';}
+      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=10';}
       return f;
     }
     function ctEffVol(){return ctVolMuted?0:Math.min(4,ctVol*(ctAgc?ctAgc.factor():1));}

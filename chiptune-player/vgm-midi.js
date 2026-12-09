@@ -1701,7 +1701,9 @@ var RGVGM = (function () {
         var pk0 = null;
         // RG: parâmetros no meio da nota e na soltura também no OPM (YM2151; antes só no OPN)
         if (chip.kind === 'opn' || chip.kind === 'opm') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
-        R0push(pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj });
+        var onEv = pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj };
+        R0push(onEv);
+        if (pk0) { (chip.onEv || (chip.onEv = []))[ch] = onEv; }
         chip.mcur[ch] = st;
       }
     }
@@ -1804,6 +1806,13 @@ var RGVGM = (function () {
           fmLfo(chip, id, ts);
           var pk = fmPk(fmSnapN(chip, ch)), old = chip.mpk[ch], dif = null;
           for (var kk in pk) if (pk[kk] !== old[kk]) (dif || (dif = {}))[kk] = pk[kk];
+          // RG: parâmetro trocado logo depois do KEY ON (até 15 ms): é o instrumento da nota. Como efeito ele caía na
+          // linha da nota e o Furnace aplica o efeito antes da nota, que regrava o instrumento (Hang-On, Name Entry: o MUL
+          // do operador 3 trocado 3 ms depois do KEY ON só valia na nota seguinte)
+          var oe = chip.onEv && chip.onEv[ch];
+          if (dif && oe && oe.c === id && ts - oe.t < 661 && !(chip.pend && chip.pend[ch])) {
+            oe.tb = fmTimbreNow(chip, ch); oe.fxBase = pk; chip.mpk[ch] = pk; dif = null;
+          }
           if (dif) {
             chip.mpk[ch] = pk; chip.pend = chip.pend || [];
             var pe = chip.pend[ch] || (chip.pend[ch] = { t: ts, tf: col.ft, d: {} });

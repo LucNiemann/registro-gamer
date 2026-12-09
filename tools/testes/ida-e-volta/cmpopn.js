@@ -57,7 +57,7 @@ function series(f) {
   const kon = [], koff = [], koffQ = []; let seq = 0;
   for (let c = 0; c < NCH; c++) { kon.push([]); koff.push([]); koffQ.push([]); }
   const ssgReg = (a) => CH === 'ay' ? R[2][a] : R[0][a];
-  const pend = []; let pendT = -1;
+  const pend = []; let pendT = -1; const late15 = [];
   let envW = 0, rOn = new Array(6).fill(0), aOn = new Array(6).fill(0), aSmp = new Array(6).fill(''), aEnd = new Array(6).fill(0);
   const B = { r: new Uint8Array(16), on: 0, smp: '', end: 0 };
   const snapFM = (hc) => {
@@ -89,6 +89,9 @@ function series(f) {
   }
   const S = []; let i = 0;
   for (let t = 0; t < SECS; t += STEP) {
+    // (o instrumento como ficou até 20 ms depois do KEY ON: o Furnace não tem como trocar um parâmetro depois da nota na mesma
+    // linha, e o importador põe essas trocas no instrumento da nota)
+    for (let q = late15.length - 1; q >= 0; q--) { const L = late15[q][0]; (L.sl || (L.sl = [])).push(snapFM(late15[q][1])); if (t >= L.t + 0.02) late15.splice(q, 1); }
     if (pend.length && (i >= V.ev.length || V.ev[i][0] !== pendT)) { pend.forEach(f => f()); pend.length = 0; }
     for (; i < V.ev.length && V.ev[i][0] / 44100 <= t; i++) {
       const e = V.ev[i], tt = e[0] / 44100, pt = e[1], a = e[2], dd = e[3];
@@ -120,7 +123,7 @@ function series(f) {
       }
       if (a === 0x28 && pt === 0) {
         const sel = dd & 7; if ((sel & 3) === 3) continue; const hc = (sel & 4 ? 3 : 0) + (sel & 3), ops = dd >> 4;
-        if (ops && !fon[hc]) { fon[hc] = ops; kon[hc].push({ t: tt, s: snapFM(hc), q: seq++ }); } else if (!ops && fon[hc]) { fon[hc] = 0; koff[hc].push(tt); koffQ[hc].push(seq++); } else if (ops) fon[hc] = ops;
+        if (ops && !fon[hc]) { fon[hc] = ops; const kf = { t: tt, s: snapFM(hc), q: seq++ }; kon[hc].push(kf); late15.push([kf, hc]); } else if (!ops && fon[hc]) { fon[hc] = 0; koff[hc].push(tt); koffQ[hc].push(seq++); } else if (ops) fon[hc] = ops;
         continue;
       }
       if (a >= 0xA4 && a < 0xA8) { fh[(pt ? 3 : 0) + a - 0xA4] = dd; continue; }
@@ -173,7 +176,8 @@ secs.forEach(sc => {
     const usedB = new Set(); let jb = 0;
     ka.forEach(k => { let bi = -1, bd = 1e9; while (jb < kb.length && kb[jb].t - lag < k.t - 0.1) jb++; for (let i = jb; i < kb.length && kb[i].t - lag <= k.t + 0.1; i++) { const dd = Math.abs(kb[i].t - lag - k.t); if (!usedB.has(i) && dd < bd) { bd = dd; bi = i; } if (!usedB.has(i)) break; } if (bi < 0 || bd > 0.1) { if (bd > 0.1 && inner(k.t)) dtMax = Math.max(dtMax, Math.min(bd, 1)); return; } usedB.add(bi); const m = kb[bi]; dtMax = Math.max(dtMax, Math.abs(m.t - lag - k.t));
       const keys = fm ? ['alg', 'fb', 'dm', 'env', 'ams'] : Object.keys(k.s);
-      const dif = keys.filter(q => String(k.s[q]) !== String(m.s[q]));
+      let dif = keys.filter(q => String(k.s[q]) !== String(m.s[q]));
+      if (dif.length && k.sl && k.sl.some(z => keys.every(q => String(z[q]) === String(m.s[q])))) dif = [];
       if (dif.length) { sBad++; sEx = dif.map(q => q + ' ' + k.s[q] + ' x ' + m.s[q]).join('; '); } });
     if (dtMax > 0.018) prob.push(C + 'tempo da nota até ' + (dtMax * 1000).toFixed(0) + ' ms');
     if (sBad) prob.push(C + 'diferente no KEY ON em ' + sBad + ' nota(s) (' + sEx.slice(0, 150) + ')');

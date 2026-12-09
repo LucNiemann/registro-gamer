@@ -1,7 +1,7 @@
 From 615e3bfae3325e2c8b3353348d87d5175b10325c Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 15:40:05 -0300
-Subject: [PATCH 66/85] Troca de chip adapta instrumentos ao chip novo (IT ->
+Subject: [PATCH 66/86] Troca de chip adapta instrumentos ao chip novo (IT ->
  SNES sem chiado)
 
 ---

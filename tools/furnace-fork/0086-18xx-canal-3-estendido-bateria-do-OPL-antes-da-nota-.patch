@@ -1,0 +1,266 @@
+From 749c37bbb3607536b6d7d75a7e01b6a2f025b7ea Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 23:39:23 -0300
+Subject: [PATCH 86/86] =?UTF-8?q?18xx=20(canal=203=20estendido=20/=20bater?=
+ =?UTF-8?q?ia=20do=20OPL)=20antes=20da=20nota=20da=20linha;=20no=20modo=20?=
+ =?UTF-8?q?normal=20o=20fim=20de=20nota=20de=20outro=20operador=20n=C3=A3o?=
+ =?UTF-8?q?=20corta=20a=20nota;=20YM2151=20(libvgm):=20escritas=20do=20tiq?=
+ =?UTF-8?q?ue=20na=20mesma=20amostra?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/engine/platform/arcade.cpp     | 23 +++++++++++++----------
+ src/engine/platform/genesisext.cpp |  8 ++++++++
+ src/engine/platform/genesisext.h   |  1 +
+ src/engine/platform/ym2203ext.cpp  |  8 ++++++++
+ src/engine/platform/ym2203ext.h    |  1 +
+ src/engine/platform/ym2608ext.cpp  |  8 ++++++++
+ src/engine/platform/ym2608ext.h    |  1 +
+ src/engine/platform/ym2610bext.cpp |  8 ++++++++
+ src/engine/platform/ym2610bext.h   |  1 +
+ src/engine/platform/ym2610ext.cpp  |  8 ++++++++
+ src/engine/platform/ym2610ext.h    |  1 +
+ src/engine/playback.cpp            | 17 +++++++++++++++++
+ 12 files changed, 75 insertions(+), 10 deletions(-)
+
+diff --git a/src/engine/platform/arcade.cpp b/src/engine/platform/arcade.cpp
+index 42b3162..306c3e2 100644
+--- a/src/engine/platform/arcade.cpp
++++ b/src/engine/platform/arcade.cpp
+@@ -293,21 +293,24 @@ void DivPlatformArcade::acquire_vgm(short** buf, size_t len) {
+     oscBuf[i]->begin(len);
+   }
+   for (size_t h=0; h<len; h++) {
++    // RG: as escritas do tique entram todas na mesma amostra, como no player de VGM (antes uma por amostra: canais
++    // em uníssono começavam com a fase defasada e somavam menos; Splash Wave saía 2 dB mais baixo)
+     if (!writes.empty()) {
+-      if (--delay<1) {
++      if (delay>0) delay--;
++      while (!writes.empty() && delay<1) {
+         QueuedWrite& w=writes.front();
+         if (w.addr==0xfffffffe) {
+           delay=w.val;
+-        } else {
+-          rgvgm_write(&fm_vgm,0,w.addr&0xff);
+-          rgvgm_write(&fm_vgm,1,w.val);
+-          if (fm_ymfm) {   // o ymfm anda junto só para o osciloscópio de cada canal
+-            fm_ymfm->write(0x0+((w.addr>>8)<<1),w.addr);
+-            fm_ymfm->write(0x1+((w.addr>>8)<<1),w.val);
+-          }
+-          regPool[w.addr&0xff]=w.val;
+-          delay=1;
++          writes.pop_front();
++          break;
++        }
++        rgvgm_write(&fm_vgm,0,w.addr&0xff);
++        rgvgm_write(&fm_vgm,1,w.val);
++        if (fm_ymfm) {   // o ymfm anda junto só para o osciloscópio de cada canal
++          fm_ymfm->write(0x0+((w.addr>>8)<<1),w.addr);
++          fm_ymfm->write(0x1+((w.addr>>8)<<1),w.val);
+         }
++        regPool[w.addr&0xff]=w.val;
+         writes.pop_front();
+       }
+     }
+diff --git a/src/engine/platform/genesisext.cpp b/src/engine/platform/genesisext.cpp
+index e50069c..4a9c2ca 100644
+--- a/src/engine/platform/genesisext.cpp
++++ b/src/engine/platform/genesisext.cpp
+@@ -79,6 +79,14 @@ int DivPlatformGenesisExt::dispatch(DivCommand c) {
+   int ch=c.chan-extChanOffs;
+   int ordch=orderedOps[ch];
+   if (!extMode) {
++    // RG: no modo normal os 4 canais de operador tocam o canal 3 inteiro; o fim de nota de um operador que não tocou a
++    // nota não corta a nota de outro (Hang-On: os operadores soltos na linha seguinte à volta ao modo normal cortavam a
++    // nota nova)
++    if (c.cmd==DIV_CMD_NOTE_ON) {
++      rgNormOwner=ch;
++    } else if ((c.cmd==DIV_CMD_NOTE_OFF || c.cmd==DIV_CMD_NOTE_OFF_ENV || c.cmd==DIV_CMD_ENV_RELEASE) && ch!=rgNormOwner) {
++      return 0;
++    }
+     c.chan=2;
+     return DivPlatformGenesis::dispatch(c);
+   }
+diff --git a/src/engine/platform/genesisext.h b/src/engine/platform/genesisext.h
+index e3d829f..9236e23 100644
+--- a/src/engine/platform/genesisext.h
++++ b/src/engine/platform/genesisext.h
+@@ -27,6 +27,7 @@
+ class DivPlatformGenesisExt: public DivPlatformGenesis {
+   OPNOpChannelStereo opChan[4];
+   bool isOpMuted[4];
++  int rgNormOwner=0; // RG: canal de operador que tocou a nota no modo normal
+   friend void putDispatchChip(void*,int);
+   friend void putDispatchChan(void*,int,int);
+   inline void commitStateExt(int ch, DivInstrument* ins);
+diff --git a/src/engine/platform/ym2203ext.cpp b/src/engine/platform/ym2203ext.cpp
+index 27b7c76..49340a2 100644
+--- a/src/engine/platform/ym2203ext.cpp
++++ b/src/engine/platform/ym2203ext.cpp
+@@ -72,6 +72,14 @@ int DivPlatformYM2203Ext::dispatch(DivCommand c) {
+   int ch=c.chan-2;
+   int ordch=orderedOps[ch];
+   if (!extMode) {
++    // RG: no modo normal os 4 canais de operador tocam o canal 3 inteiro; o fim de nota de um operador que não tocou a
++    // nota não corta a nota de outro (Hang-On: os operadores soltos na linha seguinte à volta ao modo normal cortavam a
++    // nota nova)
++    if (c.cmd==DIV_CMD_NOTE_ON) {
++      rgNormOwner=ch;
++    } else if ((c.cmd==DIV_CMD_NOTE_OFF || c.cmd==DIV_CMD_NOTE_OFF_ENV || c.cmd==DIV_CMD_ENV_RELEASE) && ch!=rgNormOwner) {
++      return 0;
++    }
+     c.chan=2;
+     return DivPlatformYM2203::dispatch(c);
+   }
+diff --git a/src/engine/platform/ym2203ext.h b/src/engine/platform/ym2203ext.h
+index 0afa857..1684e1e 100644
+--- a/src/engine/platform/ym2203ext.h
++++ b/src/engine/platform/ym2203ext.h
+@@ -27,6 +27,7 @@
+ class DivPlatformYM2203Ext: public DivPlatformYM2203 {
+   OPNOpChannel opChan[4];
+   bool isOpMuted[4];
++  int rgNormOwner=0; // RG: canal de operador que tocou a nota no modo normal
+   friend void putDispatchChip(void*,int);
+   inline void commitStateExt(int ch, DivInstrument* ins);
+   public:
+diff --git a/src/engine/platform/ym2608ext.cpp b/src/engine/platform/ym2608ext.cpp
+index 6772de2..c824070 100644
+--- a/src/engine/platform/ym2608ext.cpp
++++ b/src/engine/platform/ym2608ext.cpp
+@@ -76,6 +76,14 @@ int DivPlatformYM2608Ext::dispatch(DivCommand c) {
+   int ch=c.chan-2;
+   int ordch=orderedOps[ch];
+   if (!extMode) {
++    // RG: no modo normal os 4 canais de operador tocam o canal 3 inteiro; o fim de nota de um operador que não tocou a
++    // nota não corta a nota de outro (Hang-On: os operadores soltos na linha seguinte à volta ao modo normal cortavam a
++    // nota nova)
++    if (c.cmd==DIV_CMD_NOTE_ON) {
++      rgNormOwner=ch;
++    } else if ((c.cmd==DIV_CMD_NOTE_OFF || c.cmd==DIV_CMD_NOTE_OFF_ENV || c.cmd==DIV_CMD_ENV_RELEASE) && ch!=rgNormOwner) {
++      return 0;
++    }
+     c.chan=2;
+     return DivPlatformYM2608::dispatch(c);
+   }
+diff --git a/src/engine/platform/ym2608ext.h b/src/engine/platform/ym2608ext.h
+index 76dbd65..764733d 100644
+--- a/src/engine/platform/ym2608ext.h
++++ b/src/engine/platform/ym2608ext.h
+@@ -27,6 +27,7 @@
+ class DivPlatformYM2608Ext: public DivPlatformYM2608 {
+   OPNOpChannelStereo opChan[4];
+   bool isOpMuted[4];
++  int rgNormOwner=0; // RG: canal de operador que tocou a nota no modo normal
+   friend void putDispatchChip(void*,int);
+   inline void commitStateExt(int ch, DivInstrument* ins);
+   public:
+diff --git a/src/engine/platform/ym2610bext.cpp b/src/engine/platform/ym2610bext.cpp
+index a2506b0..c0d8b50 100644
+--- a/src/engine/platform/ym2610bext.cpp
++++ b/src/engine/platform/ym2610bext.cpp
+@@ -72,6 +72,14 @@ int DivPlatformYM2610BExt::dispatch(DivCommand c) {
+   int ch=c.chan-extChanOffs;
+   int ordch=orderedOps[ch];
+   if (!extMode) {
++    // RG: no modo normal os 4 canais de operador tocam o canal 3 inteiro; o fim de nota de um operador que não tocou a
++    // nota não corta a nota de outro (Hang-On: os operadores soltos na linha seguinte à volta ao modo normal cortavam a
++    // nota nova)
++    if (c.cmd==DIV_CMD_NOTE_ON) {
++      rgNormOwner=ch;
++    } else if ((c.cmd==DIV_CMD_NOTE_OFF || c.cmd==DIV_CMD_NOTE_OFF_ENV || c.cmd==DIV_CMD_ENV_RELEASE) && ch!=rgNormOwner) {
++      return 0;
++    }
+     c.chan=extChanOffs;
+     return DivPlatformYM2610B::dispatch(c);
+   }
+diff --git a/src/engine/platform/ym2610bext.h b/src/engine/platform/ym2610bext.h
+index 2a3034c..3161f85 100644
+--- a/src/engine/platform/ym2610bext.h
++++ b/src/engine/platform/ym2610bext.h
+@@ -27,6 +27,7 @@
+ class DivPlatformYM2610BExt: public DivPlatformYM2610B {
+   OPNOpChannelStereo opChan[4];
+   bool isOpMuted[4];
++  int rgNormOwner=0; // RG: canal de operador que tocou a nota no modo normal
+   friend void putDispatchChip(void*,int);
+   inline void commitStateExt(int ch, DivInstrument* ins);
+   public:
+diff --git a/src/engine/platform/ym2610ext.cpp b/src/engine/platform/ym2610ext.cpp
+index b135401..75bb998 100644
+--- a/src/engine/platform/ym2610ext.cpp
++++ b/src/engine/platform/ym2610ext.cpp
+@@ -72,6 +72,14 @@ int DivPlatformYM2610Ext::dispatch(DivCommand c) {
+   int ch=c.chan-extChanOffs;
+   int ordch=orderedOps[ch];
+   if (!extMode) {
++    // RG: no modo normal os 4 canais de operador tocam o canal 3 inteiro; o fim de nota de um operador que não tocou a
++    // nota não corta a nota de outro (Hang-On: os operadores soltos na linha seguinte à volta ao modo normal cortavam a
++    // nota nova)
++    if (c.cmd==DIV_CMD_NOTE_ON) {
++      rgNormOwner=ch;
++    } else if ((c.cmd==DIV_CMD_NOTE_OFF || c.cmd==DIV_CMD_NOTE_OFF_ENV || c.cmd==DIV_CMD_ENV_RELEASE) && ch!=rgNormOwner) {
++      return 0;
++    }
+     c.chan=extChanOffs;
+     return DivPlatformYM2610::dispatch(c);
+   }
+diff --git a/src/engine/platform/ym2610ext.h b/src/engine/platform/ym2610ext.h
+index 8dd013e..32ca1f1 100644
+--- a/src/engine/platform/ym2610ext.h
++++ b/src/engine/platform/ym2610ext.h
+@@ -27,6 +27,7 @@
+ class DivPlatformYM2610Ext: public DivPlatformYM2610 {
+   OPNOpChannelStereo opChan[4];
+   bool isOpMuted[4];
++  int rgNormOwner=0; // RG: canal de operador que tocou a nota no modo normal
+   friend void putDispatchChip(void*,int);
+   inline void commitStateExt(int ch, DivInstrument* ins);
+   public:
+diff --git a/src/engine/playback.cpp b/src/engine/playback.cpp
+index cf291a6..5ea3a29 100644
+--- a/src/engine/playback.cpp
++++ b/src/engine/playback.cpp
+@@ -602,6 +602,16 @@ bool DivEngine::perSystemEffect(int ch, unsigned char effect, unsigned char effe
+   return dispatchCmd(DivCommand(handler.dispatchCmd,ch,val,val2));
+ }
+ 
++// RG: 18xx (modo especial do canal 3 do OPN, bateria do OPL) fica entre os efeitos "post" do Furnace, que rodam depois da
++// nota da linha: a nota da mesma linha ia para o modo antigo (Hang-On: a 1ª nota depois de sair do modo especial sumia,
++// porque entrava como nota de operador e o modo desligava em seguida). Agora vale antes da nota.
++static bool rgIsExtChEffect(DivSysDef* sysDef, unsigned char effect) {
++  if (sysDef==NULL) return false;
++  auto iter=sysDef->postEffectHandlers.find(effect);
++  if (iter==sysDef->postEffectHandlers.end()) return false;
++  return iter->second.dispatchCmd==DIV_CMD_FM_EXTCH;
++}
++
+ // this handles per-chip post effects...
+ bool DivEngine::perSystemPostEffect(int ch, unsigned char effect, unsigned char effectVal) {
+   // don't process invalid chips
+@@ -1028,6 +1038,10 @@ void DivEngine::processRow(int i, bool afterDelay) {
+         if (chan[i].keyOn) chan[i].doNote=true;
+       }
+     }
++    if (rgIsExtChEffect(sysDefs[song.sysOfChan[i]],effect)) {
++      perSystemPostEffect(i,effect,effectVal);
++      continue;
++    }
+     if (!perSystemEffect(i,effect,effectVal)) switch (effect) {
+       /// PANNING
+       case 0x08: // panning (split 4-bit)
+@@ -1885,6 +1899,9 @@ void DivEngine::processRow(int i, bool afterDelay) {
+     if (effectVal==-1) effectVal=0;
+     effectVal&=255;
+ 
++    // RG: 18xx já foi antes da nota
++    if (rgIsExtChEffect(sysDefs[song.sysOfChan[i]],effect)) continue;
++
+     // per-system post-effects
+     // if there isn't one, try with normal effects
+     if (!perSystemPostEffect(i,effect,effectVal)) {
+-- 
+2.43.0
+

@@ -1,7 +1,7 @@
 From 2ba6d755e8d56c0d1d38244a91c91fbebf35766b Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 22:43:14 -0300
-Subject: [PATCH 85/85] =?UTF-8?q?Canal=203=20estendido=20(YM2612/YM2203/YM?=
+Subject: [PATCH 85/86] =?UTF-8?q?Canal=203=20estendido=20(YM2612/YM2203/YM?=
  =?UTF-8?q?2608/YM2610/YM2610B):=20operador=20sem=20instrumento=20usa=20o?=
  =?UTF-8?q?=20do=20canal=203=20(tocava=20o=20instrumento=20padr=C3=A3o=20d?=
  =?UTF-8?q?epois=20de=20notas=20no=20modo=20normal)?=

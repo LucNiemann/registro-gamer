@@ -2779,7 +2779,9 @@ var RGVGM = (function () {
         var pk0 = null;
         // RG: parâmetros no meio da nota e na soltura também no OPM (YM2151; antes só no OPN)
         if (chip.kind === 'opn' || chip.kind === 'opm') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
-        R0push(pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj });
+        var onEv = pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj };
+        R0push(onEv);
+        if (pk0) { (chip.onEv || (chip.onEv = []))[ch] = onEv; }
         chip.mcur[ch] = st;
       }
     }
@@ -2882,6 +2884,13 @@ var RGVGM = (function () {
           fmLfo(chip, id, ts);
           var pk = fmPk(fmSnapN(chip, ch)), old = chip.mpk[ch], dif = null;
           for (var kk in pk) if (pk[kk] !== old[kk]) (dif || (dif = {}))[kk] = pk[kk];
+          // RG: parâmetro trocado logo depois do KEY ON (até 15 ms): é o instrumento da nota. Como efeito ele caía na
+          // linha da nota e o Furnace aplica o efeito antes da nota, que regrava o instrumento (Hang-On, Name Entry: o MUL
+          // do operador 3 trocado 3 ms depois do KEY ON só valia na nota seguinte)
+          var oe = chip.onEv && chip.onEv[ch];
+          if (dif && oe && oe.c === id && ts - oe.t < 661 && !(chip.pend && chip.pend[ch])) {
+            oe.tb = fmTimbreNow(chip, ch); oe.fxBase = pk; chip.mpk[ch] = pk; dif = null;
+          }
           if (dif) {
             chip.mpk[ch] = pk; chip.pend = chip.pend || [];
             var pe = chip.pend[ch] || (chip.pend[ch] = { t: ts, tf: col.ft, d: {} });
@@ -8690,7 +8699,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
   function furWorker() {
     if (furW) return furW;
     var base = new URL('.', location.href).href;
-    var src = "var M=null,P=null;function TX(q){if(!q)return '';var e=q;while(M.HEAPU8[e])e++;var b=M.HEAPU8.slice(q,e);try{return new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(x){return new TextDecoder('windows-1252').decode(b);}}function ld(){if(!P)P=new Promise(function(ok,no){importScripts('" + base + "rg-furnace.js?v=14');RGFUR({locateFile:function(){return '" + base + "rg-furnace.wasm?v=14';},print:function(){},printErr:function(){}}).then(function(m){M=m;if(!M._rgf_init(44100))throw new Error('init');ok();},no);});return P;}" +
+    var src = "var M=null,P=null;function TX(q){if(!q)return '';var e=q;while(M.HEAPU8[e])e++;var b=M.HEAPU8.slice(q,e);try{return new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(x){return new TextDecoder('windows-1252').decode(b);}}function ld(){if(!P)P=new Promise(function(ok,no){importScripts('" + base + "rg-furnace.js?v=15');RGFUR({locateFile:function(){return '" + base + "rg-furnace.wasm?v=15';},print:function(){},printErr:function(){}}).then(function(m){M=m;if(!M._rgf_init(44100))throw new Error('init');ok();},no);});return P;}" +
       "onmessage=function(ev){var d=ev.data;ld().then(function(){var u=d.u8,p=M._malloc(u.length);M.HEAPU8.set(u,p);var np=M._malloc(256);M.stringToUTF8(d.name,np,256);var ok=M._rgf_load(p,u.length,np);M._free(p);M._free(np);" +
       "if(!ok)return postMessage({id:d.id,err:'load',msg:M.UTF8ToString(M._rgf_error())});" +
       "var ns=M._rgf_subsongs(),names=[];for(var k=0;k<ns;k++)names.push(M._rgf_subsong_name?TX(M._rgf_subsong_name(k)):'');var sb=Math.max(0,Math.min(ns-1,d.sub||0));if(sb>0)M._rgf_subsong(sb);" +

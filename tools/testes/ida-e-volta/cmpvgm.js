@@ -42,7 +42,7 @@ function series(f) {
   for (let c = 0; c < NF + NS; c++) { kon.push([]); koff.push([]); }
   const sn = { per: [0, 0, 0], vol: [15, 15, 15, 15], noise: 0, latch: 0 }, snOn = [0, 0, 0, 0];
   const dacEv = []; let dacW = 0, streamOn = 0, seq = 0; const koffS = []; for (let c = 0; c < NF + NS; c++) koffS.push([]);
-  const S = []; let i = 0;
+  const S = []; let i = 0; const late15 = [];
   const snap = (c) => { // parâmetros do canal FM
     const b = CHO[c] & 0x100, k = CHO[c] & 3, o = OPO.map(x => b + x + k);
     return { alg: ym[b + 0xB0 + k], lr: ym[b + 0xB4 + k], dm: o.map(a => { const v = ym[0x30 + a]; return (v & 0x70) === 0x40 ? v & 0x0F : v; }).join(','), tl: o.map(a => ym[0x40 + a]),
@@ -50,6 +50,9 @@ function series(f) {
       f: (ym[b + 0xA4 + k] & 0x3F) << 8 | ym[b + 0xA0 + k] };
   };
   for (let t = 0; t < SECS; t += STEP) {
+    // (como o instrumento ficou até 20 ms depois do KEY ON: o Furnace não troca parâmetro depois da nota na mesma linha e o
+    // importador põe essas trocas no instrumento da nota)
+    for (let q = late15.length - 1; q >= 0; q--) { const L = late15[q][0]; (L.sl || (L.sl = [])).push(snap(late15[q][1])); if (t >= L.t + 0.02) late15.splice(q, 1); }
     for (; i < V.ev.length && V.ev[i][0] / 44100 <= t; i++) {
       const e = V.ev[i], tt = e[0] / 44100;
       if (e[1] === 'ym') {
@@ -58,7 +61,7 @@ function series(f) {
         const MASK = lo >= 0x30 && lo < 0x40 ? 0x7F : lo >= 0x40 && lo < 0x50 ? 0x7F : lo >= 0x50 && lo < 0x60 ? 0xDF : lo >= 0x60 && lo < 0x70 ? 0x9F : lo >= 0x70 && lo < 0x80 ? 0x1F : lo >= 0x90 && lo < 0xA0 ? 0x0F : lo >= 0xB0 && lo < 0xB4 ? 0x3F : lo >= 0xB4 && lo < 0xB8 ? 0xF7 : 0xFF;
         const dd = dd0 & MASK; ym[a] = dd;
         if (a === 0x28) { const k = dd & 7, c = k < 3 ? k : k - 1; if (k === 3 || k === 7) continue;
-          const ops = dd >> 4; if (ops && !on[c]) { on[c] = ops; kon[c].push({ t: tt, s: snap(c), q: seq++ }); } else if (!ops && on[c]) { on[c] = 0; koff[c].push(tt); koffS[c].push(seq++); } else if (ops) on[c] = ops; }
+          const ops = dd >> 4; if (ops && !on[c]) { on[c] = ops; const kf = { t: tt, s: snap(c), q: seq++ }; kon[c].push(kf); late15.push([kf, c]); } else if (!ops && on[c]) { on[c] = 0; koff[c].push(tt); koffS[c].push(seq++); } else if (ops) on[c] = ops; }
         if (a === 0x2A) dacW++;
       } else if (e[1] === 'sn') {
         const dd = e[2];
@@ -121,7 +124,7 @@ secs.forEach(sc => {
     // pareia cada nota do A com a do B mais próxima no tempo (por ordem, uma nota a menos desalinhava todas as seguintes)
     const usedB = new Set();
     ka.forEach((k, j) => { let m = null, bi = -1, bd = 1e9; kb.forEach((x, i) => { const dd = Math.abs(x.t - lag - k.t); if (!usedB.has(i) && dd < bd) { bd = dd; bi = i; } }); if (bi < 0 || bd > 0.1) { if (bd > 0.1 && k.t >= sc.t0 + 0.05 && k.t < sc.t1 - 0.05) dtMax = Math.max(dtMax, Math.min(bd, 1)); return; } usedB.add(bi); m = kb[bi]; dtMax = Math.max(dtMax, Math.abs(m.t - lag - k.t));
-      if (c < NF) { const x = k.s, y = m.s; const dif = ['alg', 'dm', 'env'].filter(q => String(x[q]) !== String(y[q])); if ((x.lr & 0x3F) !== (y.lr & 0x3F)) dif.push('ams/fms'); if (dif.length) { sBad++; sEx = dif.map(q => q + ' ' + (q === 'ams/fms' ? (x.lr & 63) + '/' + (y.lr & 63) : x[q] + ' x ' + y[q])).join('; '); } } });
+      if (c < NF) { const x = k.s, y = m.s; let dif = ['alg', 'dm', 'env'].filter(q => String(x[q]) !== String(y[q])); if ((x.lr & 0x3F) !== (y.lr & 0x3F)) dif.push('ams/fms'); if (dif.length && k.sl && k.sl.some(z => ['alg', 'dm', 'env'].every(q => String(z[q]) === String(y[q])) && (z.lr & 0x3F) === (y.lr & 0x3F))) dif = []; if (dif.length) { sBad++; sEx = dif.map(q => q + ' ' + (q === 'ams/fms' ? (x.lr & 63) + '/' + (y.lr & 63) : x[q] + ' x ' + y[q])).join('; '); } } });
     if (dtMax > 0.018) prob.push(C + 'tempo da nota até ' + (dtMax * 1000).toFixed(0) + ' ms');
     if (sBad) prob.push(C + 'instrumento diferente no KEY ON em ' + sBad + ' nota(s) (' + sEx.slice(0, 150) + ')');
     const oa = A.koff[c].filter(t => t >= sc.t0 && t < sc.t1), ob = B.koff[c].map(t => t - lag).filter(t => t >= sc.t0 && t < sc.t1);
