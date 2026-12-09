@@ -1,10 +1,12 @@
 #!/bin/sh
-# Regera esta pasta a partir do fork do Furnace (uso: tools/furnace-fork/atualizar.sh /caminho/do/furnace)
+# Envia os commits para o fork e regera esta pasta a partir dele (uso: tools/furnace-fork/atualizar.sh /caminho/do/furnace)
 set -e
 F=${1:-/home/claude/furnace}
 D=$(cd "$(dirname "$0")" && pwd)
 B=$(cat "$D/BASE_COMMIT_tildearrow.txt")
 cd "$F"
+# envia primeiro para o fork de verdade (github.com/LucNiemann/furnace, branch registro-gamer); SEM_FORK=1 pula
+[ -n "$SEM_FORK" ] || git -c push.negotiate=true push https://github.com/LucNiemann/furnace HEAD:registro-gamer
 rm -f "$D"/*.patch "$D"/sdl/*.patch
 git format-patch -q "$B" -o "$D"
 SDLB=$(git ls-tree "$B" extern/SDL | awk '{print $3}')
