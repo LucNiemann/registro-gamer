@@ -939,3 +939,16 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   60, 120, 250 e 500 Hz: 0 diferenças em 37 seções. 1000 Hz: o retrigger 0C01 precisa de 1 linha por tique
   (113 mil linhas) e passa do limite de 65536 linhas do Furnace.
 - Falta: testar com SSF de jogos de verdade (o modland não abre daqui; esperando os arquivos no GitHub).
+
+## Modo especial do FM 3 no Mega Drive, YM2608 e YM2610 (2026-12-08)
+- O modo especial do canal 3 (cada operador com a sua altura: acordes de até 4 notas num canal) só ia para o Furnace
+  no YM2203. Agora YM2612 (Mega Drive), YM2608 e YM2610/YM2610B também vão para os sistemas "Extended Channel 3"
+  do Furnace (FM 3 OP1-OP4), com a troca de modo em 18xx.
+- O sistema estendido do Furnace começa com o modo especial ligado: se a música toca o FM 3 no modo normal antes de
+  ligar o especial, o importador desliga no começo (18 00).
+- Furnace (fork): operador do canal estendido que nunca recebeu instrumento usava o instrumento padrão (o Tracker só
+  manda o instrumento quando ele muda, e o 18xx com o modo desligado passa pelo canal normal). Agora usa o do canal 3.
+- Músicas reais (parecido com o original no libvgm, espectro): Kid Chameleon Woods Area 0,864 → 0,944, Space Harrier
+  Lake Side Memory 0,630 → 0,805; Cool Spot, Comix Zone e Kid Chameleon Opening iguais. Acorde sintético de 4 notas no
+  YM2612, YM2608 e YM2610: as 4 notas no volume do original (antes só uma). Hang-On (YM2203) igual.
+- Regressões: Mega Drive 0/47, OPN 0/26, arcade 0/49.

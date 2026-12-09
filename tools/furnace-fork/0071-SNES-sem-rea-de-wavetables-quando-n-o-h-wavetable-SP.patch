@@ -1,7 +1,7 @@
 From 5d136b44ee8f6cea477f8fe7917d23f93069f2fa Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 20:51:44 -0300
-Subject: [PATCH 71/84] =?UTF-8?q?SNES:=20sem=20=C3=A1rea=20de=20wavetables?=
+Subject: [PATCH 71/85] =?UTF-8?q?SNES:=20sem=20=C3=A1rea=20de=20wavetables?=
  =?UTF-8?q?=20quando=20n=C3=A3o=20h=C3=A1=20wavetable;=20SPC=20comprime=20?=
  =?UTF-8?q?mais=20(cabe=20m=C3=BAsica=20maior)?=
 MIME-Version: 1.0

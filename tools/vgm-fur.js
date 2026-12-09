@@ -87,6 +87,8 @@
   function numOf(l) { var m = /(\d+)\s*$/.exec(l); return m ? +m[1] : 0; }
   function chans(list) { return list.map(function (x) { return { n: x[0], s: x[1], f: x[2] }; }); }
   function seq(n, name, short, f) { var a = []; for (var i = 1; i <= n; i++) a.push([name + ' ' + i, short + i, f]); return a; }
+  // canal 3 estendido (modo especial do FM 3): um canal por operador
+  var EXT3OPS = [1, 2, 3, 4].map(function (k) { return ['FM 3 OP' + k, 'O' + k, 'fm']; });
   var DRUM_OPL = { 36: 0, 35: 0, 38: 1, 40: 1, 45: 2, 47: 2, 48: 2, 50: 2, 41: 2, 43: 2, 49: 3, 51: 3, 57: 3, 42: 4, 44: 4, 46: 4, 37: 1, 39: 1 };
   function SYSDEF(base, labels, res) {
     var has = function (re) { return labels.some(function (l) { return re.test(l); }); };
@@ -96,7 +98,11 @@
     var ckFlag = function (key, def) { var c = ckOf(key); return c && Math.abs(c - def) > 2 ? 'customClock=' + Math.round(c) : ''; };
     var ckVal = function (key, def) { var c = ckOf(key); return c && Math.abs(c - def) > 2 ? Math.round(c) : def; };
     switch (base) {
-      case 'YM2612': return { id: 0x83, name: 'YM2612', ch: chans(seq(6, 'FM', 'F', 'fm')), at: function (l) { return /DAC/.test(l) ? 5 : numOf(l) - 1; }, dac: 5 };
+      // RG: canal 3 em modo especial (cada operador com a sua altura): sistema "Extended Channel 3" do Furnace, como o YM2203
+      case 'YM2612': if (res && res.ext3 && res.ext3.ym2612) return { id: 0xa0, name: 'YM2612', ext3: true,
+          ch: chans(seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, [['FM 4', 'F4', 'fm'], ['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']])),
+          at: function (l, e) { if (/DAC/.test(l)) return 8; var nn = numOf(l); return nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn <= 2 ? nn - 1 : nn + 2; }, dac: 8 };
+        return { id: 0x83, name: 'YM2612', ch: chans(seq(6, 'FM', 'F', 'fm')), at: function (l) { return /DAC/.test(l) ? 5 : numOf(l) - 1; }, dac: 5 };
       case 'SN76489': return { id: 0x03, name: 'SN76489', ch: chans(seq(3, 'PSG', 'S', 'sn').concat([[tr('Ruído', 'Noise'), 'NO', 'sn']])), at: function (l) { return /Ruído/.test(l) ? 3 : numOf(l) - 1; } };
       case 'YM2151': {
         // RG: relógio do chip (os arcades da Sega usam 4 MHz): o Furnace usa 3,58 MHz se não disser, e os envelopes, o LFO e o
@@ -108,11 +114,20 @@
       // RG: canal 3 em modo especial (cada operador com a sua altura: Hang-On toca acordes de 4 notas no FM 3):
       // sistema "Extended Channel 3" do Furnace, com o FM 3 em 4 canais de operador (antes ficava só a 1ª voz e o timbre mudava)
       case 'YM2203': if (res && res.ext3 && res.ext3.ym2203) return { id: 0xb6, name: 'YM2203', ext3: true, flags: ckFlag('ym2203', 3579545), ayR: ckVal('ym2203', 3579545) / 16, fm: { ck: ckVal('ym2203', 3579545), fb: 4720270, pre: 72 },
-          ch: chans(seq(2, 'FM', 'F', 'fm').concat([1, 2, 3, 4].map(function (k) { return ['FM 3 OP' + k, 'O' + k, 'fm']; }), seq(3, 'SSG', 'S', 'ay'))),
+          ch: chans(seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, seq(3, 'SSG', 'S', 'ay'))),
           at: function (l, e) { var m = /SSG ([ABC])/.exec(l); if (m) return 6 + 'ABC'.indexOf(m[1]); var nn = numOf(l); return nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn - 1; } };
         return { id: 0x8d, name: 'YM2203', flags: ckFlag('ym2203', 3579545), ayR: ckVal('ym2203', 3579545) / 16, fm: { ck: ckVal('ym2203', 3579545), fb: 4720270, pre: 72 }, ch: chans(seq(3, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'))),
         at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 3 + 'ABC'.indexOf(m[1]) : numOf(l) - 1; } };
-      case 'YM2608': return { id: 0x8e, name: 'YM2608', flags: ckFlag('ym2608', 8000000), ayR: ckVal('ym2608', 8000000) / 32, fm: { ck: ckVal('ym2608', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'),
+      case 'YM2608':
+        if (res && res.ext3 && res.ext3.ym2608) return { id: 0xb7, ext3: true, name: 'YM2608', flags: ckFlag('ym2608', 8000000), ayR: ckVal('ym2608', 8000000) / 32, fm: { ck: ckVal('ym2608', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, [['FM 4', 'F4', 'fm'], ['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']], seq(3, 'SSG', 'S', 'ay'),
+          [['Kick', 'BD', 'rhythm'], ['Snare', 'SD', 'rhythm'], ['Top', 'TP', 'rhythm'], ['HiHat', 'HH', 'rhythm'], ['Tom', 'TM', 'rhythm'], ['Rim', 'RM', 'rhythm'], ['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
+        at: function (l, e) {
+          var m = /SSG ([ABC])/.exec(l); if (m) return 9 + 'ABC'.indexOf(m[1]);
+          if (/ADPCM-B/.test(l)) return 18;
+          var r = ['Bumbo', 'Caixa', 'Prato', 'Chimbal', 'Tom', 'Aro'].findIndex(function (x) { return l.indexOf('· ' + x) >= 0 || l === 'Bateria · ' + x; }); if (r >= 0) return 12 + r;
+          var nn = numOf(l); return nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn <= 2 ? nn - 1 : nn + 2;
+        } };
+        return { id: 0x8e, name: 'YM2608', flags: ckFlag('ym2608', 8000000), ayR: ckVal('ym2608', 8000000) / 32, fm: { ck: ckVal('ym2608', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'),
           [['Kick', 'BD', 'rhythm'], ['Snare', 'SD', 'rhythm'], ['Top', 'TP', 'rhythm'], ['HiHat', 'HH', 'rhythm'], ['Tom', 'TM', 'rhythm'], ['Rim', 'RM', 'rhythm'], ['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
         at: function (l) {
           var m = /SSG ([ABC])/.exec(l); if (m) return 6 + 'ABC'.indexOf(m[1]);
@@ -122,8 +137,13 @@
         } };
       case 'YM2610': {
         var B = has(/FM [14]$/);   // YM2610B usa os 6 canais FM
+var E3 = !!(res && res.ext3 && res.ext3.ym2610);
+                if (B && E3) return { id: 0xde, name: 'YM2610B', ext3: true, flags: ckFlag('ym2610', 8000000), ayR: ckVal('ym2610', 8000000) / 32, fm: { ck: ckVal('ym2610', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, [['FM 4', 'F4', 'fm'], ['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']], seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75, pan: 'fm' })), [['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
+          at: function (l, e) { var m = /SSG ([ABC])/.exec(l); if (m) return 9 + 'ABC'.indexOf(m[1]); if (/ADPCM-A/.test(l)) return 11 + numOf(l); if (/ADPCM-B/.test(l)) return 18; var nn = numOf(l); return nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn <= 2 ? nn - 1 : nn + 2; } };
         if (B) return { id: 0x9e, name: 'YM2610B', flags: ckFlag('ym2610', 8000000), ayR: ckVal('ym2610', 8000000) / 32, fm: { ck: ckVal('ym2610', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(6, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75, pan: 'fm' })), [['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
           at: function (l) { var m = /SSG ([ABC])/.exec(l); if (m) return 6 + 'ABC'.indexOf(m[1]); if (/ADPCM-A/.test(l)) return 8 + numOf(l); if (/ADPCM-B/.test(l)) return 15; return numOf(l) - 1; } };
+        if (E3) return { id: 0xa6, name: 'YM2610', ext3: true, flags: ckFlag('ym2610', 8000000), ayR: ckVal('ym2610', 8000000) / 32, fm: { ck: ckVal('ym2610', 8000000), fb: 9437184, pre: 144 }, ch: chans([['FM 2', 'F2', 'fm']].concat(EXT3OPS, [['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']],seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75, pan: 'fm' })), [['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
+          at: function (l, e) { var m = /SSG ([ABC])/.exec(l); if (m) return 7 + 'ABC'.indexOf(m[1]); if (/ADPCM-A/.test(l)) return 9 + numOf(l); if (/ADPCM-B/.test(l)) return 16; var nn = numOf(l); return nn === 3 ? 1 + (e && e.sub != null ? e.sub : 0) : { 2: 0, 5: 5, 6: 6 }[nn]; } };
         return { id: 0xa5, name: 'YM2610', flags: ckFlag('ym2610', 8000000), ayR: ckVal('ym2610', 8000000) / 32, fm: { ck: ckVal('ym2610', 8000000), fb: 9437184, pre: 144 }, ch: chans(seq(4, 'FM', 'F', 'fm').concat(seq(3, 'SSG', 'S', 'ay'), seq(6, 'ADPCM-A', 'PA', pcmFam(37, 31, { fixed: 18518, db: 0.75, pan: 'fm' })), [['ADPCM-B', 'PB', pcmFam(38, 255, { pan: 'fm' })]])),
           at: function (l) { var m = /SSG ([ABC])/.exec(l); if (m) return 4 + 'ABC'.indexOf(m[1]); if (/ADPCM-A/.test(l)) return 6 + numOf(l); if (/ADPCM-B/.test(l)) return 13; return { 2: 0, 3: 1, 5: 2, 6: 3 }[numOf(l)]; } };
       }
@@ -287,7 +307,7 @@
     }
     // volume de cada chip: medido tocando cada chip sozinho no Furnace e no libvgm (o player de referência do VGM),
     // para o equilíbrio entre os chips e o volume geral ficarem como no VGM original (YM2612 = referência)
-    var hasYM = L.sys.some(function (s) { return s.id === 0x83; });
+    var hasYM = L.sys.some(function (s) { return s.id === 0x83 || s.id === 0xa0; });
     var hd = res.hdr || { ch: [], vg: 0 }, nf = lvNorm(hd.ch, hd.xv), hg = Math.pow(2, hd.vg * 8 / 256);
     var nOf = function (key) { var i = HDR_IDX[key], c = hd.ch.filter(function (x) { return x[0] === i; })[0]; return c ? c[1] : 1; };
     L.sys.forEach(function (s) {
@@ -312,7 +332,7 @@
     });
     L.chans = L.names.length;
     L.system = L.sys.map(function (s) { return s.name; }).filter(function (v, k, a) { return a.indexOf(v) === k; }).join(' + ');
-    if (hasYM && L.sys.length <= 2 && L.sys.every(function (s) { return s.id === 0x83 || s.id === 0x03; })) L.system = 'Sega Genesis/Mega Drive';
+    if (hasYM && L.sys.length <= 2 && L.sys.every(function (s) { return s.id === 0x83 || s.id === 0xa0 || s.id === 0x03; })) L.system = 'Sega Genesis/Mega Drive';
     else if (L.sys.length === 1 && L.sys[0].id === 0x03) L.system = 'Sega Master System';
     L.missing = L.missing.filter(function (v, k, a) { return a.indexOf(v) === k; });
     L.fallback = L.fallback.filter(function (v, k, a) { return a.indexOf(v) === k; });
@@ -1513,7 +1533,7 @@
       for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
       return (ayTabs[R] = { p: p, d: d, sh: sh });
     }
-    var AY_R = { 0x8d: 3579545 / 16, 0x8e: 8000000 / 32, 0xa5: 8000000 / 32, 0x9e: 8000000 / 32, 0x80: 1789772.5 / 8 }, ayR = 0;
+    var AY_R = { 0x8d: 3579545 / 16, 0xb6: 3579545 / 16, 0x8e: 8000000 / 32, 0xb7: 8000000 / 32, 0xa5: 8000000 / 32, 0xa6: 8000000 / 32, 0x9e: 8000000 / 32, 0xde: 8000000 / 32, 0x80: 1789772.5 / 8 }, ayR = 0;
     function ayGet(T, off) {
       var co = Math.max(0, off >> 7), fi = off & 127, ix = co % 12, oc = Math.floor(co / 12) - T.sh, r = T.p[ix], d = T.d[ix];
       if (oc < 0) return -1;   // abaixo da tabela o Furnace devolve o período máximo
@@ -1591,7 +1611,7 @@
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
       splitExact = isPCM;
       snesOn = F.pan === 'lr' && !F.raw20; /* (a tabela de altura do S-DSP não vale para o SegaPCM) */ snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
-      fmOn = F === FAM.fm && (chSys[c] === 0x83 || !!chFm[c]);
+      fmOn = F === FAM.fm && (chSys[c] === 0x83 || chSys[c] === 0xa0 || !!chFm[c]);
       if (fmOn) { var fc = chFm[c] || { ck: 315000000 / 88 * 15 / 7, fb: 9437184, pre: 144 }; fmCk = fc.ck; fmFb = fc.fb; fmPre = fc.pre; }
       ayR = F === FAM.ay ? (chAyR[c] || AY_R[chSys[c]] || 0) : 0;
       var isAY = F === FAM.ay || F === FAM.ay8930;

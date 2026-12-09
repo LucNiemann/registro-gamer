@@ -1,7 +1,7 @@
 From 1b9eeabfde4dd7ac6f7f4c6dc9689a9d783200fc Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Sun, 6 Dec 2026 21:30:39 -0300
-Subject: [PATCH 79/84] =?UTF-8?q?FM:=20efeito=20de=20TL=20(12-15xx)=20apli?=
+Subject: [PATCH 79/85] =?UTF-8?q?FM:=20efeito=20de=20TL=20(12-15xx)=20apli?=
  =?UTF-8?q?cava=20o=20volume=20do=20canal=20no=20operador=20errado=20(KVS?=
  =?UTF-8?q?=20com=20o=20=C3=ADndice=20da=20tela,=20n=C3=A3o=20o=20do=20reg?=
  =?UTF-8?q?istrador);=20TX81Z:=20troca=20de=20algoritmo=20conferia=20o=20o?=

@@ -607,9 +607,10 @@ var RGVGM = (function () {
           if (chip.ch3sp) { for (var eo = 0; eo < 4; eo++) ext3Off(chip, eo); chip.ext3bits = 0; }
           else if (chip.keyed[2]) { fmOff(chip, 2); chip.keyed[2] = 0; }
           chip.ch3sp = sp;
-          // RG: YM2203 vai para o Furnace no sistema de canal 3 estendido (FM 3 OP1-OP4): a troca de modo vai em 18xx
+          // RG: YM2203, YM2612, YM2608 e YM2610 vão para o Furnace no sistema de canal 3 estendido (FM 3 OP1-OP4): a troca
+          // de modo vai em 18xx
           if (sp) chip.ext3Used = true;
-          if (REC && chip.chip === 'YM2203') REC.push({ c: chip.chip + ' · FM 3', t: t, k: 'fx', fx: 0x18, v: sp ? 1 : 0, g: 1 });
+          if (REC) REC.push({ c: chip.chip + ' · FM 3', t: t, k: 'fx', fx: 0x18, v: sp ? 1 : 0, g: 1 });
         }
       }
       if (port === 0 && a === 0x28) {
@@ -3340,7 +3341,21 @@ var RGVGM = (function () {
       res.envHz = 44100 / FRAME;   // passos por segundo dos envelopes gravados (macros)
       res.gridHz = GRID ? 44100 / GRID : 0; res.gridPh = GRIDO && GRIDO.ph != null ? (GRIDO.ph / GRID) % 1 : 0; if (res.gridPh > 0.5) res.gridPh -= 1;
       res.clocks = clk;
-      res.ext3 = { ym2203: !!(fm.ym2203 && fm.ym2203.ext3Used) };
+      // o sistema de canal 3 estendido do Furnace começa com o modo especial LIGADO: se a música começa no modo normal,
+      // desliga no início (senão as primeiras notas do FM 3 tocavam só o operador 1: Comix Zone)
+      if (REC) Object.keys(fm).forEach(function (k) {
+        var ch3 = fm[k]; if (!ch3.ext3Used) return;
+        var id3 = ch3.chip + ' · FM 3', first = null, normal = null;
+        for (var ri = 0; ri < REC.length; ri++) {
+          var r3 = REC[ri]; if (r3.c !== id3) continue;
+          if (r3.k === 'fx' && r3.fx === 0x18) { if (!first) first = r3; }
+          else if (r3.k === 'on' && r3.sub == null && !normal) normal = r3;
+        }
+        // (só se alguma nota do modo normal vem antes do modo especial ligar)
+        if (normal && (!first || first.t > normal.t)) REC.unshift({ c: id3, t: 0, k: 'fx', fx: 0x18, v: 0, g: 1 });
+      });
+      res.ext3 = {};
+      ['ym2203', 'ym2612', 'ym2608', 'ym2610'].forEach(function (k) { res.ext3[k] = !!((fm[k] && fm[k].ext3Used) || (fm[k + 'b'] && fm[k + 'b'].ext3Used)); });
       res.spcmClock = spcm ? spcm.clock : 0;
     }
     // samples do DAC do YM2612 (Mega Drive) viram timbres de sample, como os dos outros chips
