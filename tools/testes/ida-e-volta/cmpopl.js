@@ -67,7 +67,7 @@ function series(f) {
     const P = R[0], b = DRC[k], ops = DRO[k].map(o => opReg(P, o));
     const fn = P[0xA0 + b] | ((P[0xB0 + b] & 3) << 8), blk = (P[0xB0 + b] >> 2) & 7;
     return { dm: ops.map(o => o.r20 + '/' + o.ksl).join(','), env: ops.map(o => o.r60 + '.' + o.r80).join(','), ws: ops.map(o => o.ws).join(','),
-      vol: ops.map(o => o.tl).join('/'), alg: k ? '-' : P[0xC0 + 6] & 1, fb: k ? '-' : (P[0xC0 + 6] >> 1) & 7, f: cents(fn, blk), lr: OPL3 ? P[0xC0 + b] & 0xF0 : 0x30 };
+      vol: ops.map(o => o.tl).join('/'), alg: k ? '-' : P[0xC0 + 6] & 1, fb: k ? '-' : (P[0xC0 + 6] >> 1) & 7, f: cents(fn, blk), hz: fn * Math.pow(2, blk) * rate / 1048576, lr: OPL3 ? P[0xC0 + b] & 0xF0 : 0x30 };
   };
   // ---------- OPLL ----------
   const RL = R[0];
@@ -77,7 +77,7 @@ function series(f) {
       f: cents(fn, blk), hz: fn * Math.pow(2, blk) * clk / 72 / 524288 };
   };
   const DRV = [() => RL[0x36] & 15, () => RL[0x37] & 15, () => RL[0x38] >> 4, () => RL[0x38] & 15, () => RL[0x37] >> 4];
-  const snapDrOPLL = (k) => { const c = DRC[k], fn = RL[0x10 + c] | ((RL[0x20 + c] & 1) << 8), blk = (RL[0x20 + c] >> 1) & 7; return { vol: DRV[k](), f: cents(fn, blk) }; };
+  const snapDrOPLL = (k) => { const c = DRC[k], fn = RL[0x10 + c] | ((RL[0x20 + c] & 1) << 8), blk = (RL[0x20 + c] >> 1) & 7; return { vol: DRV[k](), f: cents(fn, blk), hz: fn * Math.pow(2, blk) * clk / 72 / 524288 }; };
   const rhyL = () => OPLL && (RL[0x0E] & 0x20);
   // ---------- estado: quem está tocando ----------
   function melOn(hc) {
@@ -132,12 +132,15 @@ function series(f) {
     const keep = [];
     kon[c].forEach(k => { const j = koffQ[c].findIndex(q => q > k.q); const st = S[Math.min(S.length - 1, Math.round((k.t + 0.01) / STEP))];
       const dur = j >= 0 ? koff[c][j] - k.t : 1e9;
-      if (dur < 0.004 || (!OPLL && c < NFH && !audOPL((st || [])[c] || k.s))) { if (j >= 0) { koff[c].splice(j, 1); koffQ[c].splice(j, 1); } } else keep.push(k); });
+      // (audível em algum momento dos primeiros 50 ms: nota que começa muda e sobe o volume logo depois também conta)
+      let aud = false; if (!OPLL && c < NFH) { const tEnd = Math.min(k.t + 0.05, k.t + dur); for (let tq = k.t + 0.005; tq <= tEnd + 1e-9 && !aud; tq += STEP) { const sq = S[Math.round(tq / STEP)]; if (sq && audOPL(sq[c])) aud = true; } if (!aud && audOPL((st || [])[c] || k.s)) aud = true; } else aud = true;
+      if (dur < 0.004 || !aud) { if (j >= 0) { koff[c].splice(j, 1); koffQ[c].splice(j, 1); } } else keep.push(k); });
     kon[c] = keep;
   }
   return { S, kon, koff, total: V.total };
 }
 const A = series(fa), Bs = series(fb);
+if (process.env.DBGK) { const [c0, t0, t1] = process.env.DBGK.split(',').map(Number); [['A', A], ['B', Bs]].forEach(([nm, X]) => console.error(nm, 'on', X.kon[c0].filter(k => k.t >= t0 && k.t <= t1).map(k => k.t.toFixed(4)).join(' '), '| off', X.koff[c0].filter(t => t >= t0 && t <= t1).map(t => t.toFixed(4)).join(' '))); }
 if (process.env.DBGS) { const [c0, t0, t1] = process.env.DBGS.split(',').map(Number); for (let t = t0; t < t1; t += STEP) { const i = Math.round(t / STEP); const pr = x => x && JSON.stringify(Object.assign({}, x, { car: undefined, hz: undefined })); console.error(t.toFixed(3), pr(A.S[i] && A.S[i][c0]), pr(Bs.S[i] && Bs.S[i][c0])); } }
 const first = X => Math.min(...X.kon.map(k => k.length ? k[0].t : 1e9));
 const cands = new Set([0, first(Bs) - first(A)]);
@@ -179,7 +182,7 @@ secs.forEach(sc => {
       if (a.on !== b.on && !near(A, ia, x => x.on) && !near(Bs, ib, x => x.on)) onDiff++;
       if (!a.on || !b.on) continue;
       n++;
-      if (a.f && b.f && !(fm && Math.min(a.hz, b.hz) < 25) && !near(A, ia, x => x.f) && !near(Bs, ib, x => x.f)) { const cc = Math.abs(b.f - a.f); cs += cc; if (cc > cMax) { cMax = cc; tMax = t; } }
+      if (a.f && b.f && !(Math.min(a.hz, b.hz) < 25) && !near(A, ia, x => x.f) && !near(Bs, ib, x => x.f)) { const cc = Math.abs(b.f - a.f); cs += cc; if (cc > cMax) { cMax = cc; tMax = t; } }
       const vk = x => x.tl ? x.tl.join('/') : String(x.vol);
       if (vk(a) !== vk(b) && !near(A, ia, vk) && !near(Bs, ib, vk)) { const va = vk(a).split('/').map(Number), vb = vk(b).split('/').map(Number); let dv = va.length !== vb.length ? 99 : 0; va.forEach((x, k) => { dv = Math.max(dv, Math.abs(x - vb[k])); }); if (dv > vMax) { vMax = dv; tvMax = t; vEx = vk(a) + ' x ' + vk(b); } }
       if (a.lr !== undefined && a.lr !== b.lr && !near(A, ia, x => x.lr) && !near(Bs, ib, x => x.lr)) { pD++; pX = (a.lr >> 4) + ' x ' + (b.lr >> 4); }

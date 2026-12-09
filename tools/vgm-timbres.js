@@ -669,7 +669,7 @@ var RGVGM = (function () {
         // RG: altura/volume escritos logo depois do KEY ON, no mesmo quadro (o OPLL tem o KEY ON no mesmo registrador do
         // bloco: o jogo liga a nota e só depois escreve o F-num baixo e o volume — Columns do MSX): são da nota
         var oeS = chip.onEv && chip.onEv[ch], same = oeS && oeS.c === id && oeS.t >= (col.pft != null ? col.pft : col.ft - FRAME) && !cur.moved;
-        if (Math.abs(st.n - cur.n) > 0.02 && st.f > 0) { if (same) { oeS.n = st.n; oeS.fn = st.fn; oeS.blk = st.blk; } else { REC.push({ c: id, t: ts, k: 'pitch', n: st.n }); cur.moved = 1; } cur.n = st.n; }   // (abaixo do MIDI 0 também)
+        if (Math.abs(st.n - cur.n) > 0.02 && st.f > 0) { if (same) { oeS.n = st.n; oeS.fn = st.fn; oeS.blk = st.blk; } else { REC.push({ c: id, t: ts, k: 'pitch', n: st.n, fn: st.fn, blk: st.blk }); cur.moved = 1; } cur.n = st.n; }   // (abaixo do MIDI 0 também)
         // (nota que começa calada — volume mínimo — e ganha volume no quadro seguinte: o volume é da nota; Columns liga a
         // nota com o volume 15 e só depois põe o volume)
         var silent0 = oeS && oeS.c === id && !cur.moved && cur.tl === (chip.kind === 'opll' ? 15 : 63) && oeS.t >= (col.pft != null ? col.pft : col.ft - FRAME) - FRAME * 1.05;
@@ -685,7 +685,7 @@ var RGVGM = (function () {
             oe.tb = oplTimbre(chip, ch, sn); oe.fxBase = pk; chip.mpk[ch] = pk; chip.mcore[ch] = core; dif = null;
           } else if (core !== chip.mcore[ch]) {
             // algoritmo (ou 4 operadores, meia onda, sustentar do OPLL) trocado: instrumento novo sem ataque
-            REC.push({ c: id, t: ts, k: 'swap', n: st.n, tb: oplTimbre(chip, ch, sn) });
+            REC.push({ c: id, t: ts, k: 'swap', n: st.n, tb: oplTimbre(chip, ch, sn), fn: st.fn, blk: st.blk });
             chip.mpk[ch] = pk; chip.mcore[ch] = core; dif = null; if (chip.pend) chip.pend[ch] = null; pcmOutOfOrder = true;
           }
           if (dif) {

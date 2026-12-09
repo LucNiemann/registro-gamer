@@ -808,7 +808,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     var hzPhase = 0;
     if (!opts.hz && res.psfOwnHz) hz = res.psfOwnHz;
     else if (!opts.hz && res.gridHz) { hz = res.gridHz; hzPhase = res.gridPh || 0; }   // VGM numa grade própria (PC-98 a 100/s): a mesma do leitor   // PSF do exportador do Tracker: a taxa vem na etiqueta
-    else if (!opts.hz && res.rateHz > 60 && res.rateHz <= 300 && res.midi && res.midi.events && (function () {
+    // (RG: até 1000 Hz: o IMF do DOS — Wolfenstein 3-D a 700 Hz — tem notas de 5 ms que a 60 Hz viravam outras)
+    else if (!opts.hz && res.rateHz > 60 && res.rateHz <= 1000 && res.midi && res.midi.events && (function () {
       // VGM do Furnace em tique rápido: o campo "rate" do cabeçalho é o tique; vale se as escritas caem nessa grade
       var tsR = [], lr = -1;
       res.midi.events.forEach(function (e) { if (e.k !== 'on' && e.k !== 'pitch' && e.k !== 'vol' && e.k !== 'off') return; var tw = e.t / 44100; if (Math.abs(tw - lr) > 0.0001) tsR.push(tw); lr = tw; });
@@ -818,6 +819,24 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       var det = detectHz(res.midi.events, hz);
       if (det) { hz = det.hz; hzPhase = det.phase; }
     } else if (opts.hz) hz = opts.hz;
+    // RG: VGM de driver rápido sem a taxa no cabeçalho (IMF do DOS: Wolfenstein 3-D a 700 Hz): notas mais curtas que um
+    // quadro da taxa achada (KEY ON e KEY OFF no mesmo quadro de 60 Hz) viravam outras. Procura a grade fina (até 1000 Hz)
+    // onde caem os KEY ON e os KEY OFF; só troca se essas notas curtas passam de 2%
+    if (!opts.hz && (!res.format || res.format === 'VGM') && res.midi && res.midi.events && !(typeof self !== 'undefined' && self.RG_NOFASTHZ)) (function () {
+      var lastOn = {}, nOn2 = 0, nShort = 0, tsA = [], lt = -1;
+      res.midi.events.forEach(function (e) {
+        if (e.k === 'on') { lastOn[e.c] = e.t; nOn2++; }
+        else if (e.k === 'off' && lastOn[e.c] != null) { if (Math.floor(e.t / 44100 * hz) === Math.floor(lastOn[e.c] / 44100 * hz)) nShort++; lastOn[e.c] = null; }
+        else return;
+        var tw = e.t / 44100; if (Math.abs(tw - lt) > 0.0002) tsA.push(tw); lt = tw;
+      });
+      if (nOn2 < 24 || nShort < nOn2 * 0.02) return;
+      var head = tsA.filter(function (t) { return t < tsA[0] + 20; }).slice(0, 600), best = null;
+      for (var h = Math.max(hz * 2, 200); h <= 1000; h += 0.05) { var f = hzFit(head, h).fit; if (f > 0.9) { best = h; break; } }
+      if (best == null) return;
+      var top = null; for (var h2 = best - 0.05; h2 <= best + 0.05; h2 += 0.001) { var r = hzFit(tsA, h2); if (!top || r.fit > top.fit) top = { hz: h2, fit: r.fit, phase: r.phase }; }
+      if (top && top.fit >= 0.85) { hz = Math.round(top.hz * 100) / 100; hzPhase = hzFit(tsA, hz).phase; }
+    })();
     // RG: música de SNES (SPC): o relógio do SNES só dá 8000/n Hz; com 60,00 Hz o SPC exportado tocava a 60,15
     // (8000/133) e ia se adiantando 0,25% (um quarto de segundo em 2 min). usa a taxa que o SNES consegue de verdade
     if (res.format === 'SPC' && !opts.hz) {
@@ -1085,11 +1104,22 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       return fn <= o.fmax && fn * Math.pow(2, k) === v ? 0 : e.blk + 1;
     }
     // instrumento de cada nota (na ordem do tempo)
-    for (c = 0; c < L.chans; c++) per[c].forEach(function (x) {
+    // (OPL: altura que sai do alcance do bloco fixo da nota — o jogo trocou de bloco no meio dela, Phantasy Star "Cave" —
+    // vira troca de instrumento sem ataque para a variante com o bloco que serve)
+    function oplBlkOk(c, e, fb) {
+      var o = oplSysOf[c]; if (!o || !fb || e.fn == null) return true;
+      var v = e.fn * Math.pow(2, e.blk), b = Math.pow(2, fb - 1), fn = v / b;
+      return fn === Math.floor(fn) && fn <= o.fmax;
+    }
+    for (c = 0; c < L.chans; c++) { var curTb = null, curFix = 0; per[c].forEach(function (x) {
       var e = x.e;
       if (e.k === 'hit') x.ins = hitIns(e.id);
-      else if (e.k === 'on' || e.k === 'swap') { x.fixBlk = oplFixBlk(c, e); x.ins = insFor(e.tb, L.fam[c], c, x.fixBlk); }
-    });
+      else if (e.k === 'on' || e.k === 'swap') { x.fixBlk = oplFixBlk(c, e); x.ins = insFor(e.tb, L.fam[c], c, x.fixBlk); curTb = e.tb; curFix = x.fixBlk; }
+      else if (e.k === 'pitch' && curTb && e.fn != null && oplSysOf[c] && !oplBlkOk(c, e, curFix)) {
+        var nf = oplFixBlk(c, e);
+        x.e = Object.assign({}, e, { k: 'swap', tb: curTb }); x.fixBlk = nf; x.ins = insFor(curTb, L.fam[c], c, nf); curFix = nf;
+      }
+    }); }
     if (smpList.length > 255) throw new Error(tr('Samples demais para um módulo (', 'Too many samples for one module (') + smpList.length + ').');
     if (insList.length > 255) {
       // limite do módulo: os instrumentos de PSG mais raros juntam com o primeiro do mesmo tipo
@@ -1283,7 +1313,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     var contVGM = opts.rowMode !== 'editar' && (!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_VGMCONT20);
     var cont = per.map(function (l, ch) {
       var o = { pitch: [], vol: [] }, Fc = L.fam[ch]; if (!Fc) return o;
-      var useP = Fc.ins === 'smp' || (contVGM && (Fc.ins === 'fm' || Fc.ins === 'psg')), useV = Fc.ins === 'smp' || (contVGM && Fc.ins === 'fm');
+      var useP = Fc.ins === 'smp' || (contVGM && (Fc.ins === 'fm' || Fc.ins === 'opl' || Fc.ins === 'psg')), useV = Fc.ins === 'smp' || (contVGM && (Fc.ins === 'fm' || Fc.ins === 'opl'));   // (RG: OPL/OPLL também; faltavam)
       // RG: PSG: o volume depois do fim do macro do timbre vai pela coluna, sozinho: conta também (Ys II a 143 Hz: linha de
       // 16 tiques e a queda do SSG saía até 57 ms cedo)
       var useVp = contVGM && Fc.ins === 'psg', f0 = 0, Lm = 1e9, envR = hz / (res.envHz || 60);
@@ -1295,8 +1325,9 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     });   /* altura na soltura (PSX) não decide a linha */
     var nCont = 0; cont.forEach(function (o) { nCont += o.pitch.length + o.vol.length; });
     var contLim = 0, cont1 = 0;
+    var contAll = opts.rowMode !== 'editar' && (!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_VGMCONT20);
     function contLoss(Rr, p) {
-      if (nCont < 200) return 0;
+      if (nCont < 200 && !contAll) return 0;   // (RG: VGM no modo fiel conta sempre: Doom Title Screen, música curta, perdia a curva da altura)
       var ld = (Rr - p % Rr) % Rr, lost = 0;
       cont.forEach(function (o) {
         ['pitch', 'vol'].forEach(function (k) { var last = -1; o[k].forEach(function (f) { var r = Math.floor((f + ld) / Rr); if (r === last) lost++; last = r; }); });
@@ -1315,7 +1346,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     if (rowMode === 'editar' && nCont >= 200) contLim = cont1 + Math.max(20, nCont * 0.3);
     // VGM no modo fiel: no máximo 2% das mudanças contínuas perdidas (com 20% o deslize rápido do Mortal Kombat saía em
     // degraus de 3 quadros, até 2,7 semitons fora). SPC/PSF ficam como estavam (validados de ouvido)
-    if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && nCont > 0 && !(typeof self !== 'undefined' && self.RG_VGMCONT20)) { if (nCont < 200) cont1 = contLoss(Rb, 0); contLim = cont1 + Math.max(5, nCont * 0.02); }
+    if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && nCont > 0 && !(typeof self !== 'undefined' && self.RG_VGMCONT20)) { if (nCont < 200) cont1 = contLoss(Rb, 0); contLim = cont1 + Math.max(5, nCont * 0.02); if (typeof self !== 'undefined' && self.RG_VGMCONT0) contLim = 0; }
     var maxCand = rowMode === 'editar' ? Math.max(16, Math.min(64, Math.round(hz * 0.08))) : 16;
     if (opts.dbgF) per[opts.dbgF[0]].forEach(function (x) { if (x.f >= opts.dbgF[1] && x.f <= opts.dbgF[2]) console.log('ev', x.f, x.e.k, x.e.n != null ? x.e.n.toFixed(2) : '', x.e.auto ? 'auto' : ''); });
     var R = opts.rowFrames || 0, phase = 0, G;

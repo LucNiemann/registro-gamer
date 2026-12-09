@@ -1005,6 +1005,16 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Resultado: as 6 variantes sem diferença a 60, 120 e 250 Hz. A 500 Hz ficam as mesmas 3 seções do OPN (o leitor
   limita o quadro a 300 Hz; o IMF do DOS fica em 60).
 - Músicas reais (40: Master System FM, Columns do MSX, Wolfenstein 3-D, Doom, OPL3 demos, Ygor G...): de 2706
-  problemas para ~240; 22 músicas sem nenhum. O resto é a linha do Tracker (curvas de altura e volume mais rápidas
-  que a linha: pitch bend do Doom, envelopes do Columns).
+  problemas para 0 (as 40 sem nenhum). O que faltava para zerar:
+  - a altura e o volume do OPL não entravam na conta da perda das mudanças contínuas ao escolher o tamanho da linha
+    (o FM do OPN entrava): linhas de 13-16 tiques engoliam curvas (pitch bend do Doom, envelopes do Columns). E no
+    modo fiel a perda agora conta também em música curta (abaixo de 200 mudanças; Doom Title Screen). Vale para
+    todo VGM.
+  - nota cuja altura sai do alcance do bloco fixo (o jogo trocou de bloco no meio dela; Phantasy Star "Cave") troca
+    para a variante do instrumento com o bloco certo, sem ataque.
+  - driver rápido sem a taxa no cabeçalho (IMF do DOS, Wolfenstein a 700 Hz): se mais de 2% das notas cabem dentro
+    de um quadro, procura a grade fina (até 1000 Hz) onde caem KEY ON e KEY OFF; a taxa do cabeçalho vale até 1000 Hz.
+  - comparador: altura abaixo de 25 Hz (inaudível) também na bateria; nota que começa muda e sobe o volume nos
+    primeiros 50 ms conta como nota.
+- Lote de 24 VGMs reais do Mega Drive (rodar-md-reais.sh): igual antes e depois (234 nos dois; nenhuma piora).
 - Regressões: Mega Drive 0/47, arcade 0/49, OPN 0/26 + 35/35/35 + AY 0/12, PSX 0/29, SNES 0/34, Saturn 0/37.
