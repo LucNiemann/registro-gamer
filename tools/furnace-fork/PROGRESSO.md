@@ -1005,6 +1005,6 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Resultado: as 6 variantes sem diferença a 60, 120 e 250 Hz. A 500 Hz ficam as mesmas 3 seções do OPN (o leitor
   limita o quadro a 300 Hz; o IMF do DOS fica em 60).
 - Músicas reais (40: Master System FM, Columns do MSX, Wolfenstein 3-D, Doom, OPL3 demos, Ygor G...): de 2706
-  problemas para ~230; 25 músicas sem nenhum. O resto é a linha do Tracker (curvas de altura e volume mais rápidas
+  problemas para ~240; 22 músicas sem nenhum. O resto é a linha do Tracker (curvas de altura e volume mais rápidas
   que a linha: pitch bend do Doom, envelopes do Columns).
 - Regressões: Mega Drive 0/47, arcade 0/49, OPN 0/26 + 35/35/35 + AY 0/12, PSX 0/29, SNES 0/34, Saturn 0/37.
