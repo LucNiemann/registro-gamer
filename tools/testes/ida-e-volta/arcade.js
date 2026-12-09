@@ -1,10 +1,13 @@
 // Projeto de teste dos arcades da Sega (YM2151 + SegaPCM): cada efeito do Furnace nos extremos, uma seção por assunto.
 // uso: node arcade.js saida.fur  (grava também saida.json com as seções); HZ=… muda a velocidade do tique (60 padrão)
 // canais: 0-7 = FM 1-8 (o 8 também faz ruído), 8-23 = PCM 1-16 do SegaPCM
+// PCM=6295 troca o SegaPCM pelo OKIM6295 (4 vozes ADPCM, arcades da Capcom e outros); PCM=6258 pelo OKIM6258 (1 canal,
+// Sharp X68000)
 'use strict';
 const fs = require('fs'), M = require('./mkfur.js');
 const HZ = +(process.env.HZ || 60), SPEED = Math.max(1, Math.round(HZ / 10));
-const C4 = 108, OFF = 180, REL = 181, NFM = 8, NPCM = 16, NCH = NFM + NPCM, F8 = 7, P1 = 8, P2 = 9, P3 = 10;
+const OKI = process.env.PCM === '6295' ? 6295 : process.env.PCM === '6258' ? 6258 : 0;
+const C4 = 108, OFF = 180, REL = 181, NFM = 8, NPCM = OKI === 6295 ? 4 : OKI === 6258 ? 1 : 16, NCH = NFM + NPCM, F8 = 7, P1 = 8, P2 = 9, P3 = 10;
 const N = (oct, semi) => (oct + 5) * 12 + semi;
 
 // samples (o SegaPCM toca 8 bits)
@@ -17,12 +20,15 @@ const smp = [
   { name: 'caixa', data: snare, rate: 15625, c4: 15625, loop: -1 },
   { name: 'seno em loop', data: tone, rate: 16744, c4: 16744, loop: 0 },
 ];
+// (OKI: ADPCM sem loop, na taxa do chip; um seno longo de 1,2 s, para o OFF e a nota nova pegarem no meio)
+const toneL = Int16Array.from({ length: 9600 }, (_, i) => Math.round(Math.sin(i / 16 * 2 * Math.PI) * 20000 * (1 - i / 12000)));
+if (OKI) { smp.length = 0; const R0 = 8000; smp.push({ name: 'bumbo', data: kick, rate: R0, c4: R0, loop: -1 }, { name: 'caixa', data: snare, rate: R0, c4: R0, loop: -1 }, { name: 'seno longo', data: toneL, rate: R0, c4: R0, loop: -1 }); }
 
 // operador FM: ar dr d2r rr sl tl mult dt rs am dt2
 const op = (o) => Object.assign({ ar: 31, dr: 0, d2r: 0, rr: 15, sl: 0, tl: 0, mult: 1, dt: 3, rs: 0, am: 0, ssg: 0, dt2: 0 }, o);
 const ins = [];
 const FMI = (name, alg, fb, ops, extra) => { ins.push(Object.assign({ name, it: 33, fm: { alg, fb, ams: 0, fms: 0, ops: ops.map(op) } }, extra || {})); return ins.length - 1; };
-const PCMI = (name, s, mac) => { ins.push({ name, it: 39, smp: s, mac: mac || [] }); return ins.length - 1; };
+const PCMI = (name, s, mac) => { ins.push({ name, it: OKI === 6295 ? 36 : OKI === 6258 ? 35 : 39, smp: s, mac: mac || [] }); return ins.length - 1; };
 const CAR = { tl: 0 }, MOD = (tl) => ({ tl, mult: 2 });
 
 const iA4 = FMI('alg 4 (2 pares), fb 5', 4, 5, [MOD(30), CAR, MOD(30), CAR]);
@@ -61,7 +67,7 @@ function sec(name, len, fn) {
   for (let c = 0; c < NCH; c++) {
     put(c, row - 1, { note: OFF });
     put(c, row, { fx: [[0x04, 0], [0x07, 0], [0x00, 0], [0x0A, 0], [0xE5, 0x80], [0xE3, 0], [0xE4, 0x0F]] });
-    if (c !== 0 && c !== F8) put(c, row + 1, { fx: c < NFM ? [[0x01, 0], [0x0C, 0], [0x08, 0x11]] : [[0x01, 0], [0x0C, 0], [0x08, 0xFF]] });
+    if (c !== 0 && c !== F8) put(c, row + 1, { fx: c < NFM ? [[0x01, 0], [0x0C, 0], [0x08, 0x11]] : OKI === 6295 ? [[0x0C, 0], [0x20, 0]] : OKI === 6258 ? [[0x0C, 0], [0x08, 0x11], [0x20, 0], [0x21, 0]] : [[0x01, 0], [0x0C, 0], [0x08, 0xFF]] });
   }
   put(0, row + 1, { fx: [[0x01, 0], [0x0C, 0], [0x08, 0x11], [0x17, 0x00], [0x1E, 0x00], [0x1F, 0x00]] });
   put(F8, row + 1, { fx: [[0x01, 0], [0x0C, 0], [0x08, 0x11], [0x10, 0x00]] });
@@ -112,6 +118,7 @@ sec('FM: reinício duro do envelope 30xx (1 e 0)', 16, r => { nt(0, r, C4, iEnv,
 sec('FM: macros volume, arpejo, altura', 24, r => { nt(0, r, C4, iMacVol, 0x7F); nt(0, r + 8, C4, iMacArp, 0x7F); nt(0, r + 16, C4, iMacPitch, 0x7F); });
 sec('FM: macros algoritmo/feedback, pan', 20, r => { nt(0, r, C4, iMacAlg, 0x7F); nt(0, r + 10, C4, iMacPan, 0x7F); });
 sec('FM: 8 canais juntos e soltos em tempos diferentes', 24, r => { for (let c = 0; c < NFM; c++) nt(c, r, N(3, 0) + c * 3, c % 2 ? iA7 : iA4, 0x60); for (let c = 0; c < NFM; c++) put(c, r + 6 + c * 2, { note: OFF }); });
+if (!OKI) {
 // ---------- SegaPCM ----------
 sec('PCM: bumbo/caixa em C-4, C-5, C-3, G-4 e seno em loop', 28, r => { nt(P1, r, C4, iKick, 0x7F); nt(P1, r + 4, C4, iSnare); nt(P1, r + 8, N(5, 0), iKick); nt(P1, r + 12, N(3, 0), iSnare); nt(P1, r + 16, N(4, 7), iKick); nt(P1, r + 20, C4, iTone); put(P1, r + 26, { note: OFF }); });
 sec('PCM: seno em loop C-1 a C-7', 24, r => { for (let o = 1; o <= 7; o++) nt(P1, r + (o - 1) * 3, N(o, 0), iTone, 0x7F); });
@@ -124,18 +131,39 @@ sec('PCM: começo do sample 90xx/91xx (00, 08, 0F)', 16, r => { nt(P1, r, C4, iK
 sec('PCM: corte ECxx, atraso EDxx e retrigger 0Cxx', 20, r => { nt(P1, r, C4, iTone, 0x7F, [[0xEC, 3]]); nt(P1, r + 4, C4, iSnare, 0x7F, [[0xED, 3]]); nt(P1, r + 8, C4, iKick, 0x7F, [[0x0C, 2]]); put(P1, r + 14, { fx: [[0x0C, 0]] }); });
 sec('PCM: macros volume, arpejo, altura, pan L/R', 32, r => { nt(P1, r, C4, iPVol, 0x7F); nt(P1, r + 8, C4, iPArp, 0x7F); nt(P1, r + 16, C4, iPPitch, 0x7F); nt(P1, r + 24, C4, iPPan, 0x7F); });
 sec('PCM: 16 canais juntos e soltos em tempos diferentes', 40, r => { for (let c = 0; c < NPCM; c++) nt(P1 + c, r, N(3, 0) + c * 2, iTone, 0x50); for (let c = 0; c < NPCM; c++) put(P1 + c, r + 6 + c * 2, { note: OFF }); });
+}
+// ---------- OKIM6295 / OKIM6258 ----------
+const iOVol = PCMI('seno com macro de volume', 2, [[0, OKI === 6295 ? [8, 6, 4, 2, 0] : [127, 64, 0]]]);
+const iORate = PCMI('seno com macro de taxa (duty)', 2, [[2, OKI === 6295 ? [0, 1] : [0, 1, 2], 0]]);
+const iOReset = PCMI('caixa com macro de reinício (phase reset)', 1, [[14, [0, 0, 0, 0, 0, 0, 1], 0]]);
+const iOPan = PCMI('seno com macro de pan e de relógio', 2, [[12, [3, 2, 1], 0], [5, [0, 1], 0]]);
+if (OKI === 6295) {
+  sec('OKI: bumbo, caixa e seno longo (uma de cada vez, em notas diferentes)', 30, r => { nt(P1, r, C4, iKick, 8); nt(P1, r + 5, N(5, 0), iSnare, 8); nt(P1, r + 10, N(2, 3), iTone, 8); nt(P2, r + 24, C4, iKick, 8); });
+  sec('OKI: volume da coluna 8 a 0 (vale no KEY ON)', 36, r => { [8, 7, 6, 5, 4, 3, 2, 1, 0].forEach((v, k) => nt(P1, r + k * 4, C4, iSnare, v)); put(P2, r, { note: C4, ins: iTone, vol: 8 }); put(P2, r + 4, { vol: 2 }); });
+  sec('OKI: OFF no meio, nota nova antes do fim, corte EC, atraso ED, retrigger 0C', 40, r => { nt(P1, r, C4, iTone, 8); put(P1, r + 3, { note: OFF }); nt(P1, r + 6, C4, iTone, 8); nt(P1, r + 9, C4, iKick, 6); nt(P1, r + 14, C4, iTone, 8, [[0xEC, 3]]); nt(P1, r + 18, C4, iSnare, 8, [[0xED, 4]]); nt(P1, r + 24, C4, iSnare, 8, [[0x0C, 2]]); put(P1, r + 30, { fx: [[0x0C, 0]] }); nt(P1, r + 32, C4, iKick, 8, [[0xED, 2], [0xEC, 5]]); });
+  sec('OKI: taxa 20xx (1 = clock/165, 0 = clock/132)', 20, r => { nt(P1, r, C4, iSnare, 8, [[0x20, 1]]); nt(P2, r + 4, C4, iKick, 8); put(P1, r + 8, { fx: [[0x20, 0]] }); nt(P1, r + 10, C4, iSnare, 8); });
+  sec('OKI: macros de volume, taxa e reinício', 36, r => { nt(P1, r, C4, iOVol, 8); nt(P1, r + 12, C4, iORate, 8); nt(P1, r + 24, C4, iOReset, 8); });
+  sec('OKI: 4 vozes juntas e rufo nas 4', 30, r => { for (let c = 0; c < 4; c++) nt(P1 + c, r, C4, [iKick, iSnare, iTone, iSnare][c], 8 - c * 2); for (let j = 0; j < 16; j++) nt(P1 + (j % 4), r + 8 + j, C4, j % 2 ? iSnare : iKick, 8); });
+} else if (OKI === 6258) {
+  sec('OKI: bumbo, caixa e seno longo (uma de cada vez)', 30, r => { nt(P1, r, C4, iKick, 0x7F); nt(P1, r + 5, N(5, 0), iSnare); nt(P1, r + 10, N(2, 3), iTone); });
+  sec('OKI: OFF no meio, nota nova antes do fim, corte EC, atraso ED, retrigger 0C', 40, r => { nt(P1, r, C4, iTone); put(P1, r + 3, { note: OFF }); nt(P1, r + 6, C4, iTone); nt(P1, r + 9, C4, iKick); nt(P1, r + 14, C4, iTone, null, [[0xEC, 3]]); nt(P1, r + 18, C4, iSnare, null, [[0xED, 4]]); nt(P1, r + 24, C4, iSnare, null, [[0x0C, 2]]); put(P1, r + 30, { fx: [[0x0C, 0]] }); nt(P1, r + 32, C4, iKick, null, [[0xED, 2], [0xEC, 5]]); });
+  sec('OKI: divisor 20xx (0, 1, 2) e relógio 21xx (1, 0)', 36, r => { [0, 1, 2].forEach((v, k) => nt(P1, r + k * 6, C4, iSnare, null, [[0x20, v]])); nt(P1, r + 18, C4, iSnare, null, [[0x21, 1]]); put(P1, r + 21, { fx: [[0x20, 1]] }); nt(P1, r + 26, C4, iSnare, null, [[0x21, 0], [0x20, 0]]); });
+  sec('OKI: pan 08xy 10, 01, 11, 00', 20, r => { nt(P1, r, N(2, 3), iTone); [0x10, 0x01, 0x11, 0x00].forEach((v, k) => put(P1, r + k * 4, { fx: [[0x08, v]] })); });
+  sec('OKI: macros de taxa, pan, relógio e reinício', 40, r => { nt(P1, r, N(2, 3), iORate); nt(P1, r + 12, N(2, 3), iOPan); nt(P1, r + 24, C4, iOReset); });
+  sec('OKI: rufo (bumbo e caixa a cada linha)', 20, r => { for (let j = 0; j < 16; j++) nt(P1, r + j, C4, j % 2 ? iSnare : iKick); });
+}
 // ---------- geral ----------
 sec('velocidade 0Fxx: 1, 2, 3, 12 (notas a cada linha)', 40, r => { [1, 2, 3, 12].forEach((s, k) => { nt(0, r + k * 10, C4 + (k % 2) * 7, iA4, 0x7F, [[0x0F, s]]); for (let j = 1; j < 10; j++) put(0, r + k * 10 + j, { note: C4 + ((k + j) % 3) * 4 }); }); put(0, r + 39, { fx: [[0x0F, SPEED]] }); });
-sec('tudo junto: FM, ruído e PCM', 24, r => { for (let c = 0; c < 6; c++) nt(c, r, N(3, 0) + c * 3, iA4, 0x50); nt(F8, r + 12, C4, iNoise, 0x60, [[0x10, 0x08]]); nt(P1, r, C4, iKick, 0x7F); nt(P1, r + 8, C4, iSnare); nt(P2, r, N(5, 0), iTone, 0x40); nt(P3, r + 4, N(5, 4), iTone, 0x40); });
+sec('tudo junto: FM, ruído e PCM', 24, r => { for (let c = 0; c < 6; c++) nt(c, r, N(3, 0) + c * 3, iA4, 0x50); nt(F8, r + 12, C4, iNoise, 0x60, [[0x10, 0x08]]); nt(P1, r, C4, iKick, OKI === 6295 ? 8 : 0x7F); nt(P1, r + 8, C4, iSnare); if (NPCM > 1) { nt(P2, r, N(5, 0), iTone, OKI ? 6 : 0x40); nt(P3, r + 4, N(5, 4), iTone, OKI ? 4 : 0x40); } });
 
 const names = [], shorts = [];
 for (let c = 0; c < NFM; c++) { names.push('FM ' + (c + 1)); shorts.push('F' + (c + 1)); }
-for (let c = 0; c < NPCM; c++) { names.push('PCM ' + (c + 1)); shorts.push('P' + (c + 1)); }
+for (let c = 0; c < NPCM; c++) { names.push((OKI ? 'ADPCM ' : 'PCM ') + (c + 1)); shorts.push('P' + (c + 1)); }
 const spec = {
-  systems: [{ id: 0x82, flags: process.env.OPMCLK ? 'clockSel=' + process.env.OPMCLK : '' }, { id: 0x9b, flags: '' }], chans: NCH, system: 'Sega arcade (YM2151 + SegaPCM)', hz: HZ, speed: SPEED, patLen: 64,
+  systems: [{ id: 0x82, flags: process.env.OPMCLK ? 'clockSel=' + process.env.OPMCLK : '' }, { id: OKI === 6295 ? 0xaa : OKI === 6258 ? 0xab : 0x9b, flags: '' }], chans: NCH, system: OKI === 6295 ? 'Arcade (YM2151 + OKIM6295)' : OKI === 6258 ? 'Sharp X68000 (YM2151 + OKIM6258)' : 'Sega arcade (YM2151 + SegaPCM)', hz: HZ, speed: SPEED, patLen: 64,
   names, shorts, ins, smp, cells, sections, title: 'Teste arcade Sega (todos os efeitos)'
 };
 const out = process.argv[2] || 'teste-arcade.fur';
 fs.writeFileSync(out, M.build(spec));
-fs.writeFileSync(out.replace(/\.fur$/, '') + '.json', JSON.stringify({ hz: HZ, speed: SPEED, rows: row, sections }, null, 1));
+fs.writeFileSync(out.replace(/\.fur$/, '') + '.json', JSON.stringify({ hz: HZ, speed: SPEED, rows: row, sections, pcm: OKI || 'segapcm' }, null, 1));
 console.log('linhas', row, 'segundos', (row * SPEED / HZ).toFixed(1), 'seções', sections.length);

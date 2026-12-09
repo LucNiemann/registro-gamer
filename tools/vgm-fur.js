@@ -217,7 +217,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         var mr = 0; (res.timbres || []).forEach(function (t) { if (t.chip === 'OKIM6258' && t.type === 'pcm') mr = Math.max(mr, t.rate || 0); });
         var opt = [[0, 7812.5], [1, 8000], [2, 15625], [3, 16000]].filter(function (o) { return o[1] >= mr * 0.98; })[0];
         if (!opt) return null;
-        return { id: 0xab, name: 'MSM6258', flags: 'clockSel=' + opt[0], ch: chans([['ADPCM', 'A', pcmFam(35, 0, { fixed: opt[1], noVol: 1 })]]), at: function () { return 0; } };
+        // RG: os bytes ADPCM vão como estão (taxa pelo 20xx/21xx e o relógio do arquivo); pan 08xy
+        return { id: 0xab, name: 'MSM6258', flags: ckOf('okim6258') ? ckFlag('okim6258', 4000000) : 'clockSel=' + opt[0], ch: chans([['ADPCM', 'A', pcmFam(35, 0, { fixed: opt[1], noVol: 1, pan: 'fm' })]]), at: function () { return 0; } };
       }
       case '32X PWM': return { id: 0xc0, name: 'PCM DAC (32X PWM)', ch: chans([['PWM', 'PWM', pcmFam(4, 255)]]), at: function () { return 0; } };
       case 'SAA1099': return { id: 0x97, name: 'SAA1099', ch: chans(seq(6, 'PSG', 'S', 'saa')), at: function (l) { return numOf(l) - 1; } };
@@ -225,7 +226,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       case 'X1-010': return { id: 0xb0, name: 'X1-010', ch: chans(seq(16, 'Channel', 'C', 'x1')), at: function (l) { return numOf(l) - 1; } };
       // RG: relógio do SegaPCM (Hang-On usa 8 MHz; o Furnace parte de 4 MHz e o delta cru tocava uma oitava abaixo)
       case 'SegaPCM': return { id: 0x9b, name: 'SegaPCM', flags: res && res.spcmClock && Math.abs(res.spcmClock - 4000000) > 2 ? (Math.abs(res.spcmClock - 32215900 / 8) < 3 ? 'clockSel=1' : 'customClock=' + Math.round(res.spcmClock)) : '', ch: chans(seq(16, 'PCM', 'P', pcmFam(39, 127, { pan: 'lr', raw20: true }))), at: function (l) { return numOf(l) - 1; } };
-      case 'OKIM6295': return { id: 0xaa, name: 'MSM6295', ch: chans(seq(4, 'ADPCM', 'A', pcmFam(36, 8, { fixed: 8000, db: 3 }))), at: function (l) { return numOf(l) - 1; } };
+      // RG: relógio do chip (a taxa sai dele; os bytes ADPCM vão como estão)
+      case 'OKIM6295': return { id: 0xaa, name: 'MSM6295', flags: ckFlag('okim6295', 1000000), ch: chans(seq(4, 'ADPCM', 'A', pcmFam(36, 8, { fixed: 8000, db: 3 }))), at: function (l) { return numOf(l) - 1; } };
       case 'K053260': return { id: 0xcc, name: 'K053260', ch: chans(seq(4, 'PCM', 'P', pcmFam(50, 127, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'RF5C68': case 'RF5C164': return { id: 0x95, name: 'RF5C68', ch: chans(seq(8, 'PCM', 'P', pcmFam(42, 255, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'C140': return { id: 0xce, name: 'C140', ch: chans(seq(24, 'PCM', 'P', pcmFam(53, 255, { pan: 1 }))), at: function (l) { return numOf(l) - 1; } };
@@ -608,10 +610,17 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       if (f > 0.9 && (!best || f > best.f + 0.02)) best = { h: h, f: f };
       if (best && h > best.h * 1.6) break;   // a mais baixa que encaixa (múltiplos também encaixariam)
     }
+    // RG: grade com tremor (o driver MDX do X68000 escreve no tique do Timer-B, mas as escritas saem espalhadas entre os
+    // bytes de ADPCM: a 125 Hz encaixa 0,77 e a 60 Hz 0,2): aceita a mais baixa acima de 0,7 quando a padrão não serve
+    var loose = false;
+    if (!best && cur.fit < 0.4) {
+      for (h = 40; h <= 260; h += 0.01) { var f2 = hzFit(head, h).fit; if (f2 > 0.7 && (!best || f2 > best.f + 0.02)) best = { h: h, f: f2 }; if (best && h > best.h * 1.6) break; }
+      loose = !!best;
+    }
     if (!best) return null;
     var lo = best.h - 0.02, hi = best.h + 0.02, top = null;
     for (h = lo; h <= hi; h += 0.0002) { var r = hzFit(ts, h); if (!top || r.fit > top.fit) top = { hz: h, fit: r.fit, phase: r.phase }; }
-    if (!top || top.fit < 0.85 || top.fit < cur.fit + 0.1) return null;
+    if (!top || top.fit < (loose ? 0.7 : 0.85) || top.fit < cur.fit + (loose ? 0.3 : 0.1)) return null;
     var hr = Math.round(top.hz * 100) / 100;
     var rr = hzFit(ts, hr); if (rr.fit > top.fit - 0.01) top = { hz: hr, fit: rr.fit, phase: rr.phase };
     return top;
@@ -822,7 +831,9 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // RG: VGM de driver rápido sem a taxa no cabeçalho (IMF do DOS: Wolfenstein 3-D a 700 Hz): notas mais curtas que um
     // quadro da taxa achada (KEY ON e KEY OFF no mesmo quadro de 60 Hz) viravam outras. Procura a grade fina (até 1000 Hz)
     // onde caem os KEY ON e os KEY OFF; só troca se essas notas curtas passam de 2%
-    if (!opts.hz && (!res.format || res.format === 'VGM') && res.midi && res.midi.events && !(typeof self !== 'undefined' && self.RG_NOFASTHZ)) (function () {
+    // (não quando o tique do cabeçalho foi usado: o VGM do Furnace a 120 Hz tem notas cortadas dentro do tique e virava 240;
+    // IMF convertido com rate=700 no cabeçalho mas fora da grade ainda precisa da busca)
+    if (!opts.hz && !(res.rateHz > 60 && hz === res.rateHz) && (!res.format || res.format === 'VGM') && res.midi && res.midi.events && !(typeof self !== 'undefined' && self.RG_NOFASTHZ)) (function () {
       var lastOn = {}, nOn2 = 0, nShort = 0, tsA = [], lt = -1;
       res.midi.events.forEach(function (e) {
         if (e.k === 'on') { lastOn[e.c] = e.t; nOn2++; }
@@ -1004,12 +1015,17 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         var d = pcmData(t.pcmId); if (!d || !d.length) return null;
         var rate = t.rate, loop = t.loop;
         // RG: ADPCM-A/B com os bytes originais (o Furnace usa direto); o ADPCM-A toca na taxa fixa do chip, que é a mesma
-        var raw = (fam.it === 37 || fam.it === 38) ? pcmRaw(t.pcmId) : null;
-        if (raw && raw.k !== (fam.it === 37 ? 5 : 6)) raw = null;
-        if (raw && fam.fixed) { if (Math.abs(rate - fam.fixed) < 2) rate = fam.fixed; else raw = null; }
+        var raw = (fam.it === 37 || fam.it === 38 || fam.it === 35 || fam.it === 36) ? pcmRaw(t.pcmId) : null;
+        if (raw && raw.k !== (fam.it === 37 ? 5 : fam.it === 38 ? 6 : 10)) raw = null;
+        // (OKI: o chip toca na taxa dele, que o 20xx/21xx e o relógio reproduzem: os bytes vão como estão)
+        if (raw && fam.fixed && fam.it !== 35 && fam.it !== 36) { if (Math.abs(rate - fam.fixed) < 2) rate = fam.fixed; else raw = null; }
+        // (OKIM6295: o Furnace grava o fim da frase como começo + tamanho, e o chip toca o byte do fim também: um byte a
+        // mais. A frase original já inclui o byte do fim, então ele sai do sample)
+        if (raw && fam.it === 36 && raw.b.length > 1) { raw = { b: raw.b.subarray(0, raw.b.length - 1), k: raw.k }; d = d.subarray(0, Math.min(d.length, raw.b.length * 2)); }
         if (raw) { var c4r = t.base != null && !fam.fixed ? rate * Math.pow(2, (60 - t.base) / 12) : rate;
           return { data: d, raw: raw.b, rawK: raw.k, rate: rate, c4: c4r, loop: loop, name: (t.chip || '') + ' ' + (t.base == null ? tr('bateria', 'drum') : tr('sample', 'sample')) + ' ' + (smpList.length + 1) }; }
-        if (fam.fixed) { d = resample(d, rate, fam.fixed); loop = loop >= 0 ? Math.round(loop * fam.fixed / rate) : -1; rate = fam.fixed; }
+        // (OKI: sem reamostrar — a taxa do chip segue a do arquivo pelo 20xx/21xx e o relógio)
+        if (fam.fixed && fam.it !== 35 && fam.it !== 36) { d = resample(d, rate, fam.fixed); loop = loop >= 0 ? Math.round(loop * fam.fixed / rate) : -1; rate = fam.fixed; }
         var c4 = t.base != null && !fam.fixed ? rate * Math.pow(2, (60 - t.base) / 12) : rate;
         // SNES: o sample vai nos bytes BRR originais (decodificar e recomprimir mudava o som: o compressor do Furnace realça os
         // agudos pensando em gravação comum, e num sample que já é do SNES isso somava — um ficava 2,6x mais alto)
@@ -1330,7 +1346,9 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       if (nCont < 200 && !contAll) return 0;   // (RG: VGM no modo fiel conta sempre: Doom Title Screen, música curta, perdia a curva da altura)
       var ld = (Rr - p % Rr) % Rr, lost = 0;
       cont.forEach(function (o) {
-        ['pitch', 'vol'].forEach(function (k) { var last = -1; o[k].forEach(function (f) { var r = Math.floor((f + ld) / Rr); if (r === last) lost++; last = r; }); });
+        // (RG: no modo fiel também conta a mudança que cai longe do começo da linha: ela vale no começo, adiantada — mais de
+        // 18 ms já se ouve; Mortal Kombat "Shang Tsung" ia em linhas de 16 tiques com o volume 100 ms antes)
+        ['pitch', 'vol'].forEach(function (k) { var last = -1; o[k].forEach(function (f) { var r = Math.floor((f + ld) / Rr); if (r === last) lost++; else if (contAll && ((f + ld) % Rr) / hz > 0.018) lost++; last = r; }); });
       });
       return lost;
     }
@@ -1346,7 +1364,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     if (rowMode === 'editar' && nCont >= 200) contLim = cont1 + Math.max(20, nCont * 0.3);
     // VGM no modo fiel: no máximo 2% das mudanças contínuas perdidas (com 20% o deslize rápido do Mortal Kombat saía em
     // degraus de 3 quadros, até 2,7 semitons fora). SPC/PSF ficam como estavam (validados de ouvido)
-    if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && nCont > 0 && !(typeof self !== 'undefined' && self.RG_VGMCONT20)) { if (nCont < 200) cont1 = contLoss(Rb, 0); contLim = cont1 + Math.max(5, nCont * 0.02); if (typeof self !== 'undefined' && self.RG_VGMCONT0) contLim = 0; }
+    if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && nCont > 0 && !(typeof self !== 'undefined' && self.RG_VGMCONT20)) { if (nCont < 200) cont1 = contLoss(Rb, 0); contLim = cont1 + (nCont >= 200 || !contAll ? Math.max(5, nCont * 0.02) : 0); if (typeof self !== 'undefined' && self.RG_VGMCONT0) contLim = 0; }   // (RG: música curta: nenhuma perda — Mortal Kombat "Shang Tsung", 3 s, ia em linhas de 16 tiques)
     var maxCand = rowMode === 'editar' ? Math.max(16, Math.min(64, Math.round(hz * 0.08))) : 16;
     if (opts.dbgF) per[opts.dbgF[0]].forEach(function (x) { if (x.f >= opts.dbgF[1] && x.f <= opts.dbgF[2]) console.log('ev', x.f, x.e.k, x.e.n != null ? x.e.n.toFixed(2) : '', x.e.auto ? 'auto' : ''); });
     var R = opts.rowFrames || 0, phase = 0, G;

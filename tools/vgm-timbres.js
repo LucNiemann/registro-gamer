@@ -190,7 +190,8 @@ var RGVGM = (function () {
     var clk = {
       sn: hclk(0x0C), ym2413: hclk(0x10), ym2612: ver >= 0x110 ? hclk(0x2C) : hclk(0x10), ym2151: ver >= 0x110 ? hclk(0x30) : hclk(0x10),
       ym2203: hclk(0x44), ym2608: hclk(0x48), ym2610: hclk(0x4C), ay: hclk(0x74), gb: hclk(0x80), nes: hclk(0x84),
-      huc: hclk(0xA4), ym3812: hclk(0x50), ym3526: hclk(0x54), y8950: hclk(0x58), ymf262: hclk(0x5C)
+      huc: hclk(0xA4), ym3812: hclk(0x50), ym3526: hclk(0x54), y8950: hclk(0x58), ymf262: hclk(0x5C),
+      okim6295: hclk(0x98), okim6258: hclk(0x90)   // (RG: relógio dos OKI: a taxa sai dele)
     };
     var dual = { ym3812: hdual(0x50), sn: hdual(0x0C), ym2612: ver >= 0x110 && hdual(0x2C), ym2151: ver >= 0x110 && hdual(0x30), ym2203: hdual(0x44), ay: hdual(0x74) };
     // antes da v1.10 o campo 0x10 vale para YM2413, YM2612 e YM2151: o que aparece nos comandos decide
@@ -370,7 +371,7 @@ var RGVGM = (function () {
         var pid = chip.chip + ' · FM ' + (pc + 1);
         // OPM: instrumento inteiro trocado na soltura (mais de 2 parâmetros) = troca de instrumento sem ataque (legato no
         // Furnace, que regrava o timbre todo; efeitos não cabem: são até 8 colunas); 1 quadro depois do OFF, no mínimo
-        if (pd.tb && Object.keys(pd.d).length > 2) REC.push({ c: pid, t: Math.max(pd.t, (pd.rel || 0) + FRAME), k: 'swap', n: pd.n, tb: pd.tb });
+        if (pd.tb && Object.keys(pd.d).length > (pd.mid ? 8 : 2)) REC.push({ c: pid, t: Math.max(pd.t, (pd.rel || 0) + FRAME), k: 'swap', n: pd.n, tb: pd.tb });
         else for (var pkk in pd.d) REC.push({ c: pid, t: pd.t, k: 'fx', fx: +pkk, v: pd.d[pkk] });
         pcmOutOfOrder = true; chip.pend[pc] = null;
       }
@@ -407,15 +408,19 @@ var RGVGM = (function () {
           for (var kk in pk) if (pk[kk] !== old[kk]) (dif || (dif = {}))[kk] = pk[kk];
           // RG: parâmetro trocado logo depois do KEY ON (até 15 ms): é o instrumento da nota. Como efeito ele caía na
           // linha da nota e o Furnace aplica o efeito antes da nota, que regrava o instrumento (Hang-On, Name Entry: o MUL
-          // do operador 3 trocado 3 ms depois do KEY ON só valia na nota seguinte)
+          // do operador 3 trocado 3 ms depois do KEY ON só valia na nota seguinte). Até 0,9 quadro: a 120/250 Hz o macro do tique
+          // seguinte (8 ms depois) não é da nota (ida e volta do arcade a 120 Hz: algoritmo do macro entrava no instrumento)
           var oe = chip.onEv && chip.onEv[ch];
-          if (dif && oe && oe.c === id && ts - oe.t < 661 && !(chip.pend && chip.pend[ch])) {
+          if (dif && oe && oe.c === id && ts - oe.t < Math.min(661, FRAME * 0.9) && !(chip.pend && chip.pend[ch])) {
             oe.tb = fmTimbreNow(chip, ch); oe.fxBase = pk; chip.mpk[ch] = pk; dif = null;
           }
           if (dif) {
             chip.mpk[ch] = pk; chip.pend = chip.pend || [];
             var pe = chip.pend[ch] || (chip.pend[ch] = { t: ts, tf: col.ft, d: {} });
             for (kk in dif) pe.d[kk] = dif[kk];
+            // RG: instrumento trocado com a nota presa (o driver MDX do X68000 carrega outro timbre sem KEY OFF): mais de
+            // 8 parâmetros não cabem nas colunas de efeito — vira troca de instrumento sem ataque
+            pe.tb = fmTimbreNow(chip, ch); pe.n = fmState(chip, ch).n; pe.mid = true;
           }
         }
       }
@@ -681,7 +686,7 @@ var RGVGM = (function () {
           var pk = oplPk(chip, sn), old = chip.mpk[ch], dif = null;
           for (var kk in pk) if (pk[kk] !== old[kk]) (dif || (dif = {}))[kk] = pk[kk];
           // parâmetro trocado logo depois do KEY ON (até 15 ms): é o instrumento da nota
-          if ((dif || core !== chip.mcore[ch]) && oe && oe.c === id && ts - oe.t < 661 && !(chip.pend && chip.pend[ch])) {
+          if ((dif || core !== chip.mcore[ch]) && oe && oe.c === id && ts - oe.t < Math.min(661, FRAME * 0.9) && !(chip.pend && chip.pend[ch])) {
             oe.tb = oplTimbre(chip, ch, sn); oe.fxBase = pk; chip.mpk[ch] = pk; chip.mcore[ch] = core; dif = null;
           } else if (core !== chip.mcore[ch]) {
             // algoritmo (ou 4 operadores, meia onda, sustentar do OPLL) trocado: instrumento novo sem ataque
@@ -1476,7 +1481,10 @@ var RGVGM = (function () {
         out[o++] = sig / 2048;
       }
       for (var i = 0; i < n; i++) { var by = mem[start + i]; if (lowFirst) { nib(by & 15); nib(by >> 4); } else { nib(by >> 4); nib(by & 15); } }
-      return { data: out, loop: -1 };
+      // RG: também os bytes originais (o Furnace usa direto como VOX, nibble alto primeiro): recomprimir mudava o som e o
+      // tamanho (ida e volta do OKIM6295/6258)
+      var raw = new Uint8Array(n); for (var j = 0; j < n; j++) { var bj = mem[start + j]; raw[j] = lowFirst ? ((bj & 15) << 4) | (bj >> 4) : bj; }
+      return { data: out, loop: -1, raw: raw, rawK: 10 };
     }
 
     // ── S-DSP do Super Nintendo (vem de SPC): 8 vozes de sample BRR, cada uma com volume esquerdo/direito e altura ──
@@ -2019,11 +2027,16 @@ var RGVGM = (function () {
         if (en <= st) return;
         var s = pcmSample('OKIM6295', st, function () { return okiDecode(mem, st, en + 1, false); }, okiRate());
         var vol = Math.pow(10, OKI_ATT[d & 15] / 20);
-        for (var v = 0; v < 4; v++) if (d & (0x10 << v)) oki.ch[v].keyOn(s, okiRate(), vol);
+        // RG: taxa do chip (pino 7: clock/132 ou /165) = 20xx do Furnace (0 = /132, o padrão; 1 = /165), antes da nota
+        if (REC && (d & 0xF0) && oki.pin7Sent !== oki.pin7) { oki.pin7Sent = oki.pin7; REC.push({ c: 'OKIM6295 · Voz 1', t: t, k: 'fx', fx: 0x20, v: oki.pin7 ? 0 : 1, g: 1 }); }
+        // RG: voz ainda tocando ignora o começo de frase (é o chip: o driver da Capcom manda o comando de novo e só a primeira
+        // vale; antes cada comando virava nota e o Furnace, que para e recomeça, tocava a outra frase)
+        oki.busy = oki.busy || [0, 0, 0, 0];
+        for (var v = 0; v < 4; v++) if (d & (0x10 << v)) { if (t < oki.busy[v]) continue; oki.busy[v] = t + (en - st + 1) * 2 / okiRate() * 44100; oki.ch[v].keyOn(s, okiRate(), vol); }
         return;
       }
       if (d & 0x80) { oki.cmd = d & 0x7F; return; }
-      for (var w = 0; w < 4; w++) if (d & (0x08 << w)) oki.ch[w].keyOff();
+      for (var w = 0; w < 4; w++) if (d & (0x08 << w)) { oki.ch[w].keyOff(); if (oki.busy) oki.busy[w] = 0; }
     }
 
     // ── OKIM6258 (X68000): ADPCM mandado em fluxo (stream) pelo VGM: cada bloco iniciado = um sample ──
@@ -2033,8 +2046,19 @@ var RGVGM = (function () {
       oki58 = { clock: hclk(0x90), div: [1024, 768, 512, 512][o58f & 3], ch: pcmChanSet('OKIM6258', 1, 'ADPCM'), buf: new Uint8Array(1 << 16), tt: new Float64Array(1 << 16), n: 0 };
     }
     function oki58Rate() { return oki58.clock / oki58.div; }
+    // RG: taxa do OKIM6258 no Furnace = relógio / ((21xx + 1) × 256 × [4, 3, 2][20xx]): escolhe o par que dá a taxa tocada
+    // (os bytes ADPCM vão como estão, então a taxa tem de ser a mesma); manda só quando muda (o Furnace começa em 2 e 0)
+    function oki58Fx(rate) {
+      if (!REC) return;
+      var best = null; for (var cs = 0; cs < 2; cs++) for (var dv = 0; dv < 3; dv++) { var er = Math.abs(oki58.clock / ((cs + 1) * 256 * [4, 3, 2][dv]) - rate); if (!best || er < best.e) best = { e: er, d: dv, c: cs }; }
+      if (oki58.dvS == null) { oki58.dvS = 2; oki58.csS = 0; }   // (o Furnace começa no divisor 2)
+      if (best.d !== oki58.dvS) { oki58.dvS = best.d; REC.push({ c: 'OKIM6258 · ADPCM 1', t: t, k: 'fx', fx: 0x20, v: best.d, g: 1 }); }
+      if (best.c !== oki58.csS) { oki58.csS = best.c; REC.push({ c: 'OKIM6258 · ADPCM 1', t: t, k: 'fx', fx: 0x21, v: best.c, g: 1 }); }
+    }
     function oki58Write(a, d) {
       if (a === 0x0C) { oki58.div = [1024, 768, 512, 512][d & 3]; return; }
+      // RG: pan (registrador 2: bit 0 cala a direita, bit 1 a esquerda)
+      if (a === 0x02) { var pv = (d & 3) === 1 ? 0 : (d & 3) === 2 ? 127 : 64; if (oki58.panV !== pv) { oki58.panV = pv; if (REC && oki58.ch[0].on) REC.push({ c: 'OKIM6258 · ADPCM 1', t: t, k: 'pan', pan: pv, mute: (d & 3) === 3 }); } return; }
       if (a !== 1) return;
       if (oki58.n === oki58.buf.length) { var nb = new Uint8Array(oki58.n * 2); nb.set(oki58.buf); oki58.buf = nb; var nt = new Float64Array(oki58.n * 2); nt.set(oki58.tt); oki58.tt = nt; }
       oki58.buf[oki58.n] = d; oki58.tt[oki58.n] = t; oki58.n++;
@@ -2054,13 +2078,21 @@ var RGVGM = (function () {
         else if (on >= 0 && ++quiet >= 12) { regs.push([on, k - quiet + 1]); on = -1; quiet = 0; }
       }
       if (on >= 0) regs.push([on, nw]);
+      // RG: a cauda do som continua até cair 20 dB abaixo do limiar (ou até o som seguinte): cortar no limiar calava o fim
+      // que ainda se ouve (-43 dB no Street Fighter II do X68000)
+      regs.forEach(function (r, ri) { var lim = ri + 1 < regs.length ? regs[ri + 1][0] : nw; var loud = function (k) { for (var q = k; q < Math.min(lim, k + 4); q++) if (rms[q] > thr * 0.1) return true; return false; }; while (r[1] < lim && loud(r[1])) r[1]++; r.push(lim); });   // (4 janelas: um vale de uma janela não corta a cauda)
       regs.forEach(function (r) {
-        var a0 = r[0] * W, a1 = Math.min(sig.length, r[1] * W + W * 4), b0 = a0 >> 1;
+        // (o fim nunca passa do começo do som seguinte: o OFF depois dele calava o som novo)
+        var a0 = r[0] * W, a1 = Math.min(sig.length, r[1] * W + W * 4, r[2] * W), b0 = a0 >> 1;
         if (a1 - a0 < rate * 0.02) return;
         // mesmo som = mesmos bytes no começo
-        var fp = []; for (var q = b0; q < Math.min(N, b0 + 40); q++) fp.push(oki58.buf[q]);
+        // (RG: com o trecho inteiro e o tamanho: o começo — muitas vezes o fim mudo do som anterior — se repetia entre sons
+        // diferentes, e o segundo tocava o sample do primeiro; Street Fighter II do X68000)
+        var fp = [a1 - a0], fh = 0; for (var q = b0; q < Math.min(N, a1 >> 1); q++) fh = (fh * 31 + oki58.buf[q]) >>> 0; fp.push(fh);
         var seg = sig.slice(a0, a1);
         var s = pcmSample('OKIM6258', fp.join('.'), function () { return { data: seg, loop: -1 }; }, rate);
+        // (RG: a taxa do chip no Furnace: 20xx/21xx como no fluxo)
+        var tKeep = t; t = oki58.tt[Math.min(N - 1, b0)]; oki58Fx(rate); t = tKeep; pcmOutOfOrder = true;
         oki58.ch[0].keyOn(s, rate, 1, 64, oki58.tt[Math.min(N - 1, b0)]);
         oki58.ch[0].keyOff(oki58.tt[Math.min(N - 1, (a1 >> 1))]);
       });
@@ -3070,12 +3102,15 @@ var RGVGM = (function () {
 
     // fluxos (streams) do VGM para chips de sample que não são o DAC do YM2612
     var strm = {}, strmF = {};
-    function streamHit(sid, blk, len, freq) {
+    function streamHit(sid, blk, len, freq, pNext) {
       var chipT = streamChip[sid];
       if (chipT === 0x17 && oki58) { // OKIM6258
-        var key = 'b' + blk.id + ':' + blk.off + ':' + len;
-        var s = pcmSample('OKIM6258', key, function () { return okiDecode(blk.data, blk.off, Math.min(blk.data.length, blk.off + len), true); }, freq ? freq * 2 : oki58Rate());
-        oki58.ch[0].keyOn(s, freq ? freq * 2 : oki58Rate(), 1);
+        // RG: a taxa (0x92) pode vir logo depois do disparo, no mesmo instante (o Furnace grava assim): olha adiante
+        if (pNext != null) { var pq = pNext; while (pq < b.length) { var cq = b[pq]; if (cq === 0x61 || cq === 0x62 || cq === 0x63 || cq === 0x66 || (cq >= 0x70 && cq <= 0x8F)) break; if (cq === 0x92 && b[pq + 1] === sid) { freq = u32(b, pq + 2); break; } pq += cmdLen(b, pq); } }
+        var key = 'b' + blk.id + ':' + blk.off + ':' + len, r58 = freq ? freq * 2 : oki58Rate();
+        var s = pcmSample('OKIM6258', key, function () { return okiDecode(blk.data, blk.off, Math.min(blk.data.length, blk.off + len), true); }, r58);
+        oki58Fx(r58);
+        oki58.ch[0].keyOn(s, r58, 1, oki58.panV);
       } else if (chipT === 0x21 && ws) { // WonderSwan: voz de PCM de 8 bits mandada em fluxo
         if (!ws.pcm) ws.pcm = pcmChanSet('WonderSwan', 1, 'PCM')[0];
         var fr = freq || 24000;
@@ -3342,11 +3377,11 @@ var RGVGM = (function () {
         if (c === 0xE0) { dacSeek = u32(b, p + 1); dacEnd(!!dacCur && t - dacCur.t1 < 441); if (DS) { DS.ptr = dacSeek; DS.seeks.push(t); } p += 5; continue; }
         if (c === 0x90) { streamChip[b[p + 1]] = (b[p + 2] & 0x80) ? -1 : b[p + 2]; p += 5; continue; } // bit 7 = 2º chip (lido na 2ª passada)
         if (c === 0x91) { if (PCM) PCM.streamBank[b[p + 1]] = b[p + 2]; strm[b[p + 1]] = b[p + 2]; p += 5; continue; }
-        if (c === 0x92) { if (PCM) PCM.streamFreq[b[p + 1]] = u32(b, p + 2); strmF[b[p + 1]] = u32(b, p + 2); p += 6; continue; }
+        if (c === 0x92) { if (PCM) PCM.streamFreq[b[p + 1]] = u32(b, p + 2); strmF[b[p + 1]] = u32(b, p + 2); if (oki58 && streamChip[b[p + 1]] === 0x17 && oki58.ch[0].on && u32(b, p + 2)) oki58Fx(u32(b, p + 2) * 2); p += 6; continue; }   // (RG: OKIM6258: taxa trocada com o som tocando)
         if (c === 0x95 && streamChip[b[p + 1]] !== 2) {
           var blks = STREAMBLK[strm[b[p + 1]]];
           var bk = blks && blks[b[p + 2] | (b[p + 3] << 8)];
-          if (bk) streamHit(b[p + 1], bk, bk.data.length, strmF[b[p + 1]] || 0);
+          if (bk) streamHit(b[p + 1], bk, bk.data.length, strmF[b[p + 1]] || 0, p + 5);
           p += 5; continue;
         }
         if (c === 0x93 && streamChip[b[p + 1]] !== 2) {
@@ -3356,7 +3391,7 @@ var RGVGM = (function () {
             var whole = bl2.whole; if (!whole) { var tot = 0; bl2.forEach(function (x) { tot += x.data.length; }); whole = bl2.whole = { id: 'w', data: new Uint8Array(tot), off: 0 }; var oo = 0; bl2.forEach(function (x) { whole.data.set(x.data, oo); oo += x.data.length; }); }
             var so = u32(b, p + 2), lm = b[p + 6], sl = u32(b, p + 7), fq = strmF[b[p + 1]] || 0;
             var lnb = (lm & 15) === 2 ? Math.round(sl * (fq || 15625) / 1000 / 2) : (lm & 15) === 3 ? whole.data.length - so : sl;
-            streamHit(b[p + 1], { id: 'w' + so, data: whole.data, off: so }, Math.max(0, Math.min(lnb, whole.data.length - so)), fq);
+            streamHit(b[p + 1], { id: 'w' + so, data: whole.data, off: so }, Math.max(0, Math.min(lnb, whole.data.length - so)), fq, p + 11);
           }
           p += 11; continue;
         }
@@ -3386,6 +3421,7 @@ var RGVGM = (function () {
           }
           p += 11; continue;
         }
+        if (c === 0x94 && oki58 && streamChip[b[p + 1]] === 0x17) oki58.ch[0].keyOff();   // (RG: OKIM6258: fluxo parado = OFF)
         if (c === 0x94) { if (streamChip[b[p + 1]] === 2 || b[p + 1] === 0xFF) dacStop(); if (DS && DS.st) { dsFlushStream(t); DS.st = null; } p += 2; continue; }
         if (c === 0x67) {
           var bsz = u32(b, p + 3) & 0x7FFFFFFF, btype = b[p + 2];

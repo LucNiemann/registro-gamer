@@ -169,6 +169,9 @@ secs.forEach(sc => {
       let dif = keys.filter(q => String(k.s[q]) !== String(m.s[q]));
       if (dif.length && k.sl && k.sl.some(z => keys.every(q => String(z[q]) === String(m.s[q])))) dif = [];
       if (dif.length) { sBad++; sEx = dif.map(q => q + ' ' + k.s[q] + ' x ' + m.s[q]).join('; '); } });
+    // (tempo: distância de cada nota do A até a nota mais perto do B — o pareamento em ordem se perdia em notas de 16 em 16 ms
+    // e acusava 1000 ms sem nenhuma nota fora do lugar; Street Fighter II, M. Bison)
+    dtMax = 0; ta.forEach(x => { if (!inner(x)) return; let m = 1; tb.forEach(y => { const dd = Math.abs(y - x); if (dd < m) m = dd; }); if (m < 0.1 && m > dtMax) dtMax = m; });
     if (dtMax > 0.018) prob.push(C + 'tempo da nota até ' + (dtMax * 1000).toFixed(0) + ' ms');
     if (sBad) prob.push(C + 'diferente no KEY ON em ' + sBad + ' nota(s) (' + sEx.slice(0, 180) + ')');
     const oa = A.koff[c].filter(t => t >= sc.t0 && t < sc.t1), ob = Bs.koff[c].map(t => t - lag).filter(t => t >= sc.t0 && t < sc.t1);

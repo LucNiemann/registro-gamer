@@ -1018,3 +1018,30 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
     primeiros 50 ms conta como nota.
 - Lote de 24 VGMs reais do Mega Drive (rodar-md-reais.sh): igual antes e depois (234 nos dois; nenhuma piora).
 - Regressões: Mega Drive 0/47, arcade 0/49, OPN 0/26 + 35/35/35 + AY 0/12, PSX 0/29, SNES 0/34, Saturn 0/37.
+
+## OPM com OKI: YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000) (2026-12-09)
+- Testes (tools/testes/ida-e-volta): `arcade.js` ganhou `PCM=6295` e `PCM=6258` (no lugar do SegaPCM: batida, caixa e
+  um tom longo a 8000 Hz, com todos os efeitos do OKI ao extremo — taxa 20xx/21xx, pan, corte, troca de amostra no meio);
+  `cmparc.js` lê o OKI (comandos B8/B7, ROM 0x8B do 6295, blocos tipo 4 e streams 0x90-0x95 do 6258), modela as 4 vozes
+  do 6295 (voz ocupada ignora o comando, fim natural da frase) e compara o som decodificado do 6258 quadro a quadro;
+  `rodar-oki-reais.sh` para o lote real.
+- Leitor (vgm-timbres.js):
+  - 6295: a amostra vai em bytes ADPCM originais (sem recomprimir nem reamostrar; o Furnace toca um byte a mais no fim,
+    então tira um); pino 7 (divisor 132/165) vira 20xx; voz ainda tocando ignora o novo comando, como o chip faz.
+  - 6258: a taxa (divisor + relógio) vira 20xx/21xx e é lida antes do começo da amostra (o Furnace escreve a taxa depois
+    do 0x95); troca de taxa no meio da nota; pan; amostras separadas pela forma inteira (antes pelos 40 primeiros
+    bytes: tocava a amostra errada) e com a cauda até o silêncio real (um vale curto não corta mais).
+  - relógios do 6295 e do 6258 passam para o conversor.
+  - OPM/OPN/OPL: parâmetros logo depois do KEY ON entram no instrumento só dentro de 90% de um quadro (a 120/250 Hz o
+    algoritmo do quadro seguinte entrava no instrumento); carga de instrumento no meio da nota (mais de 8 parâmetros)
+    troca o instrumento sem ataque.
+- Conversor (vgm-fur.js): customClock do 6295 e do 6258; sem reamostrar; grade com tremor (MDX do X68000 a 125 Hz:
+  encaixa 0,77) aceita quando a de 60 Hz não serve; na escolha do tamanho da linha (modo fiel), mudança deslocada mais
+  de 18 ms do começo da linha conta como perda, e música curta não tem folga; a busca da grade fina (IMF) só é pulada
+  quando o tique do cabeçalho foi usado.
+- Comparadores: o tempo da nota é a distância até a nota mais perto do outro lado (o pareamento em ordem se perdia
+  em notas de 16 em 16 ms e acusava 1000 ms).
+- Resultado: 6295 e 6258 sem diferença a 60, 120 e 250 Hz (0/44 cada). Músicas reais (35: Street Fighter II,
+  Final Fight, Mortal Kombat, X68000 SSF2/MDX...): de 651 problemas para 0.
+- Regressões: arcade 0/49, Mega Drive 0/47, OPN 0, OPL 0 (sintético e as 40 reais), PSX 0/29, SNES 0/34, Saturn 0/37.
+  Lote real do Mega Drive: de 234 para 222.
