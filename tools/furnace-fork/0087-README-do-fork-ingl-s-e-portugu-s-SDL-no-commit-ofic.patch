@@ -1,0 +1,165 @@
+From d9db605d3b4f62ee1ff48895dce945a6725cf460 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:40:40 -0300
+Subject: [PATCH 87/87] =?UTF-8?q?README=20do=20fork=20(ingl=C3=AAs=20e=20p?=
+ =?UTF-8?q?ortugu=C3=AAs);=20SDL=20no=20commit=20oficial,=20com=20a=20muda?=
+ =?UTF-8?q?n=C3=A7a=20da=20vers=C3=A3o=20web=20em=20rg/SDL-web.patch=20(o?=
+ =?UTF-8?q?=20clone=20com=20--recursive=20funciona)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ README.md        | 67 ++++++++++++++++++++++++++++++++++++++++++++++++
+ extern/SDL       |  2 +-
+ rg/SDL-web.patch | 56 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 124 insertions(+), 1 deletion(-)
+ create mode 100644 rg/SDL-web.patch
+
+diff --git a/README.md b/README.md
+index 52923aa..7931de1 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,70 @@
++# Furnace — Registro Gamer fork
++
++**English** · [Português](#português)
++
++A fork of [Furnace](https://github.com/tildearrow/furnace), the multi-system chiptune tracker by **tildearrow** and contributors,
++made for the **Chiptune Studio** of the [Registro Gamer](https://lucniemanngames.blogspot.com) blog. All changes are in the
++[`registro-gamer`](https://github.com/LucNiemann/furnace/tree/registro-gamer) branch, one commit per feature, on top of the
++official Furnace. Same license: GNU GPL v2 or later.
++
++### What's new
++
++- **New chips:** Sony PlayStation SPU (24 ADPCM voices, ADSR envelopes, reverb with the 10 Sony presets) and
++  Sega Saturn SCSP (32 slots, Highly Theoretical core).
++- **Native console exports** (File → export → ROM), each with a small player written for the console's own CPU:
++  NSF (NES + FDS/VRC6/VRC7/N163/MMC5/5B), SPC and SNSF (SNES), PSF (PlayStation), SSF (Saturn), GBS (Game Boy),
++  GSF (Game Boy Advance), 2SF (Nintendo DS), SID (Commodore 64, up to 3 SIDs), HES (PC Engine), KSS (MSX) and AY (ZX Spectrum).
++- **Module export:** MOD, S3M, XM, IT and MPTM; **MIDI export** with pitch bend from vibrato, slides and arpeggios.
++- **Import:** VGM Music Maker (.vge) and BambooTracker (.btm), played by their original engines;
++  FamiTracker/0CC/Dn-FamiTracker modules with the Dn-FamiTracker 0.5.3 APU.
++- **Accuracy:** YM2151 and YM2612 with the libvgm cores; FamiTracker mode for expansion chips; tracker-faithful
++  playback of imported modules.
++- **Piano roll** (pencil, box select, move/copy, transpose, quantize, ghost notes, per-note effects).
++- **Skins:** Registro Gamer, Chiptune Studio, FamiTracker and OpenMPT looks.
++- **Sample editor tools:** DC removal, click removal, automatic tuning, loop tools.
++- **Web version** (Emscripten): runs in the browser with a phone mode, Web MIDI input and a full Brazilian Portuguese
++  translation.
++- **Headless player** (`rgplayer`) used by the blog's Chiptune Player.
++
++### Building
++
++Same as Furnace (see below), from the `registro-gamer` branch:
++
++```sh
++git clone -b registro-gamer --recursive https://github.com/LucNiemann/furnace
++```
++
++The web build also needs one change to SDL: `cd extern/SDL && git am ../../rg/SDL-web.patch`.
++Web build flags are in [`tools/furnace-fork/README.md`](https://github.com/LucNiemann/registro-gamer/tree/main/tools/furnace-fork)
++of the blog repository, together with the change history (PROGRESSO.md).
++
++---
++
++## Português
++
++Fork do [Furnace](https://github.com/tildearrow/furnace), o tracker de chiptune multi-sistema criado por **tildearrow** e
++colaboradores, feito para o **Chiptune Studio** do blog [Registro Gamer](https://lucniemanngames.blogspot.com). Todas as
++mudanças estão no branch [`registro-gamer`](https://github.com/LucNiemann/furnace/tree/registro-gamer), um commit por
++novidade, em cima do Furnace oficial. Mesma licença: GNU GPL versão 2 ou posterior.
++
++### Novidades
++
++- **Chips novos:** Sony PlayStation SPU (24 vozes ADPCM, envelopes ADSR, reverb com os 10 tipos da Sony) e
++  Sega Saturn SCSP (32 slots, núcleo do Highly Theoretical).
++- **Exportação nos formatos dos consoles** (Arquivo → exportar → ROM), cada um com um pequeno programa para o
++  processador do próprio console: NSF, SPC, SNSF, PSF, SSF, GBS, GSF, 2SF, SID, HES, KSS e AY.
++- **Exportação de módulos** (MOD, S3M, XM, IT, MPTM) e **MIDI** com pitch bend.
++- **Importação** de VGM Music Maker (.vge) e BambooTracker (.btm); FamiTracker/0CC/Dn-FamiTracker com o APU do Dn.
++- **Piano roll**, **skins**, **ferramentas no editor de samples** e **versão para navegador** com modo celular e
++  tradução completa para o português.
++
++Compilação: igual ao Furnace (abaixo), a partir do branch `registro-gamer`; a versão web precisa da mudança no SDL
++em `rg/SDL-web.patch`.
++
++Obrigado, tildearrow, por criar o melhor tracker de todos os tempos!
++
++---
++
+ # Furnace (chiptune tracker)
+ 
+ ![screenshot](papers/screenshot3.png)
+diff --git a/extern/SDL b/extern/SDL
+index 3a66367..6371fd4 160000
+--- a/extern/SDL
++++ b/extern/SDL
+@@ -1 +1 @@
+-Subproject commit 3a663671e0589075851e2745fe12cf21d4021cfb
++Subproject commit 6371fd44c8a3cdfb3166b36d4798f5daeca2eeee
+diff --git a/rg/SDL-web.patch b/rg/SDL-web.patch
+new file mode 100644
+index 0000000..7681b36
+--- /dev/null
++++ b/rg/SDL-web.patch
+@@ -0,0 +1,56 @@
++From 54980f03b685d2e2fcead1ed0895520975486b47 Mon Sep 17 00:00:00 2001
++From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
++Date: Wed, 9 Dec 2026 07:40:07 -0300
++Subject: [PATCH] =?UTF-8?q?Web:=20callback=20de=20=C3=A1udio=20via=20wasmT?=
++ =?UTF-8?q?able=20(Emscripten=203.1.6)?=
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++---
++ src/audio/emscripten/SDL_emscriptenaudio.c | 8 ++++----
++ 1 file changed, 4 insertions(+), 4 deletions(-)
++
++diff --git a/src/audio/emscripten/SDL_emscriptenaudio.c b/src/audio/emscripten/SDL_emscriptenaudio.c
++index 304cabd..c3ed812 100644
++--- a/src/audio/emscripten/SDL_emscriptenaudio.c
+++++ b/src/audio/emscripten/SDL_emscriptenaudio.c
++@@ -310,7 +310,7 @@ static int EMSCRIPTENAUDIO_OpenDevice(_THIS, const char *devname)
++                     if ((SDL2 === undefined) || (SDL2.capture === undefined)) { return; }
++                     audioProcessingEvent.outputBuffer.getChannelData(0).fill(0.0);
++                     SDL2.capture.currentCaptureBuffer = audioProcessingEvent.inputBuffer;
++-                    dynCall('vp', $2, [$3]);
+++                    wasmTable.get($2)($3);
++                 };
++                 SDL2.capture.mediaStreamNode.connect(SDL2.capture.scriptProcessorNode);
++                 SDL2.capture.scriptProcessorNode.connect(SDL2.audioContext.destination);
++@@ -326,7 +326,7 @@ static int EMSCRIPTENAUDIO_OpenDevice(_THIS, const char *devname)
++             SDL2.capture.silenceBuffer.getChannelData(0).fill(0.0);
++             var silence_callback = function() {
++                 SDL2.capture.currentCaptureBuffer = SDL2.capture.silenceBuffer;
++-                dynCall('vp', $2, [$3]);
+++                wasmTable.get($2)($3);
++             };
++ 
++             SDL2.capture.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1000);
++@@ -351,7 +351,7 @@ static int EMSCRIPTENAUDIO_OpenDevice(_THIS, const char *devname)
++                     SDL2.audio.silenceBuffer = undefined;
++                 }
++                 SDL2.audio.currentOutputBuffer = e['outputBuffer'];
++-                dynCall('vp', $2, [$3]);
+++                wasmTable.get($2)($3);
++             };
++ 
++             SDL2.audio.scriptProcessorNode['connect'](SDL2.audioContext['destination']);
++@@ -369,7 +369,7 @@ static int EMSCRIPTENAUDIO_OpenDevice(_THIS, const char *devname)
++                     // the buffer that gets filled here just gets ignored, so the app can make progress
++                     //  and/or avoid flooding audio queues until we can actually play audio.
++                     SDL2.audio.currentOutputBuffer = SDL2.audio.silenceBuffer;
++-                    dynCall('vp', $2, [$3]);
+++                    wasmTable.get($2)($3);
++                     SDL2.audio.currentOutputBuffer = undefined;
++                 };
++ 
++-- 
++2.43.0
++
+-- 
+2.43.0
+

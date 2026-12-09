@@ -1,4 +1,5 @@
 M	CMakeLists.txt
+M	README.md
 A	emjsdeps.h
 A	extern/bambootracker/LICENSE
 A	extern/bambootracker/bamboo_tracker_defs.hpp
@@ -236,6 +237,7 @@ A	res/web/fonts/RGUIClassic.ttf
 A	res/web/fonts/RGUIWin10-Bold.ttf
 A	res/web/fonts/RGUIWin10.ttf
 A	res/web/fonts/Selawik-LICENSE.txt
+A	rg/SDL-web.patch
 A	scripts/rg-asm6502.py
 A	scripts/rg-asmgb.py
 A	scripts/rg-asmspc.py

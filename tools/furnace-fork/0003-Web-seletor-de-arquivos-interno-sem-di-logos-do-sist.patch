@@ -1,15 +1,13 @@
-From 783e04fe3e7c2fc2e5dac068f19d560b67edc0a5 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
+From b4398f4ff097c977283f682f0af2a64ebf82fd2d Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 03:25:11 -0300
-Subject: [PATCH 03/86] =?UTF-8?q?Web:=20seletor=20de=20arquivos=20interno,?=
+Subject: [PATCH 03/87] =?UTF-8?q?Web:=20seletor=20de=20arquivos=20interno,?=
  =?UTF-8?q?=20sem=20di=C3=A1logos=20do=20sistema;=20fallback=20de=20ngette?=
  =?UTF-8?q?xt=20sem=20locale?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01RkyeBarU4jeQnXhRw3i52u
 ---
  src/gui/fileDialog.cpp | 10 +++++-----
  src/gui/fileDialog.h   |  4 ++--

@@ -5,7 +5,11 @@ O Tracker do blog ([chiptune-player/tracker.html](../../chiptune-player/tracker.
 com mudanças feitas para o blog. Como o Furnace, ele é software livre sob a licença
 **GNU GPL versão 2 ou posterior** ([texto da licença](https://github.com/tildearrow/furnace/blob/master/LICENSE)).
 
-Todo o código está aqui, de três jeitos:
+**O código também está como fork de verdade do Furnace:** [github.com/LucNiemann/furnace](https://github.com/LucNiemann/furnace/tree/registro-gamer)
+(branch `registro-gamer`, um commit por novidade). Para compilar, o mais fácil é clonar de lá:
+`git clone -b registro-gamer --recursive https://github.com/LucNiemann/furnace`.
+
+Todo o código também está aqui, de três jeitos:
 
 | Para… | Use |
 |---|---|
@@ -81,6 +85,6 @@ Os programas de cada console já vêm montados nos arquivos `*.inc`. Para remont
 [rg-asmgb.py](arquivos/scripts/rg-asmgb.py) (GBS) e `llvm-mc -triple=mipsel -mcpu=mips1` + `ld.lld -Ttext=0x80010000` (PSF).
 Exemplo: `python3 scripts/rg-asm6502.py src/engine/export/siddrv.asm sidDriver > src/engine/export/siddrv.inc`.
 
-Esta pasta é regerada a partir do fork com [atualizar.sh](atualizar.sh).
+Esta pasta é regerada a partir do fork com [atualizar.sh](atualizar.sh) (depois de enviar os commits para o branch `registro-gamer` do fork).
 
 Obrigado, tildearrow, por criar o melhor tracker de todos os tempos!

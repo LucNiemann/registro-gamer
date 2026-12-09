@@ -1,11 +1,9 @@
-From 7e96b5794d343ae234f98aa29f3c1562b169f3e4 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
+From 604fd1f926532b8fa7c3edf3be948d37acf67cb8 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 02:25:26 -0300
-Subject: [PATCH 20/86] Web: seletor de arquivos com Acervo Chiptunes e pastas
+Subject: [PATCH 20/87] Web: seletor de arquivos com Acervo Chiptunes e pastas
  do computador
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01RkyeBarU4jeQnXhRw3i52u
 ---
  src/gui/fileDialog.cpp            | 20 +++++++++
  src/gui/gui.cpp                   | 23 ++++++++++

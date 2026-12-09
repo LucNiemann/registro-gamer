@@ -1,14 +1,12 @@
-From 3e090cd14effc1dc8313d9f1a60d8d81ead1f327 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
+From b2e344bbf91e6f87d0e9db3f8a399337dca463c6 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 03:57:56 -0300
-Subject: [PATCH 10/86] =?UTF-8?q?Web:=20atualiza=20SDL=20com=20ajuste=20do?=
+Subject: [PATCH 10/87] =?UTF-8?q?Web:=20atualiza=20SDL=20com=20ajuste=20do?=
  =?UTF-8?q?=20=C3=A1udio?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01RkyeBarU4jeQnXhRw3i52u
 ---
  extern/SDL | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

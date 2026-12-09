@@ -1,14 +1,12 @@
-From ac16ddefaccd0cc36c99775ce151b0f4c33c8c2c Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
+From 14ec398e727ec3ea0d479bbdfa5a04eec1d2cd56 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 03:31:06 -0300
-Subject: [PATCH 06/86] =?UTF-8?q?Web:=20usa=20o=20main=20pr=C3=B3prio=20(S?=
+Subject: [PATCH 06/87] =?UTF-8?q?Web:=20usa=20o=20main=20pr=C3=B3prio=20(S?=
  =?UTF-8?q?DL=5FMAIN=5FHANDLED)?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01RkyeBarU4jeQnXhRw3i52u
 ---
  src/main.cpp | 3 +++
  1 file changed, 3 insertions(+)
