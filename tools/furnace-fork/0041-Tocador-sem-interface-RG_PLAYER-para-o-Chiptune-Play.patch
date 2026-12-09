@@ -1,7 +1,7 @@
 From 2df1b9a458ee1d22763b1fcc1d68048b013062a9 Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Tue, 24 Nov 2026 04:13:59 -0300
-Subject: [PATCH 41/87] Tocador sem interface (RG_PLAYER) para o Chiptune
+Subject: [PATCH 41/88] Tocador sem interface (RG_PLAYER) para o Chiptune
  Player: toca .fur, .dmf, .ftm, .0cc, .dnm, .eft, .tfm/.tfe, .fc com o motor
  do Furnace
 

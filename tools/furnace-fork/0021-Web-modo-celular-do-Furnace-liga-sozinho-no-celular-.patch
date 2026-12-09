@@ -1,7 +1,7 @@
 From 567c1b0dd0b42cfb445433ca04762208bbe4870e Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 02:57:04 -0300
-Subject: [PATCH 21/87] Web: modo celular do Furnace (liga sozinho no celular,
+Subject: [PATCH 21/88] Web: modo celular do Furnace (liga sozinho no celular,
  menu para alternar)
 
 ---

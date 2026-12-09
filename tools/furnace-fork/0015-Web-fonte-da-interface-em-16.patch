@@ -1,7 +1,7 @@
 From 38f34c538667e041dfd85670a89febe0d4da2878 Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 05:12:15 -0300
-Subject: [PATCH 15/87] Web: fonte da interface em 16
+Subject: [PATCH 15/88] Web: fonte da interface em 16
 
 ---
  src/gui/settings/loadSettings.cpp | 4 ++++

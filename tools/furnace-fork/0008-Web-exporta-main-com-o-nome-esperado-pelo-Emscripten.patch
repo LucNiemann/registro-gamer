@@ -1,7 +1,7 @@
 From 03caea9d4d281f0b4e34fdac440c95092b44e480 Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 03:38:02 -0300
-Subject: [PATCH 08/87] Web: exporta main com o nome esperado pelo Emscripten
+Subject: [PATCH 08/88] Web: exporta main com o nome esperado pelo Emscripten
 
 ---
  src/main.cpp | 8 ++++++++

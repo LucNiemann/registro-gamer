@@ -1,7 +1,7 @@
 From b4bb26ae7af47b30da6dd65437ca81aeb5a5ae20 Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Thu, 12 Nov 2026 03:18:49 -0300
-Subject: [PATCH 02/87] Compatibilidade do SDL com o Emscripten 3.1.6
+Subject: [PATCH 02/88] Compatibilidade do SDL com o Emscripten 3.1.6
  (EM_JS_DEPS)
 
 ---
