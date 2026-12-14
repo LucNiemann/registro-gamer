@@ -199,6 +199,7 @@
   // Mesmo número de faixas: só mexe nos ganhos (sem estalo); outro número: monta a corrente de novo.
   var eq = { on: false, pre: 0, bands: [], nodes: [] };
   function eqAplica() {
+    if (self.RGNativo) RGNativo.setEq(eq.on, eq.pre, eq.bands);
     if (!ctx || !eqIn) return;
     var t = ctx.currentTime, bs = eq.on ? eq.bands : [];
     var igual = eq.nodes.length === bs.length && eq.nodes.every(function (n, i) { return Math.abs(n.frequency.value - bs[i][0]) < 0.01 && Math.abs(n.Q.value - bs[i][2]) < 0.001; });
@@ -216,6 +217,7 @@
   function resumeCtx() { try { if (ctx && ctx.state !== 'running') ctx.resume(); } catch (e) {} }
   function setVolume(v) {
     volume = Math.max(0, Math.min(4, v));
+    if (self.RGNativo) RGNativo.volume(volume);      // programa: o motor nativo tem o próprio volume
     if (!volGain) return;
     try { volGain.gain.setTargetAtTime(volume, ctx.currentTime, 0.04); } catch (e) { volGain.gain.value = volume; }
   }
@@ -235,6 +237,7 @@
   function startVis() {
     if (visTimer) return;
     visTimer = setInterval(function () {
+      if (cur && cur.engine.kind === 'native') { nativoVis(); return; }
       if (!analyser || !ctx || ctx.state !== 'running' || document.hidden) return;
       if (!oscBuf) { oscBuf = new Uint8Array(analyser.fftSize); fftBuf = new Float32Array(analyser.frequencyBinCount); }
       analyser.getByteTimeDomainData(oscBuf);
@@ -249,6 +252,52 @@
       scopeSend();
       notesSend();
     }, 33);
+  }
+
+  // programa (motor nativo): o som sai pela placa de som direto, então o osciloscópio de cima e o espectro
+  // usam as amostras que o programa devolve (rg-nativo.js), com a mesma análise do AnalyserNode
+  var nativoVisOcupado = false;
+  function nativoVis() {
+    if (nativoVisOcupado || document.hidden || !self.RGNativo) return;
+    nativoVisOcupado = true;
+    RGNativo.amostras(spec.on ? 8192 : 2048).then(function (x) {
+      nativoVisOcupado = false;
+      var n = x.length, x2 = x.subarray(n - 2048), osc = new Uint8Array(256), fft = new Float32Array(128);
+      for (var i = 0; i < 256; i++) osc[i] = Math.max(0, Math.min(255, Math.round(128 + x2[i * 8] * 128)));
+      var f = RGNativo.espectro(x2, 0.8);
+      for (var j = 0; j < 128; j++) fft[j] = f[Math.floor(j * f.length / 128)];
+      var vd = { type: 'visdata', osc: osc, fft: fft }, tr = [];
+      if (spec.on && n >= 8192) specNativo(vd, tr, RGNativo.espectro(x, 0.5));
+      send(vd, tr.length ? tr : undefined);
+      nativoScopes();
+      scopeSend();
+      notesSend();
+    }, function () { nativoVisOcupado = false; });
+  }
+  function specNativo(vd, tr, b) {
+    var nb = b.length, hz = SR / 8192;
+    function faixa(f0, f1) {
+      var a = f0 / hz, z = f1 / hz;
+      if (z - a < 1) { var c = (a + z) / 2, i = Math.floor(c), t = c - i; i = Math.min(nb - 2, Math.max(0, i)); return b[i] * (1 - t) + b[i + 1] * t; }
+      var m = -200; for (var k = Math.ceil(a); k <= Math.floor(z) && k < nb; k++) if (b[k] > m) m = b[k];
+      return Math.max(-110, Math.min(-10, m));
+    }
+    var sp = new Float32Array(SPEC_N), r = Math.log(SPEC_HI / SPEC_LO);
+    for (var i = 0; i < SPEC_N; i++) sp[i] = faixa(SPEC_LO * Math.exp(r * i / SPEC_N), SPEC_LO * Math.exp(r * (i + 1) / SPEC_N));
+    var ks = new Float32Array(88);
+    for (var k = 0; k < 88; k++) { var f = 27.5 * Math.pow(2, k / 12); ks[k] = faixa(f * Math.pow(2, -0.5 / 12), f * Math.pow(2, 0.5 / 12)); }
+    vd.spec = sp; vd.keys = ks; tr.push(sp.buffer, ks.buffer);
+  }
+  // os canais (Worker) andam junto com o que o motor nativo já tocou: pede os blocos até ~1 s adiante
+  function nativoScopes() {
+    var t = cur;
+    if (!t || t.engine.kind !== 'native' || !scope.ready || !scope.worker) return;
+    var alvo = t.engine.tocadoQuadros(SR) - (t.scopeFrom || 0) / 1000 * SR + SR;
+    var guard = 0;
+    while ((t.scopeAt || 0) < alvo && guard++ < 32) {
+      scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: t.scopeAt || 0, n: CHUNK, R: Math.round((t.scopeFrom || 0) / 1000 * SR) + (t.scopeAt || 0), gen: ring.gen, pitch: notes.on });
+      t.scopeAt = (t.scopeAt || 0) + CHUNK;
+    }
   }
 
   // ───────────────────────── espectro fino (cascata e piano) ─────────────────────────
@@ -325,9 +374,14 @@
     notes.upTo = Math.max(notes.upTo, h0 + k);
   }
   function notesSend() {
-    if (!notes.on || !notes.nt || !notes.n || !ctx || !scope.ready) return;
-    var tocado = ring.played + (ring.playedAt ? (performance.now() - ring.playedAt) / 1000 * SR : 0);
-    tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;
+    var nat = cur && cur.engine.kind === 'native';
+    if (!notes.on || !notes.nt || !notes.n || (!ctx && !nat) || !scope.ready) return;
+    var tocado;
+    if (nat) tocado = cur.engine.tocadoQuadros(SR);
+    else {
+      tocado = ring.played + (ring.playedAt ? (performance.now() - ring.playedAt) / 1000 * SR : 0);
+      tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;
+    }
     var now = Math.max(0, tocado / NOTE_HOP), h0 = Math.max(0, Math.floor(now) - NOTE_PAST);
     var h1 = Math.min(notes.upTo, Math.floor(now) + NOTE_FUT), k = Math.max(0, h1 - h0), n = notes.n;
     var nt = new Int8Array(n * k), pf = new Int16Array(n * k), ns = new Uint8Array(n * k), lv = new Uint8Array(n * k);
@@ -445,10 +499,14 @@
     scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: t.scopeAt || 0, n: n, R: ring.rendered, gen: ring.gen, pitch: notes.on });
   }
   function scopeSend() {
-    if (!scope.on || !scope.ready || !scope.n || !ctx) return;
-    var tocado = ring.played + (ring.playedAt ? (performance.now() - ring.playedAt) / 1000 * SR : 0);
-    tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;      // o que está saindo na caixa de som agora
-    tocado = Math.min(tocado, ring.rendered);
+    if (!scope.on || !scope.ready || !scope.n || (!ctx && !(cur && cur.engine.kind === 'native'))) return;
+    var tocado;
+    if (cur && cur.engine.kind === 'native') tocado = cur.engine.tocadoQuadros(SR);
+    else {
+      tocado = ring.played + (ring.playedAt ? (performance.now() - ring.playedAt) / 1000 * SR : 0);
+      tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;      // o que está saindo na caixa de som agora
+      tocado = Math.min(tocado, ring.rendered);
+    }
     var pos = Math.floor(tocado / SCOPE_DEC);
     pos = Math.min(pos, scope.upTo);
     var W = SCOPE_W, cap = scope.cap, n = scope.n, out = new Float32Array(n * W), frac = new Float32Array(n);
@@ -1712,13 +1770,20 @@
   }
 
   // Cria o motor certo para o formato e carrega o arquivo (usado para tocar e para medir o volume)
-  function openEngine(url, sub, stale) {
+  function openEngine(url, sub, stale, nativo) {
     var name = fileName(url), ext = (name.split('.').pop() || '').toLowerCase();
     var wtype = null;
     for (var k in EXT_WOTHKE) if (EXT_WOTHKE[k].test(name)) wtype = k;
 
     var enginePromise;
-    if (wtype) {
+    if (nativo && self.RGNativo && RGNativo.suporta(ext)) {
+      // programa: o motor nativo toca (o som sai direto pela placa de som)
+      enginePromise = Promise.resolve(RGNativo.engine(ext, {
+        pos: function () { if (cur && cur.engine.kind === 'native') { reportPosition(); } },
+        fim: function () { var t = cur; if (t && t.engine.kind === 'native' && !t.endedSent) { t.endedSent = true; status('Fim', ''); send({ type: 'ended' }); } },
+        mdxNomePdx: mdxNomePdx, baixarPdx: baixarPdx, psgPorUltimo: psgPorUltimo
+      }));
+    } else if (wtype) {
       enginePromise = ensureRing().then(function () { return makeWothkeEngine(wtype); });
     } else if (EXT_SAP.test(name)) {
       enginePromise = ensureRing().then(function () { return makeSapEngine(); });
@@ -1782,7 +1847,7 @@
     status('Carregando ' + name.replace(/\.[^.]+$/, '') + '...', '');
 
     var engine;
-    return openEngine(url, sub, function () { return token !== loadToken; }).then(function (e) {
+    return openEngine(url, sub, function () { return token !== loadToken; }, true).then(function (e) {
       engine = e;
     }).then(function () { return lmP; }).then(function () {
       if (token !== loadToken) throw 'stale';
@@ -1844,6 +1909,7 @@
     t.ownDuration = !!info.own;
     t.reportDurMs = info.report || 0;
     t.fadeMs = info.fadeMs || FADE_MS;
+    if (t.engine.setDur) t.engine.setDur(t.durMs, t.ownDuration, t.reportDurMs, t.fadeMs, t.loops);
   }
 
   function doSeek(ms) {
@@ -1868,9 +1934,11 @@
         if (d.url) loadTrack(d.url, Math.max(1, d.loops || 1), d.sub || 0, d.durMs || 0);
         break;
       case 'pause':
+        if (cur && cur.engine.pausar) cur.engine.pausar(true);
         try { if (ctx && ctx.state === 'running') ctx.suspend(); } catch (x) {}
         break;
       case 'resume':
+        if (cur && cur.engine.pausar) cur.engine.pausar(false);
         resumeCtx();
         break;
       case 'stop':

@@ -1,0 +1,153 @@
+/*
+  Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+
+  Chiptune Player — ponte para o motor nativo do PROGRAMA (Windows, Linux e Android, feito com Tauri).
+  Só existe dentro do programa: no site este arquivo nem é carregado e o rg-player.js toca tudo em WebAssembly.
+  No programa, os formatos de chip (VGM, NSF, SPC, GBS, SID, MOD/XM, MDX, V2M, MIDI...) tocam no motor em
+  C/C++ compilado para o computador, com o som saindo direto pela placa de som (continua tocando com a janela
+  minimizada ou a tela do celular apagada). A interface, os osciloscópios e as notas continuam aqui.
+*/
+(function () {
+  'use strict';
+  var T = (self.__TAURI__ || (self.parent && self.parent.__TAURI__) || null);
+  if (!T || !T.core) return;               // fora do programa: nada a fazer
+  var invoke = T.core.invoke, listen = T.event.listen;
+
+  var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf)$/i;
+  N.suporta = function (ext) { return suportados.test(String(ext || '')); };
+
+  // posição e fim, vindos do motor (~4 vezes por segundo)
+  listen('rg-nativo', function (ev) {
+    var m = ev.payload || {}, e = N.ativo;
+    if (!e) return;
+    if (m.t === 'pos') { e._pos = m.posMs; e._at = performance.now(); e._dur = m.durMs; if (e._h && e._h.pos) e._h.pos(); }
+    else if (m.t === 'fim') { e._fim = true; if (e._h && e._h.fim) e._h.fim(); }
+  });
+
+  function cmd(c) { return invoke('nativo_cmd', { c: c }); }
+  N.volume = function (v) { N.vol = v; cmd({ op: 'volume', level: v }).catch(function () {}); };
+  N.setEq = function (on, pre, bands) { N.eq = { on: on, pre: pre, bands: bands }; cmd({ op: 'eq', on: !!on, pre: +pre || 0, bands: bands || [] }).catch(function () {}); };
+
+  // o motor nativo com a mesma cara dos motores do rg-player.js (só que kind 'native': ele mesmo toca)
+  // h: {pos(), fim(), mdxNomePdx(u8), baixarPdx(url, nome), psgPorUltimo(groups)}
+  N.engine = function (ext, h) {
+    var info = null, base = null, dados = null, ext0 = String(ext).toLowerCase();
+    var eng = {
+      kind: 'native', cls: '', _h: h, _pos: 0, _at: 0, _dur: 0, _fim: false, _pausado: false,
+      load: function (data, path, url, sub) {
+        N.ativo = eng; dados = data;
+        var pdxP = Promise.resolve(null);
+        if (ext0 === 'mdx' && h.mdxNomePdx) {
+          var pn = h.mdxNomePdx(data);
+          pdxP = h.baixarPdx(url, pn).then(function (b) { return b ? invoke('nativo_dados', b, { headers: { 'rg-slot': 'pdx', 'rg-nome': encodeURIComponent(pn.split('/').pop()) } }) : null; });
+        }
+        return pdxP.then(function () {
+          return invoke('nativo_dados', data, { headers: { 'rg-slot': 'musica' } });
+        }).then(function () {
+          return invoke('nativo_abrir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), voltas: 1 });
+        }).then(function (r) {
+          info = r; base = r.durInfo || {}; eng.cls = r.cls;
+          eng._pos = 0; eng._at = performance.now(); eng._fim = false; eng._pausado = false;
+          cmd({ op: 'volume', level: N.vol });
+          if (N.eq) cmd({ op: 'eq', on: !!N.eq.on, pre: +N.eq.pre || 0, bands: N.eq.bands || [] });
+        });
+      },
+      posMs: function () {
+        if (eng._pausado || eng._fim || !eng._at) return eng._pos;
+        var p = eng._pos + (performance.now() - eng._at);
+        return eng._dur > 0 ? Math.min(p, eng._dur) : p;
+      },
+      // a mesma conta do player web, a partir do que o motor informou com 1 volta
+      durInfo: function (loops) {
+        var b = base || {}, v = Math.max(1, loops || 1);
+        if (eng.cls === 'vgm' && b.totalMs != null) {
+          var d = b.hasLoop ? b.introMs + b.loopMs * v : b.totalMs;
+          return { durMs: d, own: !!b.hasLoop, report: d + (b.hasLoop ? 5000 : 0), hasLoop: !!b.hasLoop, introMs: b.introMs, loopMs: b.loopMs, totalMs: b.totalMs };
+        }
+        if (eng.cls === 'xmp') { var dx = (b.durMs || 0) * v; return { durMs: dx, own: false, report: dx }; }
+        return { durMs: b.durMs || 0, own: false, report: b.report || 0 };
+      },
+      // a duração que o rg-player.js escolheu (loops medidos, subfaixas, fade)
+      setDur: function (durMs, own, report, fadeMs, loops) {
+        eng._dur = report || 0;
+        cmd({ op: 'loops', count: loops || 1 });
+        cmd({ op: 'dur', durMs: durMs || 0, own: !!own, report: report || 0, fadeMs: fadeMs || 5000 });
+      },
+      setIndefinite: function () {},
+      seek: function (ms) { eng._pos = Math.max(0, ms || 0); eng._at = performance.now(); eng._fim = false; cmd({ op: 'seek', ms: eng._pos }); },
+      seeking: function () { return false; },
+      scopeInfo: function () {
+        if (!/^(vgm|gme|xmp|sid)$/.test(eng.cls) || !dados) return null;
+        return { cls: eng.cls, data: dados, sub: eng.cls === 'gme' || eng.cls === 'sid' ? (info ? info.subtune : 0) : 0, loops: 1 };
+      },
+      voices: function () {
+        var v = (info && info.voices) || { names: [], mask: [], groups: [] };
+        return { names: v.names || [], mask: v.mask || [], groups: h.psgPorUltimo ? h.psgPorUltimo(v.groups || []) : (v.groups || []) };
+      },
+      setVoiceMask: function (m) {
+        if (info && info.voices) info.voices.mask = m.slice();
+        cmd({ op: 'mask', mask: m.map(function (x) { return !!x; }) });
+      },
+      numSubtunes: function () { return (info && info.numSubtunes) || 1; },
+      subtune: function () { return (info && info.subtune) || 0; },
+      playSubtune: function (i) {
+        eng._pos = 0; eng._at = performance.now(); eng._fim = false;
+        return cmd({ op: 'sub', index: i, loops: 1 }).then(function (r) {
+          if (r && r.ok) { var vm = info && info.voices && info.voices.mask; info = r; base = r.durInfo || base; if (vm) info.voices.mask = vm; }
+        });
+      },
+      title: function () { return (info && info.title) || ''; },
+      pausar: function (p) {
+        if (p && !eng._pausado) { eng._pos = eng.posMs(); }
+        eng._pausado = !!p; eng._at = performance.now();
+        cmd({ op: p ? 'pause' : 'resume' });
+      },
+      // quadros já tocados (na taxa sr da interface): para os osciloscópios acompanharem o som
+      tocadoQuadros: function (sr) { return eng.posMs() / 1000 * sr; },
+      stop: function () { if (N.ativo === eng) { N.ativo = null; cmd({ op: 'stop' }); } }
+    };
+    return eng;
+  };
+
+  // ── espectro e osciloscópio de cima: as amostras que estão saindo na caixa de som, analisadas aqui ──
+  // (o mesmo que o AnalyserNode do WebAudio faria: janela de Blackman, FFT, suavização e dB)
+  function fft(re, im) {
+    var n = re.length, i, j, k, len;
+    for (i = 1, j = 0; i < n; i++) { var bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { var t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (len = 2; len <= n; len <<= 1) {
+      var ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (i = 0; i < n; i += len) {
+        var cr = 1, ci = 0;
+        for (k = 0; k < len / 2; k++) {
+          var a = i + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+          var nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+        }
+      }
+    }
+  }
+  var anal = {};
+  // devolve Float32Array(n/2) em dB, como getFloatFrequencyData (suavização s)
+  N.espectro = function (x, s) {
+    var n = x.length, key = n, a = anal[key];
+    if (!a) {
+      a = anal[key] = { w: new Float32Array(n), sm: new Float32Array(n / 2), re: new Float64Array(n), im: new Float64Array(n) };
+      for (var i = 0; i < n; i++) a.w[i] = 0.42 - 0.5 * Math.cos(2 * Math.PI * i / n) + 0.08 * Math.cos(4 * Math.PI * i / n);
+    }
+    for (var k = 0; k < n; k++) { a.re[k] = x[k] * a.w[k]; a.im[k] = 0; }
+    fft(a.re, a.im);
+    var out = new Float32Array(n / 2);
+    for (var b = 0; b < n / 2; b++) {
+      var mag = Math.sqrt(a.re[b] * a.re[b] + a.im[b] * a.im[b]) / n;
+      a.sm[b] = s * a.sm[b] + (1 - s) * mag;
+      out[b] = a.sm[b] > 0 ? 20 * Math.log10(a.sm[b]) : -200;
+    }
+    return out;
+  };
+  N.amostras = function (n) {
+    return invoke('nativo_amostras', { n: n }).then(function (b) { return new Float32Array(b instanceof ArrayBuffer ? b : new Uint8Array(b).buffer); });
+  };
+})();
