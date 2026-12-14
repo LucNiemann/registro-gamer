@@ -124,7 +124,7 @@ button,select,input{font:inherit;color:inherit}
     </div>
   </div>
 </div>
-<iframe id="pf" src="player.html?v=26" allow="autoplay" style="position:absolute;width:1px;height:1px;left:-9999px;border:0" title="player"></iframe>
+<iframe id="pf" src="player.html?v=27" allow="autoplay" style="position:absolute;width:1px;height:1px;left:-9999px;border:0" title="player"></iframe>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -165,7 +165,7 @@ button,select,input{font:inherit;color:inherit}
   }
   // abre direto do acervo: audio.html?f=Chiptunes/.../arquivo.vgz
   var qf = q.get('f');
-  if (qf) items.push({ id: ++seq, name: qf.split('/').pop(), url: '../' + qf.split('/').map(encodeURIComponent).join('/'), sub: parseInt(q.get('sub') || '0', 10) || 0, state: '', out: [] });
+  if (qf) items.push({ id: ++seq, name: qf.split('/').pop(), url: new URL('../' + qf.split('/').map(encodeURIComponent).join('/'), location.href).href, sub: parseInt(q.get('sub') || '0', 10) || 0, state: '', out: [] });
 
   function renderList() {
     var L = $('list');

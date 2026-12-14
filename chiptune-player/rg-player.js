@@ -1150,14 +1150,14 @@
       var t = psfTags(bytes), list = [];
       var p = Promise.resolve();
       if (t._lib) p = p.then(function () {
-        var u = new URL(t._lib, url).href;
+        var u = new URL(t._lib, new URL(url, location.href)).href;
         return fetchBytes(u).then(function (b) { return chain(b, u, depth + 1); }).then(function (l) { list = list.concat(l); });
       });
       p = p.then(function () { list.push(bytes); });
       for (var i = 2; i < 10; i++) (function (k) {
         p = p.then(function () {
           if (!t[k]) return;
-          var u = new URL(t[k], url).href;
+          var u = new URL(t[k], new URL(url, location.href)).href;
           return fetchBytes(u).then(function (b) { return chain(b, u, depth + 1); }).then(function (l) { list = list.concat(l); });
         });
       })('_lib' + i);
