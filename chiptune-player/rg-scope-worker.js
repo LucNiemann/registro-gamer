@@ -15,7 +15,10 @@
  *   open  {id, cls, data, sub, sr}          abre a música (cls: vgm, gme, xmp, sid)
  *   chunk {id, from, at, n, R}              renderiza n quadros a partir do quadro `at` contado de `from` (ms)
  *   close {}
+ *   scan  {id, cls, data, sub, sr, ms}      outro Worker, só para descobrir quais canais tocam: renderiza a
+ *                                           música até `ms` o mais rápido que der e avisa (vários avisos no caminho)
  * Respostas: opened {id, n} | chunk {id, R, n, dec, data: Float32Array(canais × n/dec)} | fail {id, msg}
+ *            scan {id, active: [bool por canal], ms (até onde já viu), done}
  */
 'use strict';
 var BASE = self.location.href.split('?')[0].replace(/[^\/]*$/, '');
@@ -111,6 +114,32 @@ self.onmessage = function (e) {
     return;
   }
   if (m.t === 'close') { fechar(); return; }
+  if (m.t === 'scan') {
+    motor().then(function () {
+      var n = abrir(m), id = m.id, alvo = Math.max(1, m.ms || 180000) / 1000 * cur.sr, feito = 0, CH = 8192;
+      var ativo = [], g = GANHO[cur.cls] || 1;
+      for (var c = 0; c < n; c++) ativo.push(false);
+      // em fatias de ~60 ms, para um 'close' (troca de música) poder chegar no meio
+      (function fatia() {
+        if (!cur || cur.id !== id) return;
+        var t0 = Date.now();
+        try {
+          while (feito < alvo && Date.now() - t0 < 60) {
+            render(CH); feito += CH;
+            var src = new Float32Array(M.HEAPF32.buffer, saida(), n * CH);
+            for (var c = 0; c < n; c++) {
+              if (ativo[c]) continue;
+              for (var i = c * CH, e = i + CH; i < e; i += 3) { var v = src[i] * g; if (v > 0.002 || v < -0.002) { ativo[c] = true; break; } }
+            }
+          }
+        } catch (err) { self.postMessage({ t: 'scan', id: id, active: ativo, ms: feito / cur.sr * 1000, done: true, erro: true }); fechar(); return; }
+        var fim = feito >= alvo || ativo.every(Boolean);
+        self.postMessage({ t: 'scan', id: id, active: ativo.slice(), ms: feito / cur.sr * 1000, done: fim });
+        if (fim) fechar(); else setTimeout(fatia, 0);
+      })();
+    }).catch(function (err) { self.postMessage({ t: 'scan', id: m.id, active: null, done: true, erro: true }); });
+    return;
+  }
   if (m.t === 'chunk') {
     if (!cur || cur.id !== m.id) return;
     try {

@@ -29,7 +29,7 @@
  *   mediainfo {title, artist, album}   ms-state {state}   scopes {on}
  * Respostas (player → gadget):
  *   ready   loaded {...}   position {posMs, durMs}   visdata {osc, fft}
- *   scopeinfo {n, names}   scopedata {n, w, data}   (osciloscópio de cada canal, ver rg-scope-worker.js)
+ *   scopeinfo {n, names}   scopedata {n, w, data}   scopeactive {active, done}   (osciloscópio de cada canal, ver rg-scope-worker.js)
  *   ended   error {msg}   ms-action {action}
  * ===================================================================== */
 (function () {
@@ -235,7 +235,7 @@
   function scopeWorker() {
     if (scope.worker === null) {
       try {
-        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=1');
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=2');
         scope.worker.onmessage = scopeMsg;
         scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
       } catch (e) { scope.worker = false; }
@@ -246,6 +246,24 @@
   function scopeStop() {
     scope.ready = false; scope.n = 0; scope.id++;
     if (scope.worker) { try { scope.worker.postMessage({ t: 'close' }); } catch (e) {} }
+    if (scope.scanner) { try { scope.scanner.terminate(); } catch (e) {} scope.scanner = null; }
+  }
+  // Quais canais tocam na música: um segundo Worker passa a música inteira (até a duração, no máximo 5 min)
+  // o mais rápido que der e vai avisando; o gadget esconde os canais que nunca tocam.
+  function scopeScan(t, inf, id) {
+    var w;
+    try { w = new Worker(BASE + 'rg-scope-worker.js?v=2'); } catch (e) { return; }
+    scope.scanner = w;
+    var d = t.engine.durInfo ? t.engine.durInfo(1) : null, ms = (d && d.durMs) || (t.durMs || 0);
+    if (!(ms > 0)) ms = 150000;
+    ms = Math.min(ms, 300000);
+    w.onmessage = function (e) {
+      var m = e.data;
+      if (m.id !== id || scope.id !== id) return;
+      if (m.active) send({ type: 'scopeactive', active: m.active, ms: Math.round(m.ms || 0), done: !!m.done });
+      if (m.done) { try { w.terminate(); } catch (x) {} if (scope.scanner === w) scope.scanner = null; }
+    };
+    w.postMessage({ t: 'scan', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: 1, sr: SR, ms: ms });
   }
   function scopeReset() {
     scope.gen = ring.gen; scope.upTo = 0;
@@ -271,6 +289,7 @@
     t.scopeFrom = t.scopeFrom || 0;
     // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
     w.postMessage({ t: 'open', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
+    scopeScan(t, inf, id);
   }
   function scopeMsg(e) {
     var m = e.data;
