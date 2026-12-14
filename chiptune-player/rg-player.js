@@ -660,6 +660,10 @@
     var vgm = null, sidSong = 0, mdxPaths = null, nVoices = 0, mute = [];
     var gain = MOTOR_GANHO[cls] || 1;
     var bufL = 0, bufR = 0, bufN = 0;
+    // tira o DC (nível parado fora do zero) que alguns chips deixam no som: o APU do NES no VGM, por exemplo,
+    // fica deslocado para baixo e, com o ganho da faixa, o lado de baixo da onda batia no limitador (som estourado).
+    // Passa-altas de 1 polo em ~10 Hz: não mexe no grave que se ouve.
+    var dcR = 1 - 2 * Math.PI * 10 / SR, dcXL = 0, dcYL = 0, dcXR = 0, dcYR = 0;
     function buffers(n) {
       if (bufN < n) { if (bufL) { M._free(bufL); M._free(bufR); } bufL = M._malloc(n * 4); bufR = M._malloc(n * 4); bufN = n; }
     }
@@ -787,7 +791,13 @@
         else if (cls === 'v2m') { got = M._rgm_v2m_render(bufL, bufR, n); fim = !got; }
         else { got = M._rgm_midi_render(bufL, bufR, n); fim = !!M._rgm_midi_ended(); }
         var hl = new Float32Array(M.HEAPF32.buffer, bufL, n), hr = new Float32Array(M.HEAPF32.buffer, bufR, n);
-        for (var i = 0; i < n; i++) { l[i] = hl[i] * gain; r[i] = hr[i] * gain; }
+        var xl = dcXL, yl = dcYL, xr = dcXR, yr = dcYR, k = dcR;
+        for (var i = 0; i < n; i++) {
+          var a = hl[i], b = hr[i];
+          yl = a - xl + k * yl; xl = a; yr = b - xr + k * yr; xr = b;
+          l[i] = yl * gain; r[i] = yr * gain;
+        }
+        dcXL = xl; dcYL = yl; dcXR = xr; dcYR = yr;
         if (fim || (cls === 'vgm' && M._rgm_vgm_ended())) st.ended = true;
         return { ended: st.ended };
       },
