@@ -27,6 +27,7 @@
  *   load {url, loops, sub}   pause   resume   seek {ms}   volume {level}
  *   voicemask {mask}   voicemasks {list:[{at,mask}]}   subtune {index}   loops {count}   stop
  *   mediainfo {title, artist, album}   ms-state {state}   scopes {on}   notes {on}   spec {on}
+ *   eq {on, pre, bands: [[Hz, dB, Q], ...]}   (equalizador)
  * Respostas (player → gadget):
  *   ready   loaded {...}   position {posMs, durMs}   visdata {osc, fft}
  *   scopeinfo {n, names}   scopedata {n, w, data}   scopeactive {active, done}   (osciloscópio de cada canal, ver rg-scope-worker.js)
@@ -161,7 +162,7 @@
   }
 
   // ───────────────────────── áudio ─────────────────────────
-  var ctx = null, bus = null, fadeGain = null, volGain = null, limiter = null, analyser = null;
+  var ctx = null, bus = null, fadeGain = null, volGain = null, limiter = null, analyser = null, eqIn = null;
   var volume = 1;
   function ensureCtx() {
     if (ctx) return ctx;
@@ -185,11 +186,32 @@
     limiter.curve = curve; limiter.oversample = '2x';
     analyser = ctx.createAnalyser();
     analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.8;
-    bus.connect(fadeGain); fadeGain.connect(volGain); volGain.connect(limiter); limiter.connect(ctx.destination);
+    eqIn = ctx.createGain(); eqIn.connect(volGain);   // entrada do equalizador (sem faixas: passa direto)
+    bus.connect(fadeGain); fadeGain.connect(eqIn); volGain.connect(limiter); limiter.connect(ctx.destination);
+    eqAplica();
     // O analisador mede o som ANTES do volume: o auto volume do gadget precisa do nível original da música
     // (se medisse depois, ele "corrigiria" o próprio ganho e o volume que você escolheu)
     fadeGain.connect(analyser);
     return ctx;
+  }
+  // ───────────────────────── equalizador ─────────────────────────
+  // eq {on, pre (dB), bands: [[Hz, dB, Q], ...]}: filtros peaking em série entre o fade e o volume.
+  // Mesmo número de faixas: só mexe nos ganhos (sem estalo); outro número: monta a corrente de novo.
+  var eq = { on: false, pre: 0, bands: [], nodes: [] };
+  function eqAplica() {
+    if (!ctx || !eqIn) return;
+    var t = ctx.currentTime, bs = eq.on ? eq.bands : [];
+    var igual = eq.nodes.length === bs.length && eq.nodes.every(function (n, i) { return Math.abs(n.frequency.value - bs[i][0]) < 0.01 && Math.abs(n.Q.value - bs[i][2]) < 0.001; });
+    if (!igual) {
+      try { eqIn.disconnect(); } catch (e) {}
+      eq.nodes.forEach(function (n) { try { n.disconnect(); } catch (e) {} });
+      eq.nodes = bs.map(function (b) { var f = ctx.createBiquadFilter(); f.type = 'peaking'; f.frequency.value = b[0]; f.Q.value = b[2]; f.gain.value = b[1]; return f; });
+      var ant = eqIn; eq.nodes.forEach(function (n) { ant.connect(n); ant = n; }); ant.connect(volGain);
+    } else {
+      eq.nodes.forEach(function (n, i) { try { n.gain.setTargetAtTime(bs[i][1], t, 0.03); } catch (e) { n.gain.value = bs[i][1]; } });
+    }
+    var pg = Math.pow(10, (eq.on ? eq.pre : 0) / 20);
+    try { eqIn.gain.setTargetAtTime(pg, t, 0.03); } catch (e) { eqIn.gain.value = pg; }
   }
   function resumeCtx() { try { if (ctx && ctx.state !== 'running') ctx.resume(); } catch (e) {} }
   function setVolume(v) {
@@ -1931,6 +1953,11 @@
         notes.on = nOn;
         if (nOn) { var wn = scopeWorker(); if (wn) wn.postMessage({ t: 'warm' }); if (cur) scopeStart(cur); }   // recomeça para medir desde o que está tocando
         else if (!scope.on) scopeStop();
+        break;
+      case 'eq':
+        eq.on = !!d.on; eq.pre = +d.pre || 0;
+        eq.bands = (d.bands || []).filter(function (b) { return b && b[0] > 0 && b[0] < SR / 2; });
+        eqAplica();
         break;
       case 'spec':
         spec.on = !!d.on;
