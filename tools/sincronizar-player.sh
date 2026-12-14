@@ -13,7 +13,7 @@ P="$R/chiptune-player"
 mkdir -p "$D/player/icones" "$D/player/soundfonts" "$D/player/art" "$D/gadget"
 for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-audiodec.js rg-audiodec.wasm \
          rg-furnace.js rg-furnace.wasm furnace.js furnace.wasm rg-ssf.js rg-ssf.wasm rg-snsf.js rg-snsf.wasm \
-         libopenmpt.js scriptprocessor_player.min.js ahx.js asap.js \
+         rg-scope-worker.js libopenmpt.js scriptprocessor_player.min.js ahx.js asap.js \
          backend_ds.js 2sf.wasm backend_gsf.js gsf.wasm backend_n64.js n64.wasm backend_nez.js nez.wasm backend_psx.js psx.wasm \
          chiptunes-index.json subfaixas.json playlists-fixas.json loops.json ganhos.json \
          LICENCAS.txt COPYING.txt LICENSE-chiptune3.txt icones/player.svg soundfonts/gmgsx-plus.sf2; do

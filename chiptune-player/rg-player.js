@@ -231,7 +231,7 @@
   // Na hora de desenhar, pega a janela que está saindo na caixa de som agora (ring.played).
   // Motores com canais separados por enquanto: VGM/GYM/S98/DRO, SPC/NSF/GBS/AY/HES, MOD/S3M/XM/IT e SID.
   var SCOPE_DEC = 2, SCOPE_W = 512;
-  var scope = { on: false, worker: null, id: 0, ready: false, n: 0, names: [], bufs: null, cap: 0, gen: -1, upTo: 0 };
+  var scope = { on: false, worker: null, id: 0, ready: false, n: 0, names: [], chips: [], bufs: null, cap: 0, gen: -1, upTo: 0 };
   function scopeWorker() {
     if (scope.worker === null) {
       try {
@@ -242,7 +242,7 @@
     }
     return scope.worker || null;
   }
-  function scopeInfo(n, why) { send({ type: 'scopeinfo', n: n, names: n ? scope.names.slice(0, n) : [], why: why || '' }); }
+  function scopeInfo(n, why) { send({ type: 'scopeinfo', n: n, names: n ? scope.names.slice(0, n) : [], chips: n ? scope.chips.slice(0, n) : [], why: why || '' }); }
   function scopeStop() {
     scope.ready = false; scope.n = 0; scope.id++;
     if (scope.worker) { try { scope.worker.postMessage({ t: 'close' }); } catch (e) {} }
@@ -260,7 +260,10 @@
     var w = scopeWorker();
     if (!w) { scopeInfo(0, 'erro'); return; }
     var id = ++scope.id;
-    scope.names = (t.engine.voices().names || []).slice();
+    var vz = t.engine.voices();
+    scope.names = (vz.names || []).slice();
+    scope.chips = scope.names.map(function () { return ''; });       // chip de cada canal (para o rótulo)
+    (vz.groups || []).forEach(function (g) { (g.voices || []).forEach(function (v) { scope.chips[v.idx] = g.name; }); });
     t.scopeFrom = t.scopeFrom || 0;
     // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
     w.postMessage({ t: 'open', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
