@@ -65,6 +65,7 @@ static int openImpl(const unsigned char* data, unsigned int len, unsigned int sa
   cfg.playback = SidConfig::STEREO;
   cfg.samplingMethod = SidConfig::INTERPOLATE;
   cfg.fastSampling = false;
+  cfg.powerOnDelay = 0x800;   // fixo (o padrão é sorteado): o osciloscópio por canal precisa do mesmo tempo que o som
   cfg.sidEmulation = builder;
   if (!engine->config(cfg)) return 2;
   tune = new SidTune(data, len);
@@ -131,6 +132,81 @@ EMSCRIPTEN_KEEPALIVE void rgm_sid_skip_to_ms(double ms) {
     posSamples += got * 32.0;
   }
   engine->fastForward(sp);
+}
+
+
+// ───────────── osciloscópio por canal ─────────────
+// Uma cópia do C64 para cada voz, tocando só aquela voz (ver rgm_vgm.cpp).
+struct SidScope { sidplayfp* e; ReSIDfpBuilder* b; SidTune* t; };
+static SidScope sc[9];
+static int scN = 0;
+static float* scOut = NULL;
+static unsigned int scOutLen = 0;
+static short* scBuf = NULL;
+static unsigned int scBufLen = 0;
+
+EMSCRIPTEN_KEEPALIVE void rgm_sid_scope_close(void) {
+  for (int i = 0; i < scN; i++) {
+    if (sc[i].e) { sc[i].e->stop(); sc[i].e->load(NULL); delete sc[i].e; }
+    if (sc[i].b) delete sc[i].b;
+    if (sc[i].t) delete sc[i].t;
+    sc[i].e = NULL; sc[i].b = NULL; sc[i].t = NULL;
+  }
+  scN = 0;
+}
+// song: 1..N; devolve o número de vozes (0 = falhou). O Worker abre o arquivo com rgm_sid_open antes.
+static int scopeOpenImpl(const unsigned char* data, unsigned int len, unsigned int sampleRate, unsigned int song) {
+  rgm_sid_scope_close();
+  if (!engine) return 0;
+  int n = (int)engine->installedSIDs() * 3;
+  if (n <= 0) n = 3;
+  if (n > 9) n = 9;
+  for (int i = 0; i < n; i++) {
+    SidScope& s = sc[i]; scN = i + 1;
+    s.e = new sidplayfp(); s.b = new ReSIDfpBuilder("rgsc"); s.t = NULL;
+    s.b->create(s.e->info().maxsids());
+    if (!s.b->getStatus()) { rgm_sid_scope_close(); return 0; }
+    SidConfig cfg = s.e->config();
+    cfg.frequency = sampleRate > 0 ? sampleRate : 44100;
+    cfg.playback = SidConfig::STEREO; cfg.samplingMethod = SidConfig::INTERPOLATE; cfg.fastSampling = false;
+    cfg.powerOnDelay = 0x800;
+    cfg.sidEmulation = s.b;
+    if (!s.e->config(cfg)) { rgm_sid_scope_close(); return 0; }
+    s.t = new SidTune(data, len);
+    if (!s.t->getStatus()) { rgm_sid_scope_close(); return 0; }
+    s.t->selectSong(song);
+    if (!s.e->load(s.t)) { rgm_sid_scope_close(); return 0; }
+    for (unsigned int c = 0; c < 3; c++) for (unsigned int v = 0; v < 3; v++) s.e->mute(c, v, (int)(c * 3 + v) != i);
+    s.e->fastForward(speedPct);
+  }
+  return scN;
+}
+EMSCRIPTEN_KEEPALIVE int rgm_sid_scope_open(const unsigned char* data, unsigned int len, unsigned int sampleRate, unsigned int song) {
+  try { return scopeOpenImpl(data, len, sampleRate, song); } catch (...) { rgm_sid_scope_close(); return 0; }
+}
+EMSCRIPTEN_KEEPALIVE int rgm_sid_scope_render(unsigned int frames) {
+  if (scOutLen < scN * frames) { free(scOut); scOut = (float*)malloc(scN * frames * 4); scOutLen = scN * frames; }
+  if (scBufLen < frames) { free(scBuf); scBuf = (short*)malloc(frames * 4); scBufLen = frames; }
+  for (int i = 0; i < scN; i++) {
+    float* o = scOut + i * frames;
+    unsigned int got = sc[i].e->play(scBuf, frames * 2) / 2;
+    for (unsigned int k = 0; k < got; k++) o[k] = (scBuf[k * 2] + scBuf[k * 2 + 1]) / 65536.0f;
+    for (unsigned int k = got; k < frames; k++) o[k] = 0;
+  }
+  return scN;
+}
+EMSCRIPTEN_KEEPALIVE float* rgm_sid_scope_out(void) { return scOut; }
+EMSCRIPTEN_KEEPALIVE void rgm_sid_scope_set_speed(int pct) { for (int i = 0; i < scN; i++) sc[i].e->fastForward(pct < 100 ? 100 : pct); }
+// avança sem som até `frames` quadros (na taxa de saída) — o SID não pula direto
+EMSCRIPTEN_KEEPALIVE void rgm_sid_scope_skip(unsigned int frames) {
+  const unsigned int CH = 8192;
+  if (scBufLen < CH) { free(scBuf); scBuf = (short*)malloc(CH * 4); scBufLen = CH; }
+  for (int i = 0; i < scN; i++) {
+    unsigned int left = frames / 32 + 1;
+    sc[i].e->fastForward(3200);
+    while (left > 0) { unsigned int n = left < CH ? left : CH; unsigned int got = sc[i].e->play(scBuf, n * 2) / 2; if (!got) break; left -= got < left ? got : left; }
+    sc[i].e->fastForward(speedPct);
+  }
 }
 
 }

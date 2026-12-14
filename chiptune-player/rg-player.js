@@ -26,9 +26,10 @@
  * Protocolo (gadget → player):
  *   load {url, loops, sub}   pause   resume   seek {ms}   volume {level}
  *   voicemask {mask}   voicemasks {list:[{at,mask}]}   subtune {index}   loops {count}   stop
- *   mediainfo {title, artist, album}   ms-state {state}
+ *   mediainfo {title, artist, album}   ms-state {state}   scopes {on}
  * Respostas (player → gadget):
  *   ready   loaded {...}   position {posMs, durMs}   visdata {osc, fft}
+ *   scopeinfo {n, names}   scopedata {n, w, data}   (osciloscópio de cada canal, ver rg-scope-worker.js)
  *   ended   error {msg}   ms-action {action}
  * ===================================================================== */
 (function () {
@@ -128,7 +129,7 @@
   })();
 
   // ───────────────────────── utilidades ─────────────────────────
-  function send(m) { try { parent.postMessage(m, '*'); } catch (e) {} }
+  function send(m, tr) { try { parent.postMessage(m, '*', tr || []); } catch (e) {} }
   var statusEl = null;
   function status(t, cls) {
     if (!statusEl) statusEl = document.getElementById('status');
@@ -219,7 +220,94 @@
       for (var i = 0; i < 256; i++) osc[i] = oscBuf[i * st];
       for (var j = 0; j < 128; j++) fft[j] = fftBuf[Math.floor(j * fftBuf.length / 128)];
       send({ type: 'visdata', osc: osc, fft: fft });
+      scopeSend();
     }, 33);
+  }
+
+  // ───────────────────────── osciloscópio de cada canal ─────────────────────────
+  // Só funciona com o gadget pedindo ('scopes' on: janela expandida aberta). Um Worker (rg-scope-worker.js)
+  // abre a mesma música uma vez por canal e anda em passo com o render daqui: cada bloco renderizado aqui
+  // (posição R no buffer) volta de lá como o mesmo bloco de cada canal, guardado na mesma posição R.
+  // Na hora de desenhar, pega a janela que está saindo na caixa de som agora (ring.played).
+  // Motores com canais separados por enquanto: VGM/GYM/S98/DRO, SPC/NSF/GBS/AY/HES, MOD/S3M/XM/IT e SID.
+  var SCOPE_DEC = 2, SCOPE_W = 512;
+  var scope = { on: false, worker: null, id: 0, ready: false, n: 0, names: [], bufs: null, cap: 0, gen: -1, upTo: 0 };
+  function scopeWorker() {
+    if (scope.worker === null) {
+      try {
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=1');
+        scope.worker.onmessage = scopeMsg;
+        scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
+      } catch (e) { scope.worker = false; }
+    }
+    return scope.worker || null;
+  }
+  function scopeInfo(n, why) { send({ type: 'scopeinfo', n: n, names: n ? scope.names.slice(0, n) : [], why: why || '' }); }
+  function scopeStop() {
+    scope.ready = false; scope.n = 0; scope.id++;
+    if (scope.worker) { try { scope.worker.postMessage({ t: 'close' }); } catch (e) {} }
+  }
+  function scopeReset() {
+    scope.gen = ring.gen; scope.upTo = 0;
+    if (scope.bufs) scope.bufs.forEach(function (b) { b.fill(0); });
+  }
+  // começa (ou recomeça) os canais da faixa t — chamado depois de abrir a faixa, trocar de subfaixa ou ligar
+  function scopeStart(t) {
+    scopeStop();
+    if (!scope.on || !t) return;
+    var inf = t.engine.scopeInfo ? t.engine.scopeInfo() : null;
+    if (!inf) { scopeInfo(0, 'formato'); return; }
+    var w = scopeWorker();
+    if (!w) { scopeInfo(0, 'erro'); return; }
+    var id = ++scope.id;
+    scope.names = (t.engine.voices().names || []).slice();
+    t.scopeFrom = t.scopeFrom || 0;
+    // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
+    w.postMessage({ t: 'open', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
+  }
+  function scopeMsg(e) {
+    var m = e.data;
+    if (m.id !== scope.id) return;
+    if (m.t === 'opened') {
+      scope.n = m.n; scope.cap = Math.round(SR / SCOPE_DEC * 4);
+      scope.bufs = []; for (var i = 0; i < m.n; i++) scope.bufs.push(new Float32Array(scope.cap));
+      scope.ready = true; scope.gen = ring.gen; scope.upTo = 0;
+      scopeInfo(m.n);
+    } else if (m.t === 'chunk') {
+      if (!scope.ready || m.gen !== scope.gen) return;
+      var p0 = Math.floor(m.R / SCOPE_DEC), cap = scope.cap;
+      for (var c = 0; c < scope.n; c++) {
+        var b = scope.bufs[c], o = c * m.n;
+        for (var k = 0; k < m.n; k++) b[(p0 + k) % cap] = m.data[o + k];
+      }
+      scope.upTo = Math.max(scope.upTo, p0 + m.n);
+    } else if (m.t === 'fail') {
+      scope.ready = false; scopeInfo(0, 'erro');
+    }
+  }
+  // um bloco renderizado: pede o mesmo bloco de cada canal
+  function scopeChunk(t, n) {
+    if (!scope.ready || !scope.worker) return;
+    scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: t.scopeAt || 0, n: n, R: ring.rendered, gen: ring.gen });
+  }
+  function scopeSend() {
+    if (!scope.ready || !scope.n || !ctx) return;
+    var tocado = ring.played + (ring.playedAt ? (performance.now() - ring.playedAt) / 1000 * SR : 0);
+    tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;      // o que está saindo na caixa de som agora
+    tocado = Math.min(tocado, ring.rendered);
+    var pos = Math.floor(tocado / SCOPE_DEC);
+    pos = Math.min(pos, scope.upTo);
+    var W = SCOPE_W, cap = scope.cap, n = scope.n, out = new Float32Array(n * W);
+    if (pos < W * 2) { send({ type: 'scopedata', n: n, w: W, data: out }, [out.buffer]); return; }
+    for (var c = 0; c < n; c++) {
+      var b = scope.bufs[c];
+      // gatilho: a subida mais recente que passa pelo zero, para a onda ficar parada na tela
+      var ini = pos - W, k = ini, achou = -1;
+      for (; k > ini - W; k--) { if (b[(k - 1) % cap] < 0 && b[k % cap] >= 0) { achou = k; break; } }
+      var st = achou >= 0 ? achou : ini, o = c * W;
+      for (var i = 0; i < W; i++) out[o + i] = b[(st + i) % cap];
+    }
+    send({ type: 'scopedata', n: n, w: W, data: out }, [out.buffer]);
   }
 
   // ───────────────────────── buffer (worklet) ─────────────────────────
@@ -234,7 +322,7 @@
         ring.node.port.onmessage = function (e) {
           var m = e.data;
           if (m.t !== 'st' || m.gen !== ring.gen) return;
-          ring.played = m.played; ring.under = m.under;
+          ring.played = m.played; ring.under = m.under; ring.playedAt = performance.now();
           pump();
         };
         ring.node.connect(bus);
@@ -264,7 +352,8 @@
     return ring.pending;
   }
   function ringFlush() {
-    ring.gen++; ring.rendered = 0; ring.played = 0;
+    ring.gen++; ring.rendered = 0; ring.played = 0; ring.playedAt = 0;
+    scopeReset();
     if (ring.node) ring.node.port.postMessage({ t: 'flush', gen: ring.gen });
     if (ring.flushFallback) ring.flushFallback();
   }
@@ -376,6 +465,7 @@
       if (!silent) { t.heard = true; t.silentMs = 0; } else t.silentMs += ms;
       // KSS: muitas faixas do arquivo são mudas — pula para a próxima que tiver som
       if (t.engine.type === 'nez' && !t.overrideMs && !t.loopInfo && !t.heard && t.renderedMs > 2500 && t.engine.subtune() < 60) {
+        t.scopeAt = (t.scopeAt || 0) + CHUNK;
         ringPush(l, r);
         t.switching = true;
         Promise.resolve(t.engine.playSubtune(t.engine.subtune() + 1)).then(function () {
@@ -388,6 +478,7 @@
         if (t.heard && t.silentMs >= SILENCE_END_MS) res = { ended: true };
         if (!t.heard && t.renderedMs >= NOSOUND_END_MS) res = { ended: true };
       }
+      scopeChunk(t, CHUNK); t.scopeAt = (t.scopeAt || 0) + CHUNK;
       ringPush(l, r);
       if (res && res.ended) { t.endFrame = ring.rendered; break; }
     }
@@ -425,8 +516,8 @@
   var motorPromise = null, M = null, motorAtivo = null;
   function loadChipCore() {
     if (motorPromise) return motorPromise;
-    motorPromise = loadScript(BASE + 'rg-motor.js?v=1').then(function () {
-      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=1'; }, print: function () {}, printErr: function () {} });
+    motorPromise = loadScript(BASE + 'rg-motor.js?v=2').then(function () {
+      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=2'; }, print: function () {}, printErr: function () {} });
     }).then(function (m) { M = m; return m; });
     return motorPromise;
   }
@@ -691,6 +782,11 @@
         aplicarMudos();
       },
       seeking: function () { return st.seekTarget != null; },
+      // osciloscópio por canal (rg-scope-worker.js): formatos em que o motor separa os canais
+      scopeInfo: function () {
+        if (!/^(vgm|gme|xmp|sid)$/.test(cls) || !st.data) return null;
+        return { cls: cls, data: st.data, sub: cls === 'gme' ? (st.track || 0) : cls === 'sid' ? sidSong : 0, loops: (cur && cur.loops) || 1 };
+      },
       voices: function () {
         var names = [], groups = [], i;
         if (cls === 'vgm') {
@@ -1424,6 +1520,7 @@
     var t = cur;
     cur = null;
     if (!t) return;
+    scopeStop();
     try { t.engine.stop(); } catch (e) {}
     ringFlush();
   }
@@ -1524,6 +1621,7 @@
         voices: v, title: engine.title ? engine.title() : '', engine: engine.kind
       });
       status('♪ ' + name.replace(/\.[^.]+$/, ''), 'playing');
+      t.scopeFrom = 0; t.scopeAt = 0; scopeStart(t);
       if (pendingSeek != null) { var ps = pendingSeek; pendingSeek = null; doSeek(ps); }
       else if (engine.kind === 'ring') pump();
       reportPosition(true);
@@ -1567,6 +1665,7 @@
     ms = Math.max(0, ms);
     t.engine.seek(ms);
     t.fading = false; t.endFrame = -1; t.endedSent = false; t.silentMs = 0; t.clockMs = ms;
+    t.scopeFrom = ms; t.scopeAt = 0;
     setFade(1, 0);
     ringFlush(); t.posAtRender = ms; pump();
     reportPosition(true);
@@ -1615,6 +1714,7 @@
           Promise.resolve(tt.engine.playSubtune(d.index)).then(function () {
             if (tt !== cur) return;
             if (tt.engine.kind === 'ring') ringFlush();
+            tt.scopeFrom = 0; tt.scopeAt = 0; scopeStart(tt);
             tt.loopInfo = loopInfoFor(tt.url, loopSubOf(tt.engine, d.index));
             applyDuration();
             var li2 = tt.lastInfo || {};
@@ -1656,6 +1756,11 @@
             ms.playbackState = 'playing';
           } catch (x) {}
         }
+        break;
+      case 'scopes':
+        scope.on = !!d.on;
+        if (scope.on) { if (cur) scopeStart(cur); }
+        else scopeStop();
         break;
       case 'ms-state':
         if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = d.state; } catch (x) {} }

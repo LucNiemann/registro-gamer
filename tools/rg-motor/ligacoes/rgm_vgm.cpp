@@ -210,3 +210,105 @@ EMSCRIPTEN_KEEPALIVE void rgm_vgm_set_core(int devType, UINT32 fcc) { if (devTyp
 EMSCRIPTEN_KEEPALIVE void rgm_vgm_close(void) { unload(); }
 
 }
+
+// ───────────── osciloscópio por canal ─────────────
+// Uma cópia do player para cada canal, tocando só aquele canal (todos os outros mudos). Roda num Worker
+// separado do som principal, em passo com ele: cada bloco que o player principal renderiza, as cópias
+// renderizam também, e o osciloscópio de cada canal mostra exatamente o que soa naquele instante.
+namespace {
+struct ScopeInst { PlayerA* p; DATA_LOADER* ld; UINT8* data; };
+std::vector<ScopeInst> sc;
+std::vector<float> scOut;
+std::vector<INT16> scBuf;
+UINT32 scRate = 44100;
+
+void scopeFree(ScopeInst& si) {
+  if (si.p) { si.p->Stop(); si.p->UnloadFile(); delete si.p; si.p = NULL; }
+  if (si.ld) { DataLoader_Deinit(si.ld); si.ld = NULL; }
+  if (si.data) { free(si.data); si.data = NULL; }
+}
+void scopeClose() { for (size_t i = 0; i < sc.size(); i++) scopeFree(sc[i]); sc.clear(); }
+
+bool scopeOpenOne(const UINT8* data, UINT32 len, ScopeInst& si) {
+  si.p = new PlayerA(); si.ld = NULL; si.data = NULL;
+  si.p->RegisterPlayerEngine(new VGMPlayer);
+  si.p->RegisterPlayerEngine(new S98Player);
+  si.p->RegisterPlayerEngine(new DROPlayer);
+  si.p->RegisterPlayerEngine(new GYMPlayer);
+  if (si.p->SetOutputSettings(scRate, 2, 16, 4096)) return false;
+  PlayerA::Config cfg = si.p->GetConfiguration();
+  cfg.masterVol = 0x10000; cfg.loopCount = 0; cfg.fadeSmpls = 0; cfg.endSilenceSmpls = 0; cfg.pbSpeed = 1.0;
+  si.p->SetConfiguration(cfg);
+  si.data = (UINT8*)malloc(len); if (!si.data) return false;
+  memcpy(si.data, data, len);
+  si.ld = MemoryLoader_Init(si.data, len); if (!si.ld) return false;
+  DataLoader_SetPreloadBytes(si.ld, 0x100);
+  if (DataLoader_Load(si.ld)) return false;
+  if (si.p->LoadFile(si.ld)) return false;
+  PlayerBase* eng = si.p->GetPlayer();
+  std::vector<PLR_DEV_INFO> devs;
+  if (eng) eng->GetSongDeviceInfo(devs);
+  for (size_t i = 0; i < devs.size(); i++) {
+    if (devs[i].parentIdx != (UINT32)-1 || !coreFor[devs[i].type]) continue;
+    PLR_DEV_OPTS o;
+    if (eng->GetDeviceOptions(devs[i].id, o)) PlayerBase::InitDeviceOptions(o);
+    o.emuCore[0] = coreFor[devs[i].type];
+    eng->SetDeviceOptions(devs[i].id, o);
+  }
+  if (si.p->Start()) return false;
+  return true;
+}
+
+// deixa só a voz v soando nesta cópia (todos os chips mudos, menos aquele canal)
+void scopeSolo(ScopeInst& si, size_t v) {
+  PlayerBase* eng = si.p->GetPlayer();
+  if (!eng) return;
+  std::vector<PLR_DEV_INFO> devs;
+  eng->GetSongDeviceInfo(devs);
+  for (size_t d = 0; d < devs.size(); d++) {
+    if (devs[d].parentIdx != (UINT32)-1) continue;
+    PLR_MUTE_OPTS mo; memset(&mo, 0, sizeof(mo));
+    mo.chnMute[0] = 0xFFFFFFFF; mo.chnMute[1] = 0xFFFFFFFF;
+    if (voices[v].devId == devs[d].id) mo.chnMute[voices[v].linked] &= ~(1u << voices[v].chn);
+    eng->SetDeviceMuting(devs[d].id, mo);
+  }
+}
+} // namespace
+
+extern "C" {
+// Abre as cópias (uma por voz). Usa a lista de vozes do player principal deste mesmo módulo,
+// então o Worker abre o arquivo com rgm_vgm_open antes. Devolve o número de canais (0 = falhou).
+EMSCRIPTEN_KEEPALIVE int rgm_vgm_scope_open(const UINT8* data, UINT32 len, UINT32 rate) {
+  scopeClose();
+  scRate = rate ? rate : 44100;
+  for (size_t v = 0; v < voices.size(); v++) {
+    ScopeInst si;
+    if (!scopeOpenOne(data, len, si)) { scopeFree(si); scopeClose(); return 0; }
+    sc.push_back(si);
+    scopeSolo(sc.back(), v);
+  }
+  return (int)sc.size();
+}
+// Renderiza `frames` quadros em cada cópia; a saída (mono) fica em rgm_vgm_scope_out(), canal após canal.
+EMSCRIPTEN_KEEPALIVE int rgm_vgm_scope_render(UINT32 frames) {
+  if (scOut.size() < sc.size() * frames) scOut.resize(sc.size() * frames);
+  if (scBuf.size() < frames * 2) scBuf.resize(frames * 2);
+  for (size_t i = 0; i < sc.size(); i++) {
+    UINT32 got = sc[i].p->Render(frames * 4, scBuf.data()) / 4;
+    float* o = scOut.data() + i * frames;
+    for (UINT32 k = 0; k < got; k++) o[k] = (scBuf[k * 2] + scBuf[k * 2 + 1]) / 131072.0f;
+    for (UINT32 k = got; k < frames; k++) o[k] = 0;
+  }
+  return (int)sc.size();
+}
+EMSCRIPTEN_KEEPALIVE float* rgm_vgm_scope_out(void) { return scOut.data(); }
+EMSCRIPTEN_KEEPALIVE void rgm_vgm_scope_seek_ms(double ms) {
+  for (size_t i = 0; i < sc.size(); i++) {
+    PlayerBase* eng = sc[i].p->GetPlayer(); if (!eng) continue;
+    sc[i].p->Seek(PLAYPOS_SAMPLE, (UINT32)(ms / 1000.0 * eng->GetSampleRate() + 0.5));
+    scopeSolo(sc[i], i);
+  }
+}
+EMSCRIPTEN_KEEPALIVE void rgm_vgm_scope_set_speed(double s) { for (size_t i = 0; i < sc.size(); i++) sc[i].p->SetPlaybackSpeed(s > 0 ? s : 1.0); }
+EMSCRIPTEN_KEEPALIVE void rgm_vgm_scope_close(void) { scopeClose(); }
+}
