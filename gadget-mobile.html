@@ -948,7 +948,7 @@
   // (o player mede a nota de cada canal ~1 s adiante: notedata). Formato que n\u00e3o separa os canais: as teclas
   // acendem pelo som misturado e o rastro sobe a partir do teclado.
   function rgVisMake(){
-    var V={nd:null,ndT:0,info:{n:0},mask:null,kh:[],range:null,spec:null,specNovo:false,off:null,oc:null,kb:null,kbId:'',FUT:1.15};
+    var V={legY:6,nd:null,ndT:0,info:{n:0},mask:null,kh:[],range:null,spec:null,specNovo:false,off:null,oc:null,kb:null,kbId:'',FUT:1.15};
     var LUT=null;
     function lut(){
       if(LUT) return LUT; LUT=[];
@@ -1098,7 +1098,7 @@
       // legenda: os canais que aparecem agora, com a cor de cada um
       c.font=Math.round(9*k)+'px monospace'; c.textBaseline='top';
       if(porCanal&&legenda.length){
-        var lx=w-6*k, ly=6*k;
+        var lx=w-6*k, ly=V.legY*k;
         for(var li=0;li<legenda.length&&li<16;li++){
           var io=legenda[li], chi=(info.order&&info.order.length===info.n)?info.order[io]:io, nm=(info.names&&info.names[chi])||('Ch '+(chi+1));
           var tw=c.measureText(nm).width; c.fillStyle='rgba(2,7,2,.75)'; c.fillRect(lx-tw-16*k,ly-2*k,tw+18*k,13*k);
@@ -1164,8 +1164,9 @@
         var v=ctVf.vis,sub=ctVf.modo==='fft'?ctVfSub:'bars';if(!v||(v===ctVf.ult&&!mud&&sub!=='notes'))return;ctVf.ult=v;
         c.fillStyle='#020602';c.fillRect(0,0,W,H);
         if(tit)tit.textContent='';
-        var oH=ctVf.modo==='fft'?Math.round(Math.min(H*0.2,110*k)):H,fT=oH+Math.round(6*k);
-        if(v.osc){
+        // nas frequ\u00eancias a tela \u00e9 toda delas (sem o oscilosc\u00f3pio em cima)
+        var oH=ctVf.modo==='fft'?0:H,fT=ctVf.modo==='fft'?0:oH+Math.round(6*k);
+        if(v.osc&&oH>0){
           c.strokeStyle='#0d1e0d';c.lineWidth=1;c.beginPath();c.moveTo(0,Math.round(oH/2)+.5);c.lineTo(W,Math.round(oH/2)+.5);c.stroke();
           c.strokeStyle='#39ff14';c.lineWidth=Math.max(1,(ctVf.modo==='fft'?1.5:2)*k);c.lineJoin='round';c.beginPath();var st=W/(v.osc.length-1);
           for(var j=0;j<v.osc.length;j++){var y=oH/2+((v.osc[j]/128)-1)*oH*0.45;if(j===0)c.moveTo(0,y);else c.lineTo(j*st,y);}c.stroke();
@@ -1178,7 +1179,6 @@
           c.restore();
         }
         else if(ctVf.modo==='fft'&&v.fft){
-          c.fillStyle='#0d1e0d';c.fillRect(0,oH+Math.round(2*k),W,1);
           var fH=H-fT,bars=v.fft.length,bw=W/bars,gr2=c.createLinearGradient(0,fT,0,H);gr2.addColorStop(0,'#39ff14');gr2.addColorStop(1,'#00661f');c.fillStyle=gr2;
           for(var i=0;i<bars;i++){var a=Math.max(0,Math.min(1,(v.fft[i]+100)/100)),bh=a*fH;c.fillRect(i*bw+0.5,H-bh,Math.max(1,bw-1),bh);}
         }
@@ -1323,7 +1323,7 @@
     function ctFrame(){return cg('ct-iframe');}
     function ctEnsurePlayer(){
       var f=ctFrame();if(!f)return null;
-      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=19';}
+      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=20';}
       return f;
     }
     function ctEffVol(){return ctVolMuted?0:Math.min(4,ctVol*(ctAgc?ctAgc.factor():1));}
