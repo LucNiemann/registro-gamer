@@ -2047,7 +2047,7 @@
   // ───────────────────────── Chiptune → Áudio ─────────────────────────
   // Toca a faixa "no silêncio", o mais rápido possível, com o MESMO motor do player, e devolve o som
   // (Float32, estéreo, na taxa do player). Duração como no player: introdução + N voltas do loop + fade,
-  // ou até a música terminar. opts: loops, fadeMs (fade do fim), maxMs (limite), sub (subfaixa).
+  // ou até a música terminar. opts: loops, fadeMs (fade do fim), maxMs (limite), sub (subfaixa), mask (canais calados).
   function renderTrack(url, opts) {
     var token = ++loadToken;
     stopCurrent();
@@ -2060,6 +2060,8 @@
       if (token !== loadToken) throw 'stale';
       if (engine.kind === 'ring' && sub && engine.numSubtunes() > 1) return Promise.resolve(engine.playSubtune(sub));
     }).then(function () {
+      // canais calados (exportar em WAV "como está tocando"): a mesma máscara do player
+      if (opts.mask && opts.mask.length) { try { engine.setVoiceMask(opts.mask); } catch (x) {} }
       // mesma conta de duração do player (applyDuration usa "cur"; aqui só emprestado, sem tocar)
       t = newTrackState(engine, url, loops);
       t.overrideMs = opts.durMs > 0 ? opts.durMs : 0;
