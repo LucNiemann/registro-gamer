@@ -92,7 +92,8 @@ button,select,input{font:inherit;color:inherit}
       <h2 data-t="FORMATO|FORMAT"></h2>
       <div class="row"><label data-t="Formato|Format"></label><select id="fmt">
         <option value="mp3">MP3</option><option value="wav">WAV</option><option value="ogg">OGG Vorbis</option>
-        <option value="flac">FLAC</option><option value="opus">Opus</option><option value="aiff">AIFF</option></select></div>
+        <option value="flac">FLAC</option><option value="opus">Opus</option><option value="m4a">M4A (AAC)</option><option value="aiff">AIFF</option></select></div>
+      <div class="row" data-f="m4a"><label data-t="Taxa|Bitrate"></label><select id="m4abr"><option>96</option><option>128</option><option>160</option><option>192</option><option selected>256</option><option>320</option></select></div>
       <div class="row" data-f="mp3"><label data-t="Modo|Mode"></label><select id="mp3mode"><option value="cbr" data-t="Taxa fixa (CBR)|Constant (CBR)"></option><option value="vbr" data-t="Taxa variável (VBR)|Variable (VBR)"></option></select></div>
       <div class="row" data-f="mp3cbr"><label data-t="Bitrate|Bitrate"></label><select id="mp3br">
         <option>64</option><option>96</option><option>128</option><option>160</option><option selected>192</option><option>224</option><option>256</option><option>320</option></select></div>
@@ -117,12 +118,13 @@ button,select,input{font:inherit;color:inherit}
       <div class="row"><label data-t="Fade no fim|Fade out"></label><select id="fade"><option value="0" data-t="Sem fade|No fade"></option><option value="3000">3 s</option><option value="5000" selected>5 s</option><option value="8000">8 s</option><option value="10000">10 s</option></select></div>
       <div class="row"><label data-t="Limite|Limit"></label><select id="maxm"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="20">20 min</option><option value="40">40 min</option></select></div>
       <label class="chk"><input type="checkbox" id="norm" checked><span data-t="Normalizar (pico em −1 dB)|Normalize (peak at −1 dB)"></span></label>
+      <label class="chk hid" id="comoRow"><input type="checkbox" id="como" checked><span data-t="Como está tocando no player (canais calados, auto volume e equalizador)|As it plays in the player (muted channels, auto volume and equalizer)"></span></label>
       <label class="chk"><input type="checkbox" id="allSubs"><span data-t="Todas as subfaixas de cada arquivo|All subtracks of each file"></span></label>
       <p class="hint" data-t="Músicas com loop tocam a introdução e as voltas escolhidas e terminam com o fade. Músicas sem loop vão até o fim.|Looping songs play the intro plus the chosen loops and end with the fade. Non-looping songs play to the end."></p>
     </div>
   </div>
 </div>
-<iframe id="pf" src="player.html?v=22" allow="autoplay" style="position:absolute;width:1px;height:1px;left:-9999px;border:0" title="player"></iframe>
+<iframe id="pf" src="player.html?v=26" allow="autoplay" style="position:absolute;width:1px;height:1px;left:-9999px;border:0" title="player"></iframe>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
@@ -216,9 +218,10 @@ button,select,input{font:inherit;color:inherit}
       else if (k === 'mp3vbr') on = f === 'mp3' && mode === 'vbr';
       else if (k === 'ogg') on = f === 'ogg';
       else if (k === 'opus') on = f === 'opus';
+      else if (k === 'm4a') on = f === 'm4a';
       else if (k === 'flac') on = f === 'flac';
       else if (k === 'bits') on = f === 'wav' || f === 'flac' || f === 'aiff';
-      else if (k === 'rate') on = f !== 'opus';
+      else if (k === 'rate') on = f !== 'opus' && f !== 'm4a';
       else if (k === 'wav32') { on = f === 'wav'; el.disabled = !on; if (!on && $('bits').value === '32') $('bits').value = '24'; return; }
       else if (k === 'hi') { on = f !== 'mp3' && f !== 'ogg'; el.disabled = !on; if (!on && $('rate').value === '96000') $('rate').value = '48000'; return; }
       el.classList.toggle('hid', !on);
@@ -246,6 +249,7 @@ button,select,input{font:inherit;color:inherit}
       var m = { type: 'render', id: id, sub: sub, loops: +$('loops').value, fadeMs: +$('fade').value, maxMs: +$('maxm').value * 60000 };
       if (it.buf) { m.url = LOCAL + encodeURIComponent(it.name); m.files = [{ name: it.name, buf: it.buf.slice(0) }].concat(libs.map(function (l) { return { name: l.name, buf: l.buf.slice(0) }; })); }
       else m.url = it.url;
+      if (it.como && $('como').checked && it.como.mask) m.mask = it.como.mask;   // canais calados no player
       toPlayer(m);
     });
   }
@@ -267,6 +271,26 @@ button,select,input{font:inherit;color:inherit}
     var g = norm && peak > 1e-6 ? 0.891 / peak : (peak > 1 ? 1 / peak : 1);
     if (g !== 1) for (i = 0; i < n; i++) { l[i] *= g; if (r) r[i] *= g; }
     return r ? [l, r] : [l];
+  }
+
+  // como está tocando no player: o ganho do auto volume e o equalizador (os mesmos filtros do player) e o mesmo
+  // limitador suave (linear até 0,8)
+  function comoNoPlayer(it, l, r, sr) {
+    var c = it.como;
+    if (!c || !$('como').checked) return Promise.resolve([l, r]);
+    var g = Math.pow(10, (c.agcDb || 0) / 20), eq = c.eq && c.eq.on && c.eq.bands && c.eq.bands.length ? c.eq : null, n = l.length;
+    var p = eq ? (function () {
+      var oc = new OfflineAudioContext(2, n, sr), b = oc.createBuffer(2, n, sr); b.copyToChannel(l, 0); b.copyToChannel(r, 1);
+      var src = oc.createBufferSource(); src.buffer = b; var ant = src, pre = oc.createGain(); pre.gain.value = Math.pow(10, (eq.pre || 0) / 20); ant.connect(pre); ant = pre;
+      eq.bands.forEach(function (x) { var q = oc.createBiquadFilter(); q.type = 'peaking'; q.frequency.value = x[0]; q.gain.value = x[1]; q.Q.value = x[2]; ant.connect(q); ant = q; });
+      ant.connect(oc.destination); src.start();
+      return oc.startRendering().then(function (o) { return [o.getChannelData(0).slice(), o.getChannelData(1).slice()]; });
+    })() : Promise.resolve([l, r]);
+    return p.then(function (lr) {
+      var T0 = 0.8;
+      [lr[0], lr[1]].forEach(function (ch) { for (var i = 0; i < ch.length; i++) { var x = ch[i] * g, a = x < 0 ? -x : x; if (a > T0) a = T0 + (1 - T0) * Math.tanh((a - T0) / (1 - T0)); ch[i] = x < 0 ? -a : a; } });
+      return lr;
+    });
   }
 
   // ───────── codificadores ─────────
@@ -397,6 +421,67 @@ button,select,input{font:inherit;color:inherit}
     });
   }
 
+  // M4A: AAC pelo WebCodecs do navegador (Windows, Mac, Android e iPhone/iPad trazem o codificador de AAC; o Chrome
+  // do Linux e o Firefox, não), dentro de um MP4 de áudio montado aqui (ftyp + moov + mdat)
+  function box(tipo) {
+    var partes = [].slice.call(arguments, 1), n = 8; partes.forEach(function (p) { n += p.length; });
+    var h = new Uint8Array(8), v = new DataView(h.buffer); v.setUint32(0, n); for (var i = 0; i < 4; i++) h[4 + i] = tipo.charCodeAt(i);
+    return concat([h].concat(partes));
+  }
+  function u8(arr) { return new Uint8Array(arr); }
+  function be(n, bytes) { var a = new Uint8Array(bytes); for (var i = bytes - 1; i >= 0; i--) { a[i] = n & 255; n = Math.floor(n / 256); } return a; }
+  function full(tipo, ver, flags) { return box.apply(null, [tipo, concat([u8([ver]), be(flags, 3)])].concat([].slice.call(arguments, 3))); }
+  function desc(tag, corpo) { return concat([u8([tag, corpo.length]), corpo]); }
+  function mp4Audio(frames, asc, sr, nc, total, kbps) {
+    var n = frames.length, dados = concat(frames);
+    var esds = full('esds', 0, 0, desc(3, concat([be(1, 2), u8([0]),
+      desc(4, concat([u8([0x40, 0x15]), be(0, 3), be(kbps * 1000, 4), be(kbps * 1000, 4), desc(5, asc)])), desc(6, u8([2]))])));
+    var mp4a = box('mp4a', be(0, 6), be(1, 2), be(0, 8), be(nc, 2), be(16, 2), be(0, 4), be(sr * 65536, 4), esds);
+    var tamanhos = concat(frames.map(function (f) { return be(f.length, 4); }));
+    function moov(off) {
+      var stbl = box('stbl', full('stsd', 0, 0, be(1, 4), mp4a), full('stts', 0, 0, be(1, 4), be(n, 4), be(1024, 4)),
+        full('stsc', 0, 0, be(1, 4), be(1, 4), be(n, 4), be(1, 4)), full('stsz', 0, 0, be(0, 4), be(n, 4), tamanhos), full('stco', 0, 0, be(1, 4), be(off, 4)));
+      var minf = box('minf', full('smhd', 0, 0, be(0, 4)), box('dinf', full('dref', 0, 0, be(1, 4), full('url ', 0, 1))), stbl);
+      var mdia = box('mdia', full('mdhd', 0, 0, be(0, 8), be(sr, 4), be(total, 4), be(0x55c4, 2), be(0, 2)),
+        full('hdlr', 0, 0, be(0, 4), u8([115, 111, 117, 110]), be(0, 12), u8([0x52, 0x47, 0])), minf);
+      var tkhd = full('tkhd', 0, 3, be(0, 8), be(1, 4), be(0, 4), be(total, 4), be(0, 8), be(0, 4), be(0x0100, 2), be(0, 2),
+        u8([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0]), be(0, 8));
+      var mvhd = full('mvhd', 0, 0, be(0, 8), be(sr, 4), be(total, 4), be(0x00010000, 4), be(0x0100, 2), be(0, 10),
+        u8([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0]), be(0, 24), be(2, 4));
+      return box('moov', mvhd, box('trak', tkhd, mdia));
+    }
+    var ftyp = box('ftyp', u8([77, 52, 65, 32]), be(0, 4), u8([77, 52, 65, 32, 109, 112, 52, 50, 105, 115, 111, 109]));
+    var m0 = moov(0), off = ftyp.length + m0.length + 8;
+    return concat([ftyp, moov(off), box('mdat', dados)]);
+  }
+  function aacEncode(chs, sr, kbps) {
+    var nc = chs.length, n = chs[0].length, frames = [], asc = null;
+    var cfg = { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: nc, bitrate: kbps * 1000 };
+    var semAac = new Error(T('este navegador não codifica AAC (M4A). No Windows, Mac, Android e iPhone funciona; aqui, use MP3, Opus ou FLAC.', 'this browser cannot encode AAC (M4A). It works on Windows, Mac, Android and iPhone; here, use MP3, Opus or FLAC.'));
+    if (!window.AudioEncoder) return Promise.reject(semAac);
+    return AudioEncoder.isConfigSupported(cfg).then(function (r) {
+      if (!r.supported) throw semAac;
+      return new Promise(function (ok, no) {
+        var enc = new AudioEncoder({ output: function (chunk, meta) {
+          if (meta && meta.decoderConfig && meta.decoderConfig.description && !asc) asc = new Uint8Array(meta.decoderConfig.description.buffer ? meta.decoderConfig.description.buffer : meta.decoderConfig.description).slice();
+          var b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); frames.push(b);
+        }, error: no });
+        enc.configure(cfg);
+        var B = 4096;
+        for (var i = 0; i < n; i += B) {
+          var m = Math.min(B, n - i), pl = new Float32Array(m * nc);
+          for (var c = 0; c < nc; c++) pl.set(chs[c].subarray(i, i + m), c * m);
+          enc.encode(new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: m, numberOfChannels: nc, timestamp: Math.round(i * 1e6 / sr), data: pl }));
+        }
+        enc.flush().then(function () { enc.close(); ok(); }, no);
+      });
+    }).then(function () {
+      if (!asc) { var fi = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000].indexOf(sr); asc = u8([(2 << 3) | (fi >> 1), ((fi & 1) << 7) | (nc << 3)]); }
+      return mp4Audio(frames, asc, sr, nc, frames.length * 1024, kbps);
+    });
+  }
+  window.RG_MP4 = mp4Audio;   // (teste)
+
   // ───────── zip (sem compressão: áudio já é comprimido) ─────────
   var ZCRC = (function () { var t = new Uint32Array(256); for (var i = 0; i < 256; i++) { var c = i; for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[i] = c >>> 0; } return t; })();
   function zcrc(b) { var c = 0xffffffff; for (var i = 0; i < b.length; i++) c = ZCRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
@@ -420,7 +505,7 @@ button,select,input{font:inherit;color:inherit}
 
   // ───────── converter ─────────
   var busy = false;
-  var MIME = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac', opus: 'audio/ogg', aiff: 'audio/aiff' };
+  var MIME = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac', opus: 'audio/ogg', aiff: 'audio/aiff', m4a: 'audio/mp4' };
   function encodeOne(chs, sr) {
     var f = $('fmt').value, bits = +$('bits').value;
     if (f === 'wav') return Promise.resolve(wavBytes(chs, sr, bits));
@@ -433,12 +518,13 @@ button,select,input{font:inherit;color:inherit}
     }
     if (f === 'ogg') return wmeEncode('audio/ogg', 'ogg.wasm', { sampleRate: sr, channels: chs.length, vbrQuality: +$('oggq').value }, chs);
     if (f === 'opus') return opusEncode(chs, +$('opusbr').value);
+    if (f === 'm4a') return aacEncode(chs, sr, +$('m4abr').value);
     return Promise.reject(new Error('?'));
   }
   function convertItem(it) {
     it.state = 'work'; it.pct = 0; it.msg = T('tocando…', 'rendering…'); it.out.forEach(function (o) { URL.revokeObjectURL(o.url); }); it.out = [];
     renderList();
-    var f = $('fmt').value, rate = f === 'opus' ? 48000 : +$('rate').value, mono = $('ch').value === '1', norm = $('norm').checked;
+    var f = $('fmt').value, rate = f === 'opus' ? 48000 : (f === 'm4a' ? 44100 : +$('rate').value), mono = $('ch').value === '1', norm = $('norm').checked;
     var subs = [it.sub], all = $('allSubs').checked;
     function doSub(k) {
       var sub = subs[k];
@@ -446,7 +532,7 @@ button,select,input{font:inherit;color:inherit}
         .then(function (d) {
           if (all && k === 0 && d.numSubtunes > 1) { subs = []; for (var s2 = 0; s2 < d.numSubtunes; s2++) subs.push(s2); }
           it.msg = T('codificando…', 'encoding…'); progress(it);
-          return resample(new Float32Array(d.l), new Float32Array(d.r), d.sr, rate).then(function (lr) {
+          return comoNoPlayer(it, new Float32Array(d.l), new Float32Array(d.r), d.sr).then(function (lr0) { return resample(lr0[0], lr0[1], d.sr, rate); }).then(function (lr) {
             return encodeOne(finish(lr[0], lr[1], mono, norm), rate);
           }).then(function (bytes) {
             var nm = base(it.name) + (subs.length > 1 || sub > 0 ? ' - ' + T('faixa ', 'track ') + String(sub + 1).padStart(2, '0') : '') + '.' + f;
@@ -487,7 +573,11 @@ button,select,input{font:inherit;color:inherit}
     if (!EMBED || e.source !== window.parent || !d || d.type !== 'rg-audio-add') return;
     (d.libs || []).forEach(function (l) { if (!libs.some(function (x) { return x.name === l.name; })) libs.push(l); });
     var dup = items.some(function (it) { return it.name === d.name && it.sub === (d.sub || 0); });
-    if (!dup) items.push({ id: ++seq, name: d.name, buf: d.buf, url: d.url, sub: d.sub || 0, state: '', out: [] });
+    if (!dup) items.push({ id: ++seq, name: d.name, buf: d.buf, url: d.url, sub: d.sub || 0, state: '', out: [], como: d.como || null });
+    else items.forEach(function (it) { if (it.name === d.name && it.sub === (d.sub || 0)) it.como = d.como || null; });
+    // vindo do Chiptune Player: as mesmas voltas e a op\u00e7\u00e3o de sair como est\u00e1 tocando
+    if (d.como) { $('comoRow').classList.remove('hid'); $('norm').checked = false;   // como est\u00e1 tocando: o volume do auto volume, sem normalizar
+      if (d.como.loops) { var sl = $('loops'), v = String(Math.min(5, Math.max(1, d.como.loops))); sl.value = v; } }
     renderList();
   });
   if (EMBED) try { window.parent.postMessage({ type: 'rg-audio-ready' }, '*'); } catch (e) {}

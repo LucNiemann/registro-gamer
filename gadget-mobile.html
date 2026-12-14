@@ -1474,106 +1474,50 @@
   }
     // bot\u00e3o "i" ao lado do + da m\u00fasica que est\u00e1 tocando: as tags do arquivo
     var ctTags=rgTagsMake({loops:PLAYER+'loops.json',subs:PLAYER+'subfaixas.json'});
-  // \u2500\u2500 Exportar a faixa em WAV (o mesmo c\u00f3digo no gadget do celular) \u2500\u2500
-  // Um segundo player, escondido, toca a faixa "no sil\u00eancio" o mais r\u00e1pido que der (render do player), sem
-  // parar a m\u00fasica que est\u00e1 tocando. Sai como voc\u00ea ouve: canais calados, n\u00famero de loops, fade do fim,
-  // auto volume e equalizador. WAV de 16 bits, est\u00e9reo, na taxa do player.
-  // pede(): {url, files, nome, sub, loops, mask, agcDb, eq: {on, pre, bands}} da faixa que est\u00e1 tocando
-  function rgWavMake(base,versao,pede){
-    var W={}, ifr=null, pronto=null, id=0, ativo=null, ui=null, fim=null;
-    function player(){
-      if(pronto) return pronto;
-      pronto=new Promise(function(res){
-        ifr=document.createElement('iframe'); ifr.setAttribute('aria-hidden','true'); ifr.tabIndex=-1;
-        ifr.style.cssText='position:fixed;left:-10px;top:-10px;width:1px;height:1px;opacity:0;pointer-events:none;border:0';
-        window.addEventListener('message',function(e){
-          if(!ifr||e.source!==ifr.contentWindow) return; var d=e.data; if(!d||!d.type) return;
-          if(d.type==='ready') res(ifr);
-          else if(ativo&&d.id===ativo.id){
-            if(d.type==='render-progress') mostra(d.total>0?d.done/d.total:0,rgT('Gerando o WAV... ','Making the WAV... ')+Math.round(d.done)+' s');
-            else if(d.type==='render-done') termina(d);
-            else if(d.type==='render-error'){ mostra(-1,rgT('N\u00e3o deu para gerar: ','Could not make it: ')+d.msg); ativo=null; }
-          }
-        });
-        ifr.src=base+'player.html?v='+versao+'&wav=1';
-        document.body.appendChild(ifr);
-      });
-      return pronto;
-    }
-    function mostra(fr,txt){
-      if(!ui){
-        ui=document.createElement('div');
-        ui.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:100007;background:#050c05;border:1px solid #1f4a1f;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.7);padding:10px 14px;min-width:260px;max-width:calc(100vw - 20px);font:11px "Share Tech Mono",monospace;color:#8fbf8f;letter-spacing:.5px';
-        ui.innerHTML='<div class="t" style="margin-bottom:7px"></div><div style="height:5px;background:#0d1e0d;border-radius:3px;overflow:hidden"><div class="b" style="height:100%;width:0;background:#39ff14;transition:width .2s"></div></div>'+
-          '<div style="text-align:right;margin-top:8px"><button type="button" style="font:10px monospace;letter-spacing:1px;padding:4px 10px;background:transparent;border:1px solid #1a3a1a;border-radius:3px;color:#4a8a4a;cursor:pointer"></button></div>';
-        ui.querySelector('button').addEventListener('click',function(){ if(ativo) W.cancela(); else esconde(); });
-      }
-      (document.fullscreenElement||document.body).appendChild(ui);
-      ui.querySelector('.t').textContent=txt;
-      ui.querySelector('.b').style.width=(fr<0?100:Math.round(fr*100))+'%';
-      ui.querySelector('.b').style.background=fr<0?'#c04040':'#39ff14';
-      ui.querySelector('button').textContent=ativo?rgT('CANCELAR','CANCEL'):rgT('FECHAR','CLOSE');
-      clearTimeout(fim); if(!ativo) fim=setTimeout(esconde,fr<0?8000:4000);
-    }
-    function esconde(){ if(ui&&ui.parentNode) ui.parentNode.removeChild(ui); }
-    W.cancela=function(){
-      ativo=null; try{ if(ifr) ifr.remove(); }catch(e){} ifr=null; pronto=null;   // recarregar o player escondido para o render
-      mostra(0,rgT('Cancelado.','Canceled.'));
-    };
-    W.exporta=function(){
-      if(ativo) return;
+  // \u2500\u2500 Converter a faixa em \u00e1udio (MP3 CBR/VBR, M4A, OGG, Opus, FLAC, WAV, AIFF): o conversor do Studio
+  // (audio.html), aberto por cima do player. Vai com "como est\u00e1 tocando": canais calados, voltas do loop, auto
+  // volume e equalizador (d\u00e1 para desligar l\u00e1). O mesmo c\u00f3digo no gadget do celular. \u2500\u2500
+  // pede(): {url | buf+libs, nome, sub, como: {mask, agcDb, eq, loops}} da faixa que est\u00e1 tocando
+  function rgConvMake(base,pede){
+    var C={}, ov=null, fr=null, pronto=false, fila=[];
+    function manda(m){ if(pronto&&fr) fr.contentWindow.postMessage(m,'*'); else fila.push(m); }
+    window.addEventListener('message',function(e){
+      if(!fr||e.source!==fr.contentWindow||!e.data) return;
+      if(e.data.type==='rg-audio-ready'){ pronto=true; fila.splice(0).forEach(function(m){ fr.contentWindow.postMessage(m,'*'); }); }
+      else if(e.data.type==='rg-audio-close') C.fecha();
+    });
+    C.fecha=function(){ if(ov) ov.style.display='none'; };
+    C.abre=function(){
       var p=pede(); if(!p) return;
-      ativo={id:'wav'+(++id),p:p};
-      mostra(0,rgT('Preparando...','Preparing...'));
-      player().then(function(f){
-        if(!ativo) return;
-        var m={type:'render',id:ativo.id,url:p.url,loops:p.loops||1,sub:p.sub||0,mask:p.mask||null};
-        if(p.files) m.files=p.files;
-        f.contentWindow.postMessage(m,'*');
-      });
+      if(!ov){
+        ov=document.createElement('div');
+        ov.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:100008;background:rgba(0,0,0,.65);display:flex;padding:3vh 3vw';
+        fr=document.createElement('iframe'); fr.allow='autoplay';
+        fr.src=base+'audio.html?v=2&lang='+(window.rgI18n&&rgI18n.lang||'pt');
+        fr.style.cssText='flex:1;border:1px solid #1f4a1f;border-radius:10px;background:#0c0a14;min-width:0';
+        ov.appendChild(fr);
+        ov.addEventListener('click',function(e){ if(e.target===ov) C.fecha(); });
+        document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&ov&&ov.style.display!=='none'){ e.stopPropagation(); C.fecha(); } },true);
+        if(window.matchMedia&&matchMedia('(max-width:600px)').matches) ov.style.padding='0';
+      }
+      (document.fullscreenElement||document.body).appendChild(ov);
+      ov.style.display='flex';
+      manda({type:'rg-audio-add',name:p.nome,url:p.url,buf:p.buf,libs:p.libs||[],sub:p.sub||0,como:p.como||null});
     };
-    function termina(d){
-      var p=ativo.p; ativo=null;
-      var sr=d.sr, l=new Float32Array(d.l), r=new Float32Array(d.r), n=l.length;
-      mostra(1,rgT('Aplicando volume e equalizador...','Applying volume and equalizer...'));
-      var g=Math.pow(10,(p.agcDb||0)/20), eq=p.eq&&p.eq.on&&p.eq.bands&&p.eq.bands.length?p.eq:null;
-      var fase=eq&&window.OfflineAudioContext?(function(){
-        var oc=new OfflineAudioContext(2,n,sr), b=oc.createBuffer(2,n,sr); b.copyToChannel(l,0); b.copyToChannel(r,1);
-        var src=oc.createBufferSource(); src.buffer=b; var ant=src, pre=oc.createGain(); pre.gain.value=Math.pow(10,(eq.pre||0)/20); ant.connect(pre); ant=pre;
-        eq.bands.forEach(function(x){ var bq=oc.createBiquadFilter(); bq.type='peaking'; bq.frequency.value=x[0]; bq.gain.value=x[1]; bq.Q.value=x[2]; ant.connect(bq); ant=bq; });
-        ant.connect(oc.destination); src.start();
-        return oc.startRendering().then(function(o){ return [o.getChannelData(0),o.getChannelData(1)]; });
-      })():Promise.resolve([l,r]);
-      fase.then(function(ch){
-        // o mesmo limitador suave do player (linear at\u00e9 0,8)
-        var T=0.8, out=new DataView(new ArrayBuffer(44+n*4));
-        function lim(x){ x*=g; var a=x<0?-x:x; if(a>T) a=T+(1-T)*Math.tanh((a-T)/(1-T)); return x<0?-a:a; }
-        function str(o,s){ for(var i=0;i<s.length;i++) out.setUint8(o+i,s.charCodeAt(i)); }
-        str(0,'RIFF'); out.setUint32(4,36+n*4,true); str(8,'WAVE'); str(12,'fmt '); out.setUint32(16,16,true); out.setUint16(20,1,true); out.setUint16(22,2,true);
-        out.setUint32(24,sr,true); out.setUint32(28,sr*4,true); out.setUint16(32,4,true); out.setUint16(34,16,true); str(36,'data'); out.setUint32(40,n*4,true);
-        for(var i=0,o=44;i<n;i++,o+=4){ out.setInt16(o,Math.round(lim(ch[0][i])*32767),true); out.setInt16(o+2,Math.round(lim(ch[1][i])*32767),true); }
-        var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([out.buffer],{type:'audio/wav'}));
-        a.download=String(p.nome||'musica').replace(/\.[^.]+$/,'')+(p.sufixo||'')+'.wav';
-        document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },3000);
-        mostra(1,rgT('Pronto: ','Done: ')+a.download+' ('+Math.round(n/sr)+' s)');
-      });
-    }
-    return W;
+    return C;
   }
-    // WAV: o bot\u00e3o "\u2913" ao lado do "i" baixa a faixa como est\u00e1 tocando (canais calados, loops, auto volume e EQ)
-    var ctWav=rgWavMake(PLAYER,CT_PLAYER_VERSAO,function(){
+    var ctConv=rgConvMake(PLAYER,function(){
       var it=ctPlaylist[ctPos];if(!it)return null;var raw=ctRawOf(it),sub=ctSubOf(it);
-      var p={url:raw,nome:it.name,sub:sub||0,loops:Math.max(1,ctLoopCount||1),agcDb:ctAgc&&ctAgc.on&&!ctAgc.gravado?ctAgc.db:0,sufixo:sub!=null&&it._label?' - '+it._label:''};
-      if(String(raw).indexOf(CT_LURL)===0)p.files=ctLocal.filesForUrl(raw);
-      if(_ctVoiceMask&&_ctVoiceMask.length)p.mask=_ctVoiceMask.map(function(v,i){return _ctSoloSet.size?_ctSoloSet.has(i):v!==false;});
-      if(ctEqMsg&&ctEqMsg.on)p.eq=ctEqMsg;
-      return p;
+      var r={nome:it.name,sub:sub||0,como:{mask:_ctVoiceMask&&_ctVoiceMask.length?_ctVoiceMask.map(function(v,i){return _ctSoloSet.size?_ctSoloSet.has(i):v!==false;}):null,
+        agcDb:ctAgc&&ctAgc.on&&!ctAgc.gravado?ctAgc.db:0,eq:ctEqMsg&&ctEqMsg.on?ctEqMsg:null,loops:Math.max(1,ctLoopCount||1)}};
+      if(String(raw).indexOf(CT_LURL)===0){var fl=ctLocal.filesForUrl(raw);if(fl.length){r.buf=fl[0].buf;r.nome=fl[0].name||it.name;r.libs=fl.slice(1);}}else r.url=raw;
+      return r;
     });
     function ctTagsBotao(){var pl=cg('ct-player'),add=cg('ct-now-add');if(!pl||!add||cg('ct-tags'))return;var b=document.createElement('button');b.id='ct-tags';b.type='button';b.innerHTML='i';
       b.title=rgT('Informa\u00e7\u00f5es do arquivo (tags)','File information (tags)');pl.insertBefore(b,add.nextSibling);
       b.addEventListener('click',function(e){e.stopPropagation();var it=ctPlaylist[ctPos];if(!it)return;if(ctTags.el&&ctTags.el.parentNode){ctTags.fecha();return;}var raw=ctRawOf(it),fl=String(raw).indexOf(CT_LURL)===0?ctLocal.filesForUrl(raw):null;ctTags.abre(fl&&fl.length?fl[0].buf:raw,it.name,fl?'':it.path);});
-      var w=document.createElement('button');w.id='ct-wav';w.type='button';w.innerHTML='&#10515;';w.title=rgT('Baixar esta faixa em WAV','Download this track as WAV');pl.insertBefore(w,b.nextSibling);
-      w.addEventListener('click',function(e){e.stopPropagation();ctWav.exporta();});
+      var w=document.createElement('button');w.id='ct-wav';w.type='button';w.innerHTML='&#10515;';w.title=rgT('Converter esta faixa em MP3, M4A, OGG, Opus, FLAC, WAV ou AIFF','Convert this track to MP3, M4A, OGG, Opus, FLAC, WAV or AIFF');pl.insertBefore(w,b.nextSibling);
+      w.addEventListener('click',function(e){e.stopPropagation();ctConv.abre();});
       setInterval(function(){var on=!!ctPlaylist[ctPos];b.classList.toggle('on',on);w.classList.toggle('on',on);},700);}
     // equalizador: o \u00faltimo ajuste vai de novo quando o player recarrega (ready)
     var ctEqMsg=null;
