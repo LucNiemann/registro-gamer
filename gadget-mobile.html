@@ -1495,7 +1495,7 @@
         ov=document.createElement('div');
         ov.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:100008;background:rgba(0,0,0,.65);display:flex;padding:3vh 3vw';
         fr=document.createElement('iframe'); fr.allow='autoplay';
-        fr.src=base+'audio.html?v=2&lang='+(window.rgI18n&&rgI18n.lang||'pt');
+        fr.src=base+'audio.html?v=3&lang='+(window.rgI18n&&rgI18n.lang||'pt');
         fr.style.cssText='flex:1;border:1px solid #1f4a1f;border-radius:10px;background:#0c0a14;min-width:0';
         ov.appendChild(fr);
         ov.addEventListener('click',function(e){ if(e.target===ov) C.fecha(); });

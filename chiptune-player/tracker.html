@@ -195,10 +195,10 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   <ul>
     <li data-en="the reading is not 100% accurate: tempo, effects and some sounds may differ from the original;">a leitura não é 100% fiel: tempo, efeitos e alguns timbres podem sair diferentes do original;</li>
     <li data-en="formats: VGM/VGZ, S98, NSF/NSFE, GBS, KSS, SAP, HES, AY, SPC, SID, PSF, 2SF and GSF (the same ones as in Chiptune Studio). PSF, 2SF and GSF need their _lib file: open it together, or open from the collection;">formatos: VGM/VGZ, S98, NSF/NSFE, GBS, KSS, SAP, HES, AY, SPC, SID, PSF, 2SF e GSF (os mesmos do Chiptune Studio). PSF, 2SF e GSF precisam do arquivo _lib: abra junto, ou abra pelo acervo;</li>
-    <li data-en="files with several songs (NSF, GBS, SID...) import the track chosen below;">arquivos com várias músicas (NSF, GBS, SID...) importam a faixa escolhida abaixo;</li>
+    <li data-en="files with several songs (NSF, GBS, SID...) ask which track to import; files with a single song (VGM, SPC, PSF...) import straight away;">arquivos com várias músicas (NSF, GBS, SID...) perguntam qual faixa importar; os de uma música só (VGM, SPC, PSF...) importam direto;</li>
     <li data-en="the result opens as a new project; save it (File → Save) to keep it.">o resultado abre como um projeto novo; salve (Arquivo → Salvar) para guardar.</li>
   </ul>
-  <p class="trk"><span><span data-en="Track:">Faixa:</span> <button class="btn" id="impTrkM" type="button" style="padding:2px 10px">−</button> <input type="text" inputmode="numeric" id="impTrk" value="1" style="width:48px;text-align:center"> <button class="btn" id="impTrkP" type="button" style="padding:2px 10px">+</button></span></p>
+  <p class="trk" id="impTrkRow"><span><span data-en="Track:">Faixa:</span> <select id="impTrkSel" style="display:none;max-width:260px"></select><span id="impTrkNum"><button class="btn" id="impTrkM" type="button" style="padding:2px 10px">−</button> <input type="text" inputmode="numeric" id="impTrk" value="1" style="width:48px;text-align:center"> <button class="btn" id="impTrkP" type="button" style="padding:2px 10px">+</button> <span id="impTrkDe" style="opacity:.7"></span></span></span></p>
   <div class="row"><button class="btn" id="impNo" data-en="Cancel">Cancelar</button><button class="btn pri" id="impGo" data-en="Choose file…">Escolher arquivo…</button></div>
 </div></div>
 <div class="imp ipg" id="ipg"><div class="box">
@@ -541,23 +541,58 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   $('bOpen').onclick = pickOpen;
 
   // ── importar VGM: é uma conversão (não um projeto), então sempre passa por este aviso ──
-  var impData = null;
+  // quantas faixas (subsons) o arquivo tem, pelo cabeçalho: {n, def}; n=0 = não dá para saber (KSS, HES), n=1 = só uma (VGM, SPC, PSF...)
+  function rgSubConta(u8, name) {
+    var ext = String(name || '').split('.').pop().toLowerCase(), s4 = function (o, n) { var t = ''; for (var i = 0; i < n; i++) t += String.fromCharCode(u8[o + i] || 0); return t; };
+    if (!/^(nsf|nsfe|gbs|kss|sap|hes|ay|sid|psid|rsid)$/.test(ext)) return { n: 1, def: 0 };
+    if (!u8 || u8.length < 18) return { n: 0, def: 0 };
+    var t = s4(0, 4);
+    if (t === 'NESM') return { n: u8[6] || 1, def: Math.max(0, u8[7] - 1) };
+    if (t.slice(0, 3) === 'GBS') return { n: u8[4] || 1, def: Math.max(0, u8[5] - 1) };
+    if (t === 'PSID' || t === 'RSID') return { n: (u8[14] << 8 | u8[15]) || 1, def: Math.max(0, (u8[16] << 8 | u8[17]) - 1) };
+    if (s4(0, 8) === 'ZXAYEMUL') return { n: u8[16] + 1, def: Math.min(u8[16], u8[17]) };
+    if (t === 'NSFE') {
+      for (var o = 4; o + 8 <= u8.length;) {
+        var len = u8[o] | u8[o + 1] << 8 | u8[o + 2] << 16 | u8[o + 3] << 24, id = s4(o + 4, 4);
+        if (id === 'INFO') return { n: len > 8 ? u8[o + 16] || 1 : 1, def: len > 9 ? u8[o + 17] : 0 };
+        if (id === 'NEND' || len < 0) break; o += 8 + len;
+      }
+      return { n: 0, def: 0 };
+    }
+    if (s4(0, 5) === 'SAP\r\n' || s4(0, 4) === 'SAP\n') {
+      var txt = ''; for (var i = 0; i < Math.min(u8.length, 4096); i++) { if (u8[i] === 0xff) break; txt += String.fromCharCode(u8[i]); }
+      var m = /^SONGS\s+(\d+)/m.exec(txt), d = /^DEFSONG\s+(\d+)/m.exec(txt);
+      return { n: m ? +m[1] || 1 : 1, def: d ? +d[1] : 0 };
+    }
+    return { n: 0, def: 0 };
+  }
+  var impData = null, impFila = [];
   function askImport(u8, name, rel) {
     impData = u8 ? { u8: u8, name: name, rel: rel || '' } : null;
-    $('impTrk').value = 1;
+    // a faixa s\u00f3 aparece quando o arquivo tem mais de uma (NSF, GBS, SID...); VGM, SPC, PSF etc. importam direto
+    var sc = u8 ? rgSubConta(u8, name) : { n: 1, def: 0 };
+    $('impTrk').value = sc.def + 1; impMax = sc.n > 1 ? sc.n : 999;
+    $('impTrkDe').textContent = sc.n > 1 ? T('de ', 'of ') + sc.n : '';
+    if (u8 && rel) subList(rel).then(function (l) { if (!l || !l.length || !impData || impData.u8 !== u8) return;
+      var o = ''; l.forEach(function (x, k) { o += '<option value="' + (x[0] + 1) + '"' + (x[0] === sc.def ? ' selected' : '') + '>' + (x[0] + 1) + (x[1] ? ' \u00b7 ' + String(x[1]).replace(/[<&]/g, '') : '') + '</option>'; });
+      $('impTrkSel').innerHTML = o; $('impTrkSel').style.display = ''; $('impTrkNum').style.display = 'none'; $('impTrkSel').onchange = function () { $('impTrk').value = this.value; }; $('impTrk').value = $('impTrkSel').value; });
+    $('impTrkSel').style.display = 'none'; $('impTrkNum').style.display = '';
     $('impFn').textContent = name || '';
     $('impFn').style.display = name ? '' : 'none';
     $('impGo').textContent = u8 ? T('⤵ Importar', '⤵ Import') : T('Escolher arquivo…', 'Choose file…');
-    $('impTrk').parentNode.parentNode.style.display = (!u8 || /\.(nsf|nsfe|gbs|kss|sap|hes|ay|sid)$/i.test(name || '')) ? '' : 'none';
+    $('impTrkRow').style.display = u8 && sc.n !== 1 ? '' : 'none';
     $('imp').classList.add('show');
   }
-  function closeImport() { $('imp').classList.remove('show'); impData = null; $('canvas').focus(); }
+  function closeImport() { $('imp').classList.remove('show'); impData = null; $('canvas').focus();
+    // v\u00e1rios arquivos de uma vez: os que t\u00eam v\u00e1rias faixas perguntam um de cada vez
+    if (impFila.length) { var nx = impFila.shift(); setTimeout(function () { askImport(nx[1], nx[0], ''); }, 50); } }
+  var impMax = 999;
   $('bImp').onclick = function () { askImport(null, ''); };
-  $('impNo').onclick = closeImport;
+  $('impNo').onclick = function () { impFila = []; closeImport(); };
   // botões próprios: o seletor de números do navegador não via o soltar do mouse (o Tracker o captura) e não parava de contar
   function trkVal() { return Math.max(1, parseInt($('impTrk').value, 10) || 1); }
   $('impTrkM').onclick = function (e) { e.preventDefault(); $('impTrk').value = Math.max(1, trkVal() - 1); };
-  $('impTrkP').onclick = function (e) { e.preventDefault(); $('impTrk').value = Math.min(999, trkVal() + 1); };
+  $('impTrkP').onclick = function (e) { e.preventDefault(); $('impTrk').value = Math.min(impMax, trkVal() + 1); };
   $('impTrk').oninput = function () { this.value = this.value.replace(/[^0-9]/g, '').slice(0, 3); };
   $('imp').onclick = function (e) { if (e.target === this) closeImport(); };
   $('impGo').onclick = function () {
@@ -571,8 +606,11 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     var trk = Math.max(0, (parseInt($('impTrk').value, 10) || 1) - 1);
     // lê todos (os _lib dos PSF vêm junto) e importa as músicas
     Promise.all(fs.map(function (f) { return f.arrayBuffer().then(function (ab) { localByName[f.name.toLowerCase()] = new Uint8Array(ab); return [f.name, new Uint8Array(ab)]; }); })).then(function (all) {
+      var conv = all.filter(function (x) { return isConv(x[0]); });
+      // arquivo de uma faixa s\u00f3 importa direto; o que tem v\u00e1rias faixas pergunta qual
+      conv.filter(function (x) { return rgSubConta(x[1], x[0]).n === 1; }).forEach(function (x, i) { chipToFur(x[1], x[0], i * 400, '', -1); });
+      impFila = conv.filter(function (x) { return rgSubConta(x[1], x[0]).n !== 1; });
       closeImport();
-      all.filter(function (x) { return isConv(x[0]); }).forEach(function (x, i) { chipToFur(x[1], x[0], i * 400, '', trk); });
     });
   };
   $('fileIn').onchange = function () { if (this.files.length) openFiles(this.files); };
@@ -861,7 +899,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
       ov = document.createElement('div'); ov.id = 'audioOv';
       ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);display:flex;padding:3vh 3vw';
       var fr = document.createElement('iframe');
-      fr.src = 'audio.html?v=2&lang=' + rgI18n.lang; fr.allow = 'autoplay';
+      fr.src = 'audio.html?v=3&lang=' + rgI18n.lang; fr.allow = 'autoplay';
       fr.style.cssText = 'flex:1;border:1px solid #333;border-radius:10px;background:#0c0a14';
       ov.appendChild(fr); document.body.appendChild(ov);
       ov.addEventListener('click', function (e) { if (e.target === ov) ov.style.display = 'none'; });

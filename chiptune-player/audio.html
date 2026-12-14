@@ -153,21 +153,58 @@ button,select,input{font:inherit;color:inherit}
   var LOCAL = 'https://rg-local.invalid/';
   var LIB = /\.(psflib|psf2lib|gsflib|2sflib|usflib|snsflib|ncsflib)$/i;
   var items = [], libs = [], seq = 0;
+  // quantas faixas (subsons) o arquivo tem, pelo cabeçalho: {n, def}; n=0 = não dá para saber (KSS, HES), n=1 = só uma (VGM, SPC, PSF...)
+  function rgSubConta(u8, name) {
+    var ext = String(name || '').split('.').pop().toLowerCase(), s4 = function (o, n) { var t = ''; for (var i = 0; i < n; i++) t += String.fromCharCode(u8[o + i] || 0); return t; };
+    if (!/^(nsf|nsfe|gbs|kss|sap|hes|ay|sid|psid|rsid)$/.test(ext)) return { n: 1, def: 0 };
+    if (!u8 || u8.length < 18) return { n: 0, def: 0 };
+    var t = s4(0, 4);
+    if (t === 'NESM') return { n: u8[6] || 1, def: Math.max(0, u8[7] - 1) };
+    if (t.slice(0, 3) === 'GBS') return { n: u8[4] || 1, def: Math.max(0, u8[5] - 1) };
+    if (t === 'PSID' || t === 'RSID') return { n: (u8[14] << 8 | u8[15]) || 1, def: Math.max(0, (u8[16] << 8 | u8[17]) - 1) };
+    if (s4(0, 8) === 'ZXAYEMUL') return { n: u8[16] + 1, def: Math.min(u8[16], u8[17]) };
+    if (t === 'NSFE') {
+      for (var o = 4; o + 8 <= u8.length;) {
+        var len = u8[o] | u8[o + 1] << 8 | u8[o + 2] << 16 | u8[o + 3] << 24, id = s4(o + 4, 4);
+        if (id === 'INFO') return { n: len > 8 ? u8[o + 16] || 1 : 1, def: len > 9 ? u8[o + 17] : 0 };
+        if (id === 'NEND' || len < 0) break; o += 8 + len;
+      }
+      return { n: 0, def: 0 };
+    }
+    if (s4(0, 5) === 'SAP\r\n' || s4(0, 4) === 'SAP\n') {
+      var txt = ''; for (var i = 0; i < Math.min(u8.length, 4096); i++) { if (u8[i] === 0xff) break; txt += String.fromCharCode(u8[i]); }
+      var m = /^SONGS\s+(\d+)/m.exec(txt), d = /^DEFSONG\s+(\d+)/m.exec(txt);
+      return { n: m ? +m[1] || 1 : 1, def: d ? +d[1] : 0 };
+    }
+    return { n: 0, def: 0 };
+  }
   function base(n) { return String(n).split('/').pop().replace(/\.[^.]+$/, ''); }
   function addFiles(fs) {
     var ps = Array.prototype.map.call(fs, function (f) {
       return f.arrayBuffer().then(function (buf) {
         if (LIB.test(f.name)) { libs.push({ name: f.name, buf: buf }); return; }
-        items.push({ id: ++seq, name: f.name, buf: buf, sub: 0, state: '', out: [] });
+        var sc = rgSubConta(new Uint8Array(buf), f.name);
+        items.push({ id: ++seq, name: f.name, buf: buf, sub: sc.def, n: sc.n, state: '', out: [] });
       });
     });
     Promise.all(ps).then(renderList);
   }
   // abre direto do acervo: audio.html?f=Chiptunes/.../arquivo.vgz
   var qf = q.get('f');
-  if (qf) items.push({ id: ++seq, name: qf.split('/').pop(), url: new URL('../' + qf.split('/').map(encodeURIComponent).join('/'), location.href).href, sub: parseInt(q.get('sub') || '0', 10) || 0, state: '', out: [] });
+  if (qf) items.push({ id: ++seq, name: qf.split('/').pop(), url: new URL('../' + qf.split('/').map(encodeURIComponent).join('/'), location.href).href, sub: parseInt(q.get('sub') || '0', 10) || 0, fixa: q.has('sub'), n: rgSubConta(null, qf).n, state: '', out: [] });
 
+  // escolher a faixa s\u00f3 quando faz sentido: a m\u00fasica que veio do player (ou do Studio) j\u00e1 \u00e9 a faixa que estava tocando;
+  // arquivo de uma faixa s\u00f3 (VGM, SPC, PSF...) n\u00e3o tem o que escolher
+  function multi(it) { return !it.fixa && it.n !== 1; }
+  function trkHtml(it) {
+    var lb = '<span style="font-size:12px;color:var(--tx3)">' + T('faixa', 'track') + '</span> ';
+    if (it.fixa) return it.n !== 1 && (it.sub > 0 || it.n > 1 || it.n === 0) ? lb + '<b style="font-size:12px">' + (it.sub + 1) + '</b>' : '';
+    if (it.n === 1) return '';
+    if (it.n > 1) { var o = ''; for (var k = 0; k < it.n; k++) o += '<option value="' + (k + 1) + '"' + (k === it.sub ? ' selected' : '') + '>' + (k + 1) + '</option>'; return lb + '<select class="sub" style="width:auto">' + o + '</select> <span style="font-size:12px;color:var(--tx3)">' + T('de ', 'of ') + it.n + '</span>'; }
+    return lb + '<input class="sub" type="number" min="1" value="' + (it.sub + 1) + '">';
+  }
   function renderList() {
+    var cb = $('allSubs').closest('label'); if (cb) cb.style.display = items.some(multi) ? '' : 'none';
     var L = $('list');
     L.innerHTML = '';
     $('empty').style.display = items.length ? 'none' : '';
@@ -176,7 +213,7 @@ button,select,input{font:inherit;color:inherit}
       d.className = 'it' + (it.state === 'work' ? ' work' : '');
       var stTxt = it.state === 'work' ? (it.msg || T('convertendo…', 'converting…')) : it.state === 'ok' ? T('✔ pronto', '✔ done') : it.state === 'err' ? '⚠ ' + (it.msg || T('erro', 'error')) : '';
       d.innerHTML = '<div class="nm"></div><span class="st ' + (it.state === 'ok' ? 'ok' : it.state === 'err' ? 'err' : '') + '"></span>' +
-        '<span><span style="font-size:12px;color:var(--tx3)">' + T('faixa', 'track') + '</span> <input class="sub" type="number" min="1" value="' + (it.sub + 1) + '"> <button class="x" title="' + T('Tirar', 'Remove') + '">✕</button></span>' +
+        '<span>' + trkHtml(it) + ' <button class="x" title="' + T('Tirar', 'Remove') + '">✕</button></span>' +
         '<div class="bar"><i style="width:' + Math.round((it.pct || 0) * 100) + '%"></i></div>';
       d.querySelector('.nm').textContent = it.name;
       if (it.out.length) {
@@ -188,7 +225,7 @@ button,select,input{font:inherit;color:inherit}
         d.querySelector('.nm').appendChild(sm);
       }
       d.querySelector('.st').textContent = stTxt;
-      d.querySelector('.sub').onchange = function () { it.sub = Math.max(0, (parseInt(this.value, 10) || 1) - 1); };
+      var sb = d.querySelector('.sub'); if (sb) sb.onchange = function () { it.sub = Math.max(0, (parseInt(this.value, 10) || 1) - 1); };
       d.querySelector('.x').onclick = function () { items = items.filter(function (x) { return x !== it; }); renderList(); };
       it.el = d;
       L.appendChild(d);
@@ -525,11 +562,12 @@ button,select,input{font:inherit;color:inherit}
     it.state = 'work'; it.pct = 0; it.msg = T('tocando…', 'rendering…'); it.out.forEach(function (o) { URL.revokeObjectURL(o.url); }); it.out = [];
     renderList();
     var f = $('fmt').value, rate = f === 'opus' ? 48000 : (f === 'm4a' ? 44100 : +$('rate').value), mono = $('ch').value === '1', norm = $('norm').checked;
-    var subs = [it.sub], all = $('allSubs').checked;
+    var subs = [it.sub], all = $('allSubs').checked && multi(it);
     function doSub(k) {
       var sub = subs[k];
       return render(it, sub, function (p) { it.pct = p.total > 0 ? Math.min(0.95, p.done / p.total) : 0; it.msg = T('tocando ', 'rendering ') + Math.round(p.done) + ' s' + (subs.length > 1 ? ' · ' + T('faixa ', 'track ') + (sub + 1) + '/' + subs.length : ''); progress(it); })
         .then(function (d) {
+          if (it.n === 0 && d.numSubtunes > 0) it.n = d.numSubtunes;
           if (all && k === 0 && d.numSubtunes > 1) { subs = []; for (var s2 = 0; s2 < d.numSubtunes; s2++) subs.push(s2); }
           it.msg = T('codificando…', 'encoding…'); progress(it);
           return comoNoPlayer(it, new Float32Array(d.l), new Float32Array(d.r), d.sr).then(function (lr0) { return resample(lr0[0], lr0[1], d.sr, rate); }).then(function (lr) {
@@ -573,7 +611,7 @@ button,select,input{font:inherit;color:inherit}
     if (!EMBED || e.source !== window.parent || !d || d.type !== 'rg-audio-add') return;
     (d.libs || []).forEach(function (l) { if (!libs.some(function (x) { return x.name === l.name; })) libs.push(l); });
     var dup = items.some(function (it) { return it.name === d.name && it.sub === (d.sub || 0); });
-    if (!dup) items.push({ id: ++seq, name: d.name, buf: d.buf, url: d.url, sub: d.sub || 0, state: '', out: [], como: d.como || null });
+    if (!dup) items.push({ id: ++seq, name: d.name, buf: d.buf, url: d.url, sub: d.sub || 0, fixa: true, n: d.buf ? rgSubConta(new Uint8Array(d.buf), d.name).n : rgSubConta(null, d.name).n, state: '', out: [], como: d.como || null });
     else items.forEach(function (it) { if (it.name === d.name && it.sub === (d.sub || 0)) it.como = d.como || null; });
     // vindo do Chiptune Player: as mesmas voltas e a op\u00e7\u00e3o de sair como est\u00e1 tocando
     if (d.como) { $('comoRow').classList.remove('hid'); $('norm').checked = false;   // como est\u00e1 tocando: o volume do auto volume, sem normalizar
