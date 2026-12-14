@@ -1502,7 +1502,9 @@
         document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&ov&&ov.style.display!=='none'){ e.stopPropagation(); C.fecha(); } },true);
         if(window.matchMedia&&matchMedia('(max-width:600px)').matches) ov.style.padding='0';
       }
-      (document.fullscreenElement||document.body).appendChild(ov);
+      // mudar o iframe de lugar recarrega o conversor (a lista volta vazia): s\u00f3 muda se precisar, e a\u00ed espera ele avisar de novo
+      var dono=document.fullscreenElement||document.body;
+      if(ov.parentNode!==dono){ if(ov.parentNode) pronto=false; dono.appendChild(ov); }
       ov.style.display='flex';
       manda({type:'rg-audio-add',name:p.nome,url:p.url,buf:p.buf,libs:p.libs||[],sub:p.sub||0,como:p.como||null});
     };
