@@ -242,7 +242,7 @@
     }
     return scope.worker || null;
   }
-  function scopeInfo(n, why) { send({ type: 'scopeinfo', n: n, names: n ? scope.names.slice(0, n) : [], chips: n ? scope.chips.slice(0, n) : [], why: why || '' }); }
+  function scopeInfo(n, why) { send({ type: 'scopeinfo', n: n, names: n ? scope.names.slice(0, n) : [], chips: n ? scope.chips.slice(0, n) : [], order: n ? (scope.order || []).filter(function (i) { return i < n; }) : [], why: why || '' }); }
   function scopeStop() {
     scope.ready = false; scope.n = 0; scope.id++;
     if (scope.worker) { try { scope.worker.postMessage({ t: 'close' }); } catch (e) {} }
@@ -264,6 +264,10 @@
     scope.names = (vz.names || []).slice();
     scope.chips = scope.names.map(function () { return ''; });       // chip de cada canal (para o rótulo)
     (vz.groups || []).forEach(function (g) { (g.voices || []).forEach(function (v) { scope.chips[v.idx] = g.name; }); });
+    // ordem de exibição dos quadros (a mesma dos grupos: FM/PCM primeiro, PSG por último)
+    scope.order = [];
+    (vz.groups || []).forEach(function (g) { (g.voices || []).forEach(function (v) { scope.order.push(v.idx); }); });
+    for (var oi = 0; oi < scope.names.length; oi++) if (scope.order.indexOf(oi) < 0) scope.order.push(oi);
     t.scopeFrom = t.scopeFrom || 0;
     // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
     w.postMessage({ t: 'open', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
@@ -600,6 +604,17 @@
     return prox();
   }
 
+  // Quando a música usa mais de um chip, os PSG (SN76489, AY-3-8910/YM2149, T6W28, SAA1099, APU do NES,
+  // Game Boy, POKEY) aparecem por último: FM e PCM primeiro. Só muda a ordem de exibição (o índice de cada
+  // canal continua o mesmo), então mudo/solo e o osciloscópio de cada canal seguem certos.
+  var CHIP_PSG = /SN76|PSG|NCR8496|T6W28|AY-?3-?89|AY-?89[13]|YM2149|YM3439|SAA1099|NES APU|2A03|GB DMG|Game ?Boy|POKEY/i;
+  function psgPorUltimo(groups) {
+    if (!groups || groups.length < 2) return groups;
+    var a = [], b = [];
+    groups.forEach(function (g) { (CHIP_PSG.test(g.name || '') ? b : a).push(g); });
+    return a.length && b.length ? a.concat(b) : groups;
+  }
+
   function makeChipEngine(core, P, cls, ext) {
     var st = { ended: false, own: false, seekTarget: null, seekId: 0 };
     var vgm = null, sidSong = 0, mdxPaths = null, nVoices = 0, mute = [];
@@ -820,7 +835,7 @@
         } else {
           for (i = 0; i < nVoices; i++) names.push('Ch ' + (i + 1));
         }
-        return { names: names, mask: mute.map(function (m) { return !m; }), groups: groups };
+        return { names: names, mask: mute.map(function (m) { return !m; }), groups: psgPorUltimo(groups) };
       },
       setVoiceMask: function (m) {
         for (var i = 0; i < nVoices && i < m.length; i++) mute[i] = !m[i];

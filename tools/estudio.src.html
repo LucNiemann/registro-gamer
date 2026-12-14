@@ -1834,8 +1834,8 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
       if (!groups[t.chip]) { groups[t.chip] = []; order.push(t.chip); }
       groups[t.chip].push(k);
     });
-    // chips FM primeiro (são os timbres mais ricos)
-    order.sort(function (a, b) { var A = res.timbres[groups[a][0]].type, B = res.timbres[groups[b][0]].type; function rk(x) { return x === 'fm' || x === 'opl' || x === 'opx' ? 0 : x === 'pcm' ? 2 : 1; } return rk(A) - rk(B); });
+    // chips FM primeiro (são os timbres mais ricos), depois PCM e os outros; os PSG sempre por último
+    order.sort(function (a, b) { var A = res.timbres[groups[a][0]].type, B = res.timbres[groups[b][0]].type; function rk(x) { return x === 'fm' || x === 'opl' || x === 'opx' ? 0 : x === 'pcm' ? 1 : x === 'psg' ? 3 : 2; } return rk(A) - rk(B); });
     order.forEach(function (chip) {
       html += '<div class="chiph">' + esc(chip) + ' · ' + groups[chip].length + '</div><div class="grid">';
       groups[chip].forEach(function (k) { html += card(res.timbres[k], k); });
