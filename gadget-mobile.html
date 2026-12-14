@@ -988,7 +988,27 @@
       for(var i=0;i<pts;i++){ var f=20*Math.pow(1000,i/(pts-1)), s=0; for(var b=0;b<fs.length;b++) s+=pico(fs[b],gs[b],q,f); out.push(s); }
       return out;
     }
-    function preAuto(gs){ var c=curva(gs,120), mx=0; for(var i=0;i<c.length;i++) if(c[i]>mx) mx=c[i]; var v=-Math.round(mx*2)/2; return v||0; }
+    // ganho geral AUTO: compensa o quanto o som fica mais alto (ou mais baixo) para o ouvido, e n\u00e3o o pico da
+    // curva (subir s\u00f3 o grave em 7 dB n\u00e3o deixa a m\u00fasica 7 dB mais alta). A conta pesa cada frequ\u00eancia como o
+    // ouvido e os medidores de volume (curva K: o grave muito baixo conta pouco, o agudo um pouco mais), sobre um
+    // som de energia igual por oitava. Seguran\u00e7a: o ponto mais alto da curva, j\u00e1 com o ganho geral, n\u00e3o passa de
+    // +4 dB (o limitador do player segura isso sem distorcer). Assim o auto volume continua valendo com o EQ ligado.
+    var PESO=null;
+    function pesos(){
+      if(PESO) return PESO; PESO=[];
+      for(var i=0;i<120;i++){
+        var f=20*Math.pow(1000,i/119), hp=Math.pow(f/60,4)/(1+Math.pow(f/60,4)), sh=1+(Math.pow(10,4/10)-1)*(Math.pow(f/1700,2)/(1+Math.pow(f/1700,2)));
+        PESO.push(hp*sh);
+      }
+      return PESO;
+    }
+    function preAuto(gs){
+      var c=curva(gs,120), w=pesos(), sw=0, sp=0, mx=-99;
+      for(var i=0;i<c.length;i++){ sw+=w[i]; sp+=w[i]*Math.pow(10,c[i]/10); if(c[i]>mx) mx=c[i]; }
+      var alto=10*Math.log10(sp/sw), v=Math.max(-12,Math.min(6,-alto));
+      v=Math.min(v,4-mx);
+      v=Math.round(v*2)/2; return v||0;
+    }
     function preAtual(gs){ return E.st.preAuto?preAuto(gs):E.st.pre; }
     // manda para o player (no m\u00e1ximo ~30 vezes por segundo enquanto arrasta)
     E.envia=function(){
@@ -1589,7 +1609,7 @@
     function ctFrame(){return cg('ct-iframe');}
     function ctEnsurePlayer(){
       var f=ctFrame();if(!f)return null;
-      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=23';}
+      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=24';}
       return f;
     }
     function ctEffVol(){return ctVolMuted?0:Math.min(4,ctVol*(ctAgc?ctAgc.factor():1));}
