@@ -30,8 +30,8 @@
  * Respostas (player → gadget):
  *   ready   loaded {...}   position {posMs, durMs}   visdata {osc, fft}
  *   scopeinfo {n, names}   scopedata {n, w, data}   scopeactive {active, done}   (osciloscópio de cada canal, ver rg-scope-worker.js)
- *   notedata {n, h0, k, now, nt, lv}   (notas de cada canal, para o piano em pé: ver notas abaixo)
- *   visdata também leva spec (espectro em escala de notas, 30 Hz a 16 kHz) e keys (as 88 teclas) com spec {on}
+ *   notedata {n, h0, k, now, hopMs, nt, pf, ns, lv}   (notas de cada canal, para o piano em pé: ver notas abaixo)
+ *   visdata também leva keys (as 88 teclas, para as notas do som misturado) e spec com spec {on}
  *   ended   error {msg}   ms-action {action}
  * ===================================================================== */
 (function () {
@@ -259,16 +259,24 @@
   // ───────────────────────── notas de cada canal (piano em pé) ─────────────────────────
   // Com o gadget pedindo (notes {on}), o mesmo Worker do osciloscópio mede a altura (nota) de cada canal a cada
   // NOTE_HOP quadros (~23 ms). Como o player renderiza ~1 s adiante, as notas chegam antes de tocar: dá para
-  // desenhar as notas caindo até o teclado na hora certa. Cada canal guarda, por bloco de NOTE_HOP quadros,
-  // a nota MIDI (-1: sem nota) e o volume (0-255). Uma pequena histerese segura a nota no vibrato.
+  // desenhar as notas caindo até o teclado na hora certa. Cada canal guarda, por bloco de NOTE_HOP quadros:
+  //   nt  a nota (MIDI) em que a nota começou, -1 sem nota
+  //   pf  a altura de verdade naquele bloco (MIDI × 32): no slide, no vibrato e no bend ela anda e a nota não
+  //   ns  1 no bloco em que a nota começa (nota nova, mesmo que seja a mesma tecla atacada de novo)
+  //   lv  o volume (0-255)
+  // Nota nova: depois de silêncio, num ataque (o volume pula), num pulo grande de altura, ou quando a altura
+  // pula direto de uma nota inteira para outra (legato). Altura que anda aos poucos (slide, vibrato) é a mesma nota.
   var NOTE_HOP = 1024, NOTE_CAP = 512, NOTE_PAST = 4, NOTE_FUT = 120;
-  var notes = { on: false, n: 0, nt: null, lv: null, last: null, upTo: 0 };
+  var notes = { on: false, n: 0, nt: null, pf: null, ns: null, lv: null, st: null, upTo: 0 };
   function notesReset(n) {
     if (n != null) {
-      notes.n = n; notes.nt = []; notes.lv = []; notes.last = [];
-      for (var c = 0; c < n; c++) { notes.nt.push(new Int8Array(NOTE_CAP).fill(-1)); notes.lv.push(new Uint8Array(NOTE_CAP)); notes.last.push(-1); }
+      notes.n = n; notes.nt = []; notes.pf = []; notes.ns = []; notes.lv = []; notes.st = [];
+      for (var c = 0; c < n; c++) {
+        notes.nt.push(new Int8Array(NOTE_CAP).fill(-1)); notes.pf.push(new Int16Array(NOTE_CAP)); notes.ns.push(new Uint8Array(NOTE_CAP));
+        notes.lv.push(new Uint8Array(NOTE_CAP)); notes.st.push({ base: -1, p: 0, v: 0 });
+      }
     } else if (notes.nt) {
-      for (var i = 0; i < notes.n; i++) { notes.nt[i].fill(-1); notes.lv[i].fill(0); notes.last[i] = -1; }
+      for (var i = 0; i < notes.n; i++) { notes.nt[i].fill(-1); notes.pf[i].fill(0); notes.ns[i].fill(0); notes.lv[i].fill(0); notes.st[i] = { base: -1, p: 0, v: 0 }; }
     }
     notes.upTo = 0;
   }
@@ -276,16 +284,21 @@
   function notesPut(h0, k, pt) {
     if (!notes.nt || !pt) return;
     for (var c = 0; c < notes.n; c++) {
-      var nt = notes.nt[c], lv = notes.lv[c], last = notes.last[c];
+      var nt = notes.nt[c], pf = notes.pf[c], ns = notes.ns[c], lv = notes.lv[c], st = notes.st[c];
       for (var j = 0; j < k; j++) {
         var h = h0 + j; if (h < 0) continue;
-        var o = (c * k + j) * 2, m = pt[o], v = pt[o + 1], nota = -1;
-        if (m >= 0 && v > 0.004) nota = (last >= 0 && Math.abs(m - last) < 0.7) ? last : Math.round(m);
-        if (nota > 127) nota = -1;
-        last = nota;
-        nt[h % NOTE_CAP] = nota; lv[h % NOTE_CAP] = Math.min(255, Math.round(Math.sqrt(Math.min(1, v * 4)) * 255));
+        var o = (c * k + j) * 2, m = pt[o], v = pt[o + 1], q = h % NOTE_CAP;
+        var vb = Math.min(255, Math.round(Math.sqrt(Math.min(1, v * 4)) * 255));
+        if (!(m >= 0 && m < 127.5 && v > 0.004)) { st.base = -1; nt[q] = -1; ns[q] = 0; pf[q] = 0; lv[q] = 0; st.v = 0; continue; }
+        var nova = st.base < 0;
+        if (!nova) {
+          var pulo = Math.abs(m - st.p), inteira = Math.abs(m - Math.round(m)) < 0.15 && Math.abs(st.p - Math.round(st.p)) < 0.15;
+          nova = pulo > 2.5 || (pulo > 0.6 && inteira) || vb > st.v * 1.8 + 12;
+        }
+        if (nova) st.base = Math.round(m);
+        nt[q] = st.base; ns[q] = nova ? 1 : 0; pf[q] = Math.round(m * 32); lv[q] = vb;
+        st.p = m; st.v = vb;
       }
-      notes.last[c] = last;
     }
     notes.upTo = Math.max(notes.upTo, h0 + k);
   }
@@ -295,10 +308,14 @@
     tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;
     var now = Math.max(0, tocado / NOTE_HOP), h0 = Math.max(0, Math.floor(now) - NOTE_PAST);
     var h1 = Math.min(notes.upTo, Math.floor(now) + NOTE_FUT), k = Math.max(0, h1 - h0), n = notes.n;
-    var nt = new Int8Array(n * k), lv = new Uint8Array(n * k);
-    for (var c = 0; c < n; c++) for (var j = 0; j < k; j++) { var h = (h0 + j) % NOTE_CAP; nt[c * k + j] = notes.nt[c][h]; lv[c * k + j] = notes.lv[c][h]; }
-    send({ type: 'notedata', n: n, h0: h0, k: k, now: now, hopMs: NOTE_HOP / SR * 1000, nt: nt, lv: lv }, [nt.buffer, lv.buffer]);
+    var nt = new Int8Array(n * k), pf = new Int16Array(n * k), ns = new Uint8Array(n * k), lv = new Uint8Array(n * k);
+    for (var c = 0; c < n; c++) for (var j = 0; j < k; j++) {
+      var h = (h0 + j) % NOTE_CAP, d = c * k + j;
+      nt[d] = notes.nt[c][h]; pf[d] = notes.pf[c][h]; ns[d] = notes.ns[c][h]; lv[d] = notes.lv[c][h];
+    }
+    send({ type: 'notedata', n: n, h0: h0, k: k, now: now, hopMs: NOTE_HOP / SR * 1000, nt: nt, pf: pf, ns: ns, lv: lv }, [nt.buffer, pf.buffer, ns.buffer, lv.buffer]);
   }
+
 
   // ───────────────────────── osciloscópio de cada canal ─────────────────────────
   // Só funciona com o gadget pedindo ('scopes' on: janela expandida aberta). Um Worker (rg-scope-worker.js)

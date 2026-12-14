@@ -84,7 +84,7 @@
   font.href='https://fonts.googleapis.com/css2?family=Oxanium:wght@400;700;800&display=swap';
   document.head.appendChild(font);
 
-  app.innerHTML="<iframe id=\"ct-iframe\" src=\"\" allow=\"autoplay; midi; mediasession\" style=\"position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;overflow:hidden;z-index:-1\"></iframe>\n\n<div id=\"ct-vf\"><div id=\"ct-vf-head\"><button data-m=\"osc\" data-en=\"OSCILLOSCOPES\">OSCILOSC\u00d3PIOS</button><button data-m=\"fft\" data-en=\"FREQUENCIES\">FREQU\u00caNCIAS</button><span style=\"flex:1\"></span><button id=\"ct-vf-x\" data-en=\"\u2715 CLOSE\">\u2715 FECHAR</button></div><div id=\"ct-vf-sub\"><button data-s=\"bars\">BARRAS</button><button data-s=\"spectro\">CASCATA</button><button data-s=\"notes\">NOTAS</button></div><div class=\"vf-t\" id=\"ct-vf-t\"></div><div id=\"ct-vf-box\"><canvas id=\"ct-vf-cv\"></canvas><div id=\"ct-vf-msg\"></div></div></div>\n<div id=\"ct-player\">\n  <div id=\"ct-visw\"><canvas id=\"ct-osc\"></canvas>\n  <canvas id=\"ct-fft\"></canvas><button id=\"ct-vfbtn\" data-en=\"\u2922 FULL SCREEN\">\u2922 TELA CHEIA</button></div>\n  <div id=\"ct-game\">CHIPTUNE</div>\n  <div id=\"ct-track\" data-en=\"No track\">Nenhuma m\u00fasica</div>\n  <div id=\"ct-bar\"><div id=\"ct-fill\"></div></div>\n  <div id=\"ct-times\"><span id=\"ct-tc\">0:00</span><span id=\"ct-td\">--:--</span></div>\n  <div id=\"ct-controls\">\n    <button class=\"ct-sml\" id=\"ct-shuf\">\u21c4</button>\n    <button class=\"ct-nav\" id=\"ct-prev\">\u25c4\u25c4</button>\n    <button id=\"ct-pp\" disabled>\u25b6</button>\n    <button class=\"ct-nav\" id=\"ct-next\">\u25ba\u25ba</button>\n    <button class=\"ct-sml\" id=\"ct-rep\"><span id=\"ct-rep-lbl\">REP</span></button>\n    <button id=\"ct-vmute\"></button>\n    <div id=\"ct-vsegs\">\n      <div class=\"ct-vseg\" style=\"height:4px\"  data-thresh=\"0.2\"></div>\n      <div class=\"ct-vseg\" style=\"height:6px\"  data-thresh=\"0.4\"></div>\n      <div class=\"ct-vseg\" style=\"height:8px\"  data-thresh=\"0.6\"></div>\n      <div class=\"ct-vseg\" style=\"height:10px\" data-thresh=\"0.8\"></div>\n      <div class=\"ct-vseg\" style=\"height:12px\" data-thresh=\"1.0\"></div>\n      <div class=\"ct-vseg ct-vboost\" style=\"height:13px;margin-left:4px\" data-thresh=\"1.5\"></div>\n      <div class=\"ct-vseg ct-vboost\" style=\"height:14px\" data-thresh=\"2.0\"></div>\n    </div>\n    <span id=\"ct-vnum\">100%</span>\n  </div>\n</div>\n<div id=\"header\">\n  <div class=\"hrow\">\n    <div class=\"logo\">&#127918;</div>\n    <div style=\"flex:1;min-width:0\">\n      <div class=\"htitle\">Registro Gamer - Luc Niemann <span id=\"rgm-lang\"><button type=\"button\" data-l=\"pt\">PT</button><button type=\"button\" data-l=\"en\">EN</button></span></div>\n      <div class=\"hsub\" id=\"hsub\">Blog criado no intuito de registrar as jogatinas eletr\u00f4nicas.</div>\n    </div>\n    <div style=\"flex-shrink:0;margin-left:8px\">\n      <div style=\"display:flex;align-items:center;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:20px;padding:5px 10px;gap:6px\">\n        <span style=\"color:rgba(255,255,255,0.4);font-size:13px\">&#128269;</span>\n        <input id=\"search-input\" type=\"text\" placeholder=\"Buscar...\" data-en-placeholder=\"Search...\" oninput=\"rgm.doSearch(this.value)\" style=\"background:transparent;border:none;outline:none;color:#eee;font-family:Oxanium,sans-serif;font-size:11px;width:90px\"/>\n      </div>\n    </div>\n  </div>\n  <div class=\"rgm-pac\"><canvas></canvas></div><div id=\"shelf-filters\"><span class=\"shelf-section-lbl\" style=\"border-top:none;padding-top:10px\">&#127918; <b data-en=\"Status\" style=\"font-weight:inherit\">Estado</b></span><div class=\"chips\" id=\"schips\"></div><span class=\"shelf-section-lbl\">&#127760; <b data-en=\"Platform\" style=\"font-weight:inherit\">Plataforma</b></span><div class=\"chips\" id=\"pchips\"></div></div>\n</div>\n<div id=\"post-view\">\n  <div id=\"post-hdr\">\n    <button id=\"post-back\" onclick=\"rgm.closePost()\" data-en=\"&#8592; Back\">&#8592; Voltar</button>\n    <div id=\"post-ttl\"></div>\n  </div>\n  <div id=\"post-date\"></div>\n  <div id=\"post-body\"></div>\n  <div id=\"post-disqus\" style=\"padding:16px 16px 0;border-top:1px solid rgba(255,255,255,0.07);margin-top:8px\"></div>\n</div>\n<div class=\"page show\" id=\"page-blog\">\n  <div class=\"ldtxt\" id=\"bld\" data-en=\"LOADING POSTS...\">CARREGANDO POSTS...</div>\n  <div id=\"blist\"></div>\n  <div id=\"bmsg\" style=\"display:none;margin-top:30px;text-align:center;color:rgba(255,255,255,0.3)\"><div style=\"font-size:36px;margin-bottom:10px\">&#9888;</div><div id=\"bmsg-txt\" data-en=\"No posts\">Sem posts</div></div>\n  <div id=\"bpag\" class=\"pgbar\" style=\"display:none\"></div>\n  <div style=\"text-align:center;margin:22px 0 6px\"><a href=\"#\" onclick=\"rgm.openPrivacy();return false\" data-en=\"&#128274; Privacy notice\" style=\"color:rgba(255,255,255,0.35);font-size:11px;text-decoration:none;font-family:Oxanium,sans-serif;letter-spacing:1px\">&#128274; Aviso de privacidade</a></div>\n</div>\n<div class=\"page\" id=\"page-shelf\">\n  <div id=\"rbar\"><span id=\"rinfo\"></span></div>\n  <div id=\"grid\"></div>\n  <div id=\"smsg\"><div style=\"font-size:38px;margin-bottom:10px\">&#128269;</div><div data-en=\"No games found\">Nenhum jogo encontrado</div></div>\n  <div id=\"spag\"></div>\n</div>\n<div class=\"page\" id=\"page-archive\">\n  <div class=\"ldtxt\" id=\"ald\" style=\"display:none\" data-en=\"LOADING ARCHIVE...\">CARREGANDO ARQUIVO...</div>\n  <div id=\"arch-list\"></div>\n</div>\n<div class=\"page\" id=\"page-tags\">\n  <div id=\"tags-list\"></div>\n  <div id=\"tag-results\" style=\"display:none\">\n    <div style=\"display:flex;align-items:center;gap:10px;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.07)\">\n      <button onclick=\"rgm.closeTagResults()\" style=\"background:rgba(255,255,255,0.07);border:none;border-radius:8px;padding:7px 12px;color:#eee;font-family:Oxanium,sans-serif;font-size:12px;cursor:pointer\">&#8592; Tags</button>\n      <div id=\"tag-result-name\" style=\"font-size:13px;font-weight:700;color:#9B59FF\"></div>\n    </div>\n    <div id=\"tag-post-list\"></div>\n    <div id=\"tag-ld\" class=\"ldtxt\" style=\"display:none\" data-en=\"LOADING...\">CARREGANDO...</div>\n    <div id=\"tag-more-btn\" data-en=\"Load more\" style=\"display:none;width:100%;padding:11px;margin-top:14px;border-radius:11px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.04);color:rgba(255,255,255,0.5);font-family:Oxanium,sans-serif;font-size:12px;font-weight:600;cursor:pointer;text-align:center\" onclick=\"rgm.loadTagMore()\">Carregar mais</div>\n  </div>\n</div>\n<div id=\"rg-lb\" style=\"display:none;position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,0.95);flex-direction:column;align-items:center;justify-content:center;\" onclick=\"rgm.closeLightbox()\">\n  <button onclick=\"event.stopPropagation();rgm.closeLightbox()\" data-en=\"&#10005; Close\" style=\"position:fixed;top:14px;right:16px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.5);font-size:10px;font-weight:800;letter-spacing:2px;cursor:pointer;border-radius:8px;padding:7px 14px;font-family:Oxanium,sans-serif;text-transform:uppercase;\">&#10005; Fechar</button>\n  <img id=\"rg-lb-img\" src=\"\" style=\"max-width:95vw;max-height:88vh;object-fit:contain;border-radius:6px;\" onclick=\"event.stopPropagation()\"/>\n</div>\n<div id=\"game-modal\" style=\"display:none;position:fixed;inset:0;z-index:9999;background:#000;flex-direction:column;\">\n  <div style=\"display:flex;align-items:center;gap:10px;padding:10px 14px;background:#111;border-bottom:1px solid rgba(255,255,255,0.08);flex-shrink:0\">\n    <button onclick=\"rgm.closeGameModal()\" data-en=\"&#8592; Back\" style=\"background:rgba(255,255,255,0.08);border:none;border-radius:8px;padding:7px 12px;color:#eee;font-family:Oxanium,sans-serif;font-size:12px;cursor:pointer;white-space:nowrap\">&#8592; Voltar</button>\n    <span id=\"game-modal-title\" style=\"font-size:12px;font-weight:700;color:#eee;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Oxanium,sans-serif\"></span>\n  </div>\n  <iframe id=\"game-modal-frame\" src=\"\" style=\"flex:1;border:none;width:100%;background:#000;\" allowfullscreen allow=\"autoplay;fullscreen;pointer-lock;gamepad;keyboard-map\"></iframe>\n</div>\n<div id=\"nav\">\n  <button class=\"nb on\" id=\"nb-blog\" onclick=\"rgm.goTab('blog')\"><span class=\"ni\">&#128240;</span><span>Blog</span><div class=\"nd\"></div></button>\n  <button class=\"nb\" id=\"nb-shelf\" onclick=\"rgm.goTab('shelf')\"><span class=\"ni\">&#127918;</span><span data-en=\"Shelf\">Estante</span><div class=\"nd\"></div></button>\n  <button class=\"nb\" id=\"nb-archive\" onclick=\"rgm.goTab('archive')\"><span class=\"ni\">&#128193;</span><span data-en=\"Archive\">Arquivo</span><div class=\"nd\"></div></button>\n  <button class=\"nb\" id=\"nb-tags\" onclick=\"rgm.goTab('tags')\"><span class=\"ni\">&#127991;</span><span>Tags</span><div class=\"nd\"></div></button>\n</div>";
+  app.innerHTML="<iframe id=\"ct-iframe\" src=\"\" allow=\"autoplay; midi; mediasession\" style=\"position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;overflow:hidden;z-index:-1\"></iframe>\n\n<div id=\"ct-vf\"><div id=\"ct-vf-head\"><button data-m=\"osc\" data-en=\"OSCILLOSCOPES\">OSCILOSC\u00d3PIOS</button><button data-m=\"fft\" data-en=\"FREQUENCIES\">FREQU\u00caNCIAS</button><span style=\"flex:1\"></span><button id=\"ct-vf-x\" data-en=\"\u2715 CLOSE\">\u2715 FECHAR</button></div><div id=\"ct-vf-sub\"><button data-s=\"bars\">BARRAS</button><button data-s=\"notes\">NOTAS</button></div><div class=\"vf-t\" id=\"ct-vf-t\"></div><div id=\"ct-vf-box\"><canvas id=\"ct-vf-cv\"></canvas><div id=\"ct-vf-msg\"></div></div></div>\n<div id=\"ct-player\">\n  <div id=\"ct-visw\"><canvas id=\"ct-osc\"></canvas>\n  <canvas id=\"ct-fft\"></canvas><button id=\"ct-vfbtn\" data-en=\"\u2922 FULL SCREEN\">\u2922 TELA CHEIA</button></div>\n  <div id=\"ct-game\">CHIPTUNE</div>\n  <div id=\"ct-track\" data-en=\"No track\">Nenhuma m\u00fasica</div>\n  <div id=\"ct-bar\"><div id=\"ct-fill\"></div></div>\n  <div id=\"ct-times\"><span id=\"ct-tc\">0:00</span><span id=\"ct-td\">--:--</span></div>\n  <div id=\"ct-controls\">\n    <button class=\"ct-sml\" id=\"ct-shuf\">\u21c4</button>\n    <button class=\"ct-nav\" id=\"ct-prev\">\u25c4\u25c4</button>\n    <button id=\"ct-pp\" disabled>\u25b6</button>\n    <button class=\"ct-nav\" id=\"ct-next\">\u25ba\u25ba</button>\n    <button class=\"ct-sml\" id=\"ct-rep\"><span id=\"ct-rep-lbl\">REP</span></button>\n    <button id=\"ct-vmute\"></button>\n    <div id=\"ct-vsegs\">\n      <div class=\"ct-vseg\" style=\"height:4px\"  data-thresh=\"0.2\"></div>\n      <div class=\"ct-vseg\" style=\"height:6px\"  data-thresh=\"0.4\"></div>\n      <div class=\"ct-vseg\" style=\"height:8px\"  data-thresh=\"0.6\"></div>\n      <div class=\"ct-vseg\" style=\"height:10px\" data-thresh=\"0.8\"></div>\n      <div class=\"ct-vseg\" style=\"height:12px\" data-thresh=\"1.0\"></div>\n      <div class=\"ct-vseg ct-vboost\" style=\"height:13px;margin-left:4px\" data-thresh=\"1.5\"></div>\n      <div class=\"ct-vseg ct-vboost\" style=\"height:14px\" data-thresh=\"2.0\"></div>\n    </div>\n    <span id=\"ct-vnum\">100%</span>\n  </div>\n</div>\n<div id=\"header\">\n  <div class=\"hrow\">\n    <div class=\"logo\">&#127918;</div>\n    <div style=\"flex:1;min-width:0\">\n      <div class=\"htitle\">Registro Gamer - Luc Niemann <span id=\"rgm-lang\"><button type=\"button\" data-l=\"pt\">PT</button><button type=\"button\" data-l=\"en\">EN</button></span></div>\n      <div class=\"hsub\" id=\"hsub\">Blog criado no intuito de registrar as jogatinas eletr\u00f4nicas.</div>\n    </div>\n    <div style=\"flex-shrink:0;margin-left:8px\">\n      <div style=\"display:flex;align-items:center;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:20px;padding:5px 10px;gap:6px\">\n        <span style=\"color:rgba(255,255,255,0.4);font-size:13px\">&#128269;</span>\n        <input id=\"search-input\" type=\"text\" placeholder=\"Buscar...\" data-en-placeholder=\"Search...\" oninput=\"rgm.doSearch(this.value)\" style=\"background:transparent;border:none;outline:none;color:#eee;font-family:Oxanium,sans-serif;font-size:11px;width:90px\"/>\n      </div>\n    </div>\n  </div>\n  <div class=\"rgm-pac\"><canvas></canvas></div><div id=\"shelf-filters\"><span class=\"shelf-section-lbl\" style=\"border-top:none;padding-top:10px\">&#127918; <b data-en=\"Status\" style=\"font-weight:inherit\">Estado</b></span><div class=\"chips\" id=\"schips\"></div><span class=\"shelf-section-lbl\">&#127760; <b data-en=\"Platform\" style=\"font-weight:inherit\">Plataforma</b></span><div class=\"chips\" id=\"pchips\"></div></div>\n</div>\n<div id=\"post-view\">\n  <div id=\"post-hdr\">\n    <button id=\"post-back\" onclick=\"rgm.closePost()\" data-en=\"&#8592; Back\">&#8592; Voltar</button>\n    <div id=\"post-ttl\"></div>\n  </div>\n  <div id=\"post-date\"></div>\n  <div id=\"post-body\"></div>\n  <div id=\"post-disqus\" style=\"padding:16px 16px 0;border-top:1px solid rgba(255,255,255,0.07);margin-top:8px\"></div>\n</div>\n<div class=\"page show\" id=\"page-blog\">\n  <div class=\"ldtxt\" id=\"bld\" data-en=\"LOADING POSTS...\">CARREGANDO POSTS...</div>\n  <div id=\"blist\"></div>\n  <div id=\"bmsg\" style=\"display:none;margin-top:30px;text-align:center;color:rgba(255,255,255,0.3)\"><div style=\"font-size:36px;margin-bottom:10px\">&#9888;</div><div id=\"bmsg-txt\" data-en=\"No posts\">Sem posts</div></div>\n  <div id=\"bpag\" class=\"pgbar\" style=\"display:none\"></div>\n  <div style=\"text-align:center;margin:22px 0 6px\"><a href=\"#\" onclick=\"rgm.openPrivacy();return false\" data-en=\"&#128274; Privacy notice\" style=\"color:rgba(255,255,255,0.35);font-size:11px;text-decoration:none;font-family:Oxanium,sans-serif;letter-spacing:1px\">&#128274; Aviso de privacidade</a></div>\n</div>\n<div class=\"page\" id=\"page-shelf\">\n  <div id=\"rbar\"><span id=\"rinfo\"></span></div>\n  <div id=\"grid\"></div>\n  <div id=\"smsg\"><div style=\"font-size:38px;margin-bottom:10px\">&#128269;</div><div data-en=\"No games found\">Nenhum jogo encontrado</div></div>\n  <div id=\"spag\"></div>\n</div>\n<div class=\"page\" id=\"page-archive\">\n  <div class=\"ldtxt\" id=\"ald\" style=\"display:none\" data-en=\"LOADING ARCHIVE...\">CARREGANDO ARQUIVO...</div>\n  <div id=\"arch-list\"></div>\n</div>\n<div class=\"page\" id=\"page-tags\">\n  <div id=\"tags-list\"></div>\n  <div id=\"tag-results\" style=\"display:none\">\n    <div style=\"display:flex;align-items:center;gap:10px;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.07)\">\n      <button onclick=\"rgm.closeTagResults()\" style=\"background:rgba(255,255,255,0.07);border:none;border-radius:8px;padding:7px 12px;color:#eee;font-family:Oxanium,sans-serif;font-size:12px;cursor:pointer\">&#8592; Tags</button>\n      <div id=\"tag-result-name\" style=\"font-size:13px;font-weight:700;color:#9B59FF\"></div>\n    </div>\n    <div id=\"tag-post-list\"></div>\n    <div id=\"tag-ld\" class=\"ldtxt\" style=\"display:none\" data-en=\"LOADING...\">CARREGANDO...</div>\n    <div id=\"tag-more-btn\" data-en=\"Load more\" style=\"display:none;width:100%;padding:11px;margin-top:14px;border-radius:11px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.04);color:rgba(255,255,255,0.5);font-family:Oxanium,sans-serif;font-size:12px;font-weight:600;cursor:pointer;text-align:center\" onclick=\"rgm.loadTagMore()\">Carregar mais</div>\n  </div>\n</div>\n<div id=\"rg-lb\" style=\"display:none;position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,0.95);flex-direction:column;align-items:center;justify-content:center;\" onclick=\"rgm.closeLightbox()\">\n  <button onclick=\"event.stopPropagation();rgm.closeLightbox()\" data-en=\"&#10005; Close\" style=\"position:fixed;top:14px;right:16px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.5);font-size:10px;font-weight:800;letter-spacing:2px;cursor:pointer;border-radius:8px;padding:7px 14px;font-family:Oxanium,sans-serif;text-transform:uppercase;\">&#10005; Fechar</button>\n  <img id=\"rg-lb-img\" src=\"\" style=\"max-width:95vw;max-height:88vh;object-fit:contain;border-radius:6px;\" onclick=\"event.stopPropagation()\"/>\n</div>\n<div id=\"game-modal\" style=\"display:none;position:fixed;inset:0;z-index:9999;background:#000;flex-direction:column;\">\n  <div style=\"display:flex;align-items:center;gap:10px;padding:10px 14px;background:#111;border-bottom:1px solid rgba(255,255,255,0.08);flex-shrink:0\">\n    <button onclick=\"rgm.closeGameModal()\" data-en=\"&#8592; Back\" style=\"background:rgba(255,255,255,0.08);border:none;border-radius:8px;padding:7px 12px;color:#eee;font-family:Oxanium,sans-serif;font-size:12px;cursor:pointer;white-space:nowrap\">&#8592; Voltar</button>\n    <span id=\"game-modal-title\" style=\"font-size:12px;font-weight:700;color:#eee;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Oxanium,sans-serif\"></span>\n  </div>\n  <iframe id=\"game-modal-frame\" src=\"\" style=\"flex:1;border:none;width:100%;background:#000;\" allowfullscreen allow=\"autoplay;fullscreen;pointer-lock;gamepad;keyboard-map\"></iframe>\n</div>\n<div id=\"nav\">\n  <button class=\"nb on\" id=\"nb-blog\" onclick=\"rgm.goTab('blog')\"><span class=\"ni\">&#128240;</span><span>Blog</span><div class=\"nd\"></div></button>\n  <button class=\"nb\" id=\"nb-shelf\" onclick=\"rgm.goTab('shelf')\"><span class=\"ni\">&#127918;</span><span data-en=\"Shelf\">Estante</span><div class=\"nd\"></div></button>\n  <button class=\"nb\" id=\"nb-archive\" onclick=\"rgm.goTab('archive')\"><span class=\"ni\">&#128193;</span><span data-en=\"Archive\">Arquivo</span><div class=\"nd\"></div></button>\n  <button class=\"nb\" id=\"nb-tags\" onclick=\"rgm.goTab('tags')\"><span class=\"ni\">&#127991;</span><span>Tags</span><div class=\"nd\"></div></button>\n</div>";
   // Pac-Man na linha de baixo do cabecalho (o mesmo do gadget Cabecalho do PC)
   (function(){
   function pacman(cv){
@@ -942,58 +942,22 @@
     function ctDrawCh(){var lst=cg('ct-ch-list');if(!lst)return;lst.innerHTML='';(_ctVoiceOrder&&_ctVoiceOrder.length===_ctVoiceNames.length?_ctVoiceOrder:_ctVoiceNames.map(function(_,k){return k;})).forEach(function(i){var name=_ctVoiceNames[i];var ch=document.createElement('div');ch.className='ct-ch'+(_ctVoiceMask&&!_ctVoiceMask[i]?' muted':'');var s=document.createElement('span');s.className='ct-ch-s'+(_ctSoloSet.has(i)?' on':'');s.textContent='S';var nm=document.createElement('span');nm.className='ct-ch-nm';nm.textContent=name;ch.appendChild(s);ch.appendChild(nm);(function(idx){ch.addEventListener('click',function(e){if(e.target===s){if(_ctSoloSet.size===0)_ctPreSoloMask=_ctVoiceMask.slice();if(_ctSoloSet.has(idx)){_ctSoloSet.delete(idx);}else{_ctSoloSet.add(idx);}if(_ctSoloSet.size===0){if(_ctPreSoloMask)ctSendMask(_ctPreSoloMask,_ctPreSoloMask.some(function(v){return!v;}));_ctPreSoloMask=null;}else{var m=_ctVoiceMask.map(function(_,i){return _ctSoloSet.has(i);});ctSendMask(m,true);}ctDrawCh();}else{if(_ctSoloSet.size>0)return;_ctVoiceMask[idx]=!_ctVoiceMask[idx];ctSendMask(_ctVoiceMask,_ctVoiceMask.some(function(v){return!v;}));ctDrawCh();}});})(i);lst.appendChild(ch);});}
     // \u2500\u2500 Tela cheia: oscilosc\u00f3pio de cada canal ou frequ\u00eancias (o celular \u00e9 vertical e apertado: s\u00f3 isso) \u2500\u2500
     // O player separa os canais s\u00f3 enquanto esta tela est\u00e1 aberta nos oscilosc\u00f3pios (rg-scope-worker.js).
-  // \u2500\u2500 Visualiza\u00e7\u00f5es do espectro: CASCATA e NOTAS (piano em p\u00e9). O mesmo c\u00f3digo no gadget do celular. \u2500\u2500
-  // CASCATA: o espectro (de 30 Hz a 16 kHz, em escala de notas) correndo da direita para a esquerda.
-  // NOTAS: cada canal vira uma cor; as notas descem at\u00e9 o teclado e acendem a tecla na hora em que tocam
-  // (o player mede a nota de cada canal ~1 s adiante: notedata). Formato que n\u00e3o separa os canais: as teclas
-  // acendem pelo som misturado e o rastro sobe a partir do teclado.
+  // \u2500\u2500 NOTAS (piano em p\u00e9) do espectro. O mesmo c\u00f3digo no gadget do celular. \u2500\u2500
+  // Cada canal vira uma cor; as notas descem at\u00e9 o teclado e acendem a tecla na hora em que tocam (o player
+  // mede a nota de cada canal ~1 s adiante: notedata). Como no Studio, nota com efeito (slide, vibrato, bend)
+  // fica com a tecla da nota apagada e, por cima, a altura de verdade bloco a bloco, com uma linha no meio.
+  // Formato que n\u00e3o separa os canais: as teclas acendem pelo som misturado e o rastro sobe a partir do teclado.
   function rgVisMake(){
-    var V={legY:6,nd:null,ndT:0,info:{n:0},mask:null,kh:[],range:null,spec:null,specNovo:false,off:null,oc:null,kb:null,kbId:'',FUT:1.15};
-    var LUT=null;
-    function lut(){
-      if(LUT) return LUT; LUT=[];
-      var p=[[0,2,7,2],[0.25,4,40,10],[0.5,20,150,20],[0.72,57,255,20],[0.88,230,255,60],[1,255,255,230]];
-      for(var i=0;i<256;i++){ var v=i/255,j=1; while(j<p.length-1&&v>p[j][0]) j++; var a=p[j-1],b=p[j],t=(v-a[0])/((b[0]-a[0])||1);
-        LUT.push([Math.round(a[1]+(b[1]-a[1])*t),Math.round(a[2]+(b[2]-a[2])*t),Math.round(a[3]+(b[3]-a[3])*t)]); }
-      return LUT;
-    }
+    var V={legY:6,nd:null,ndT:0,info:{n:0},mask:null,kh:[],range:null,kb:null,kbId:'',FUT:1.15};
     V.reset=function(info){ V.info=info||{n:0}; V.nd=null; V.range=null; V.kh=[]; V.kbId=''; };
     V.notedata=function(d){ V.nd=d; V.ndT=performance.now(); };
     V.vis=function(d){
-      if(d.spec){ V.spec=d.spec; V.specNovo=true; }
       if(d.keys){ V.kh.push({t:performance.now(),k:d.keys}); while(V.kh.length>80) V.kh.shift(); }
     };
     // cor de cada canal pela posi\u00e7\u00e3o na lista (as cores ficam bem separadas umas das outras)
     function cor(i,a){ var hue=(i*137.508+95)%360; return 'hsla('+hue.toFixed(0)+',90%,'+(a>1?72:60)+'%,'+(a>1?1:a)+')'; }
     V.cor=cor;
-    // \u2500\u2500 cascata \u2500\u2500
-    var LO=30, HI=16000;
-    function yFreq(f,h){ return (1-Math.log(f/LO)/Math.log(HI/LO))*h; }
-    V.cascata=function(c,w,h,k){
-      if(!V.off||V.off.width!==w||V.off.height!==h){ V.off=document.createElement('canvas'); V.off.width=w; V.off.height=h; V.oc=V.off.getContext('2d'); V.oc.fillStyle='#020702'; V.oc.fillRect(0,0,w,h); }
-      if(V.specNovo&&V.spec){
-        V.specNovo=false;
-        var o=V.oc, sp=V.spec, N=sp.length, st=Math.max(1,Math.round(2*k)), L=lut();
-        o.drawImage(V.off,-st,0);
-        var img=o.createImageData(st,h), dd=img.data;
-        for(var y=0;y<h;y++){
-          var f=(1-(y+0.5)/h)*N, i=Math.min(N-1,Math.max(0,Math.floor(f))), db=sp[i];
-          var v=Math.max(0,Math.min(1,(db+95)/75)); v=v*v*(3-2*v);
-          var cc=L[Math.round(v*255)];
-          for(var x=0;x<st;x++){ var p=(y*st+x)*4; dd[p]=cc[0]; dd[p+1]=cc[1]; dd[p+2]=cc[2]; dd[p+3]=255; }
-        }
-        o.putImageData(img,w-st,0);
-      }
-      c.drawImage(V.off,0,0);
-      // linhas das oitavas (D\u00f3 de cada oitava)
-      c.font=Math.round(9*k)+'px monospace'; c.textBaseline='middle';
-      for(var oc=1;oc<=9;oc++){
-        var fr=440*Math.pow(2,(12*oc+12-69)/12), yy=Math.round(yFreq(fr,h))+0.5;
-        if(yy<8*k||yy>h-4*k) continue;
-        c.fillStyle='rgba(57,255,20,.10)'; c.fillRect(0,yy,w,1);
-        c.fillStyle='rgba(120,200,120,.55)'; c.fillText('C'+oc,4*k,yy-6*k);
-      }
-    };
+
     // \u2500\u2500 notas \u2500\u2500
     var PRETA=[0,1,0,1,0,0,1,0,1,0,1,0];
     function teclas(lo,hi,w){
@@ -1011,6 +975,25 @@
       if(m<V.range.lo) V.range.lo=Math.max(21,m-m%12);
       if(m>V.range.hi) V.range.hi=Math.min(108,m-m%12+11);
     }
+    // x do meio de uma altura com fra\u00e7\u00e3o (entre o meio de uma tecla e o da pr\u00f3xima)
+    function xDe(pos,m){ var m0=Math.floor(m), f=m-m0, a=pos[m0], b=pos[m0+1]; if(!a&&!b) return null; if(!b) return a.x+a.w/2; if(!a) return b.x+b.w/2; return (a.x+a.w/2)*(1-f)+(b.x+b.w/2)*f; }
+    // que efeito \u00e9 (o mesmo crit\u00e9rio do Studio): vibrato sobe e desce em volta da nota; slide termina longe dela
+    function efeito(alt,nota){
+      var prev=alt[0]-nota, rev=0, dir=0, mn=prev, mx=prev;
+      for(var i=1;i<alt.length;i++){ var d=alt[i]-nota, dd=d-prev, sg=dd>0.05?1:(dd<-0.05?-1:0); if(sg&&dir&&sg!==dir) rev++; if(sg) dir=sg; if(d<mn) mn=d; if(d>mx) mx=d; prev=d; }
+      if(mx-mn<=2.5&&rev>=2) return 'vibrato';
+      if(prev>0.3) return 'slide \u2191';
+      if(prev<-0.3) return 'slide \u2193';
+      return 'bend';
+    }
+    // o canal est\u00e1 soando? com solo ligado, s\u00f3 os do solo; sem solo, todos menos os calados
+    // (V.solo: Set ou objeto com os canais em solo; V.mask: false = calado)
+    function ouvido(ch){
+      var so=V.solo, n=so?(so.size!=null?so.size:Object.keys(so).length):0;
+      if(n) return so.has?so.has(ch):!!so[ch];
+      return !(V.mask&&V.mask.length>ch&&V.mask[ch]===false);
+    }
+    var BATERIA=/noise|ru\u00eddo|dpcm|dac|drum|bateria|rhythm|ritmo|\b(BD|SD|HH|TOM|CYM|TOP|RIM)\b/i;
     function rr(c,x,y,w,h,r){ r=Math.min(r,w/2,h/2); c.beginPath(); c.moveTo(x+r,y); c.lineTo(x+w-r,y); c.quadraticCurveTo(x+w,y,x+w,y+r); c.lineTo(x+w,y+h-r); c.quadraticCurveTo(x+w,y+h,x+w-r,y+h); c.lineTo(x+r,y+h); c.quadraticCurveTo(x,y+h,x,y+h-r); c.lineTo(x,y+r); c.quadraticCurveTo(x,y,x+r,y); c.closePath(); }
     V.notas=function(c,w,h,k,msgSem){
       var agora=performance.now(), nd=V.nd, info=V.info||{n:0};
@@ -1018,7 +1001,7 @@
       if(!V.range) V.range={lo:48,hi:83};
       var j,ch,oi,m;
       // as notas que v\u00e3o aparecer alargam o teclado (nunca encolhe durante a m\u00fasica)
-      if(porCanal){ for(j=0;j<nd.nt.length;j++){ m=nd.nt[j]; if(m>=0) cresce(m); } }
+      if(porCanal){ for(j=0;j<nd.nt.length;j++){ m=nd.nt[j]; if(m>=0){ cresce(m); if(nd.pf) cresce(Math.round(nd.pf[j]/32)); } } }
       var kbH=Math.round(Math.max(28*k,Math.min(h*0.17,72*k))), top=h-kbH, T=teclas(V.range.lo,V.range.hi,w), pos=T.pos;
       c.fillStyle='#020702'; c.fillRect(0,0,w,h);
       // guias: uma linha em cada D\u00f3 e uma mais fraca em cada F\u00e1
@@ -1030,26 +1013,53 @@
         var ordem=(info.order&&info.order.length===info.n)?info.order:null;
         for(oi=0;oi<info.n;oi++){
           ch=ordem?ordem[oi]:oi;
-          if(V.mask&&V.mask.length>ch&&V.mask[ch]===false) continue;
-          var nt=nd.nt, lv=nd.lv, b0=ch*K, a=-1, nota=-1, soma=0, usou=false;
-          for(j=0;j<=K;j++){
-            var n2=j<K?nt[b0+j]:-1, v2=j<K?lv[b0+j]:0;
-            // nota nova: outra nota, sil\u00eancio, ou a mesma nota atacada de novo (volume pula para cima)
-            var nova=n2!==nota||(n2>=0&&j>0&&v2>lv[b0+j-1]*1.8+12);
-            if(nova&&nota>=0&&a>=0){
-              var tA=nd.h0+a-now, tB=nd.h0+j-now, yb=top-tA*px, yt=top-tB*px;
-              if(yt<top&&yb>0&&pos[nota]){
-                var P=pos[nota], vol=soma/((j-a)*255), y1=Math.max(0,yt), y2=Math.min(top,yb)-1;
-                if(y2-y1>=1){
-                  var ativo=tA<=0.5&&tB>0;
-                  c.fillStyle=cor(oi,0.35+0.65*Math.sqrt(vol)); rr(c,P.x+1.5*k,y1,Math.max(2,P.w-3*k),y2-y1,3*k); c.fill();
-                  if(ativo){ c.strokeStyle=cor(oi,2); c.lineWidth=1.5*k; c.stroke(); aceso[nota]=oi; }
-                  usou=true;
-                }
+          if(!ouvido(ch)) continue;          // canal calado (ou fora do solo): as notas dele somem
+          var nt=nd.nt, lv=nd.lv, pf=nd.pf, ns=nd.ns, b0=ch*K, usou=false;
+          // canal de bateria (ru\u00eddo, DPCM, DAC...): o tom do sample cai sozinho, n\u00e3o \u00e9 slide; vira nota simples
+          var bat=BATERIA.test((info.names&&info.names[ch])||'');
+          for(j=0;j<K;){
+            var nota=nt[b0+j]; if(nota<0){ j++; continue; }
+            // a nota vai at\u00e9 a pr\u00f3xima nota nova (ns), sil\u00eancio ou troca de tecla
+            var a=j; j++;
+            while(j<K&&nt[b0+j]===nota&&!(ns&&ns[b0+j])) j++;
+            var tA=nd.h0+a-now, tB=nd.h0+j-now, yb=top-tA*px, yt=top-tB*px;
+            if(!(yt<top&&yb>0&&pos[nota])) continue;
+            var P=pos[nota], soma=0, dv=0, q2, alt=[];
+            for(q2=a;q2<j;q2++){ soma+=lv[b0+q2]; var pq=pf?pf[b0+q2]/32:nota; alt.push(pq); if(Math.abs(pq-nota)>dv) dv=Math.abs(pq-nota); }
+            var vol=soma/((j-a)*255), al=0.35+0.65*Math.sqrt(vol), y1=Math.max(0,yt), y2=Math.min(top,yb)-1;
+            if(y2-y1<1) continue;
+            var ativo=tA<=0.5&&tB>0, bx=P.x+1.5*k, bw=Math.max(2,P.w-3*k);
+            if(dv<0.3||bat){
+              c.fillStyle=cor(oi,al); rr(c,bx,y1,bw,y2-y1,3*k); c.fill();
+              if(ativo){ c.strokeStyle=cor(oi,2); c.lineWidth=1.5*k; c.stroke(); aceso[nota]=oi; }
+            } else {
+              // nota com efeito: a tecla da nota fica de contorno apagado; por cima, a altura de verdade
+              c.fillStyle=cor(oi,al*0.22); rr(c,bx,y1,bw,y2-y1,3*k); c.fill();
+              c.strokeStyle=cor(oi,al*0.6); c.lineWidth=1*k; c.stroke();
+              var fw=Math.max(2,T.ww*0.55), lin=[];
+              c.fillStyle=cor(oi,al);
+              for(q2=0;q2<alt.length;q2++){
+                var ya=top-(nd.h0+a+q2+1-now)*px, yz=top-(nd.h0+a+q2-now)*px;
+                if(yz<=0||ya>=top) continue;
+                ya=Math.max(0,ya); yz=Math.min(top,yz);
+                var xc=xDe(pos,alt[q2]); if(xc==null) continue;
+                c.fillRect(xc-fw/2,ya,fw,yz-ya+0.7); lin.push(xc,(ya+yz)/2);
+              }
+              if(lin.length>2){
+                c.strokeStyle=ativo?'#ffffff':'rgba(240,255,240,.75)'; c.lineWidth=(ativo?1.6:1)*k; c.beginPath(); c.moveTo(lin[0],lin[1]);
+                for(q2=2;q2<lin.length;q2+=2) c.lineTo(lin[q2],lin[q2+1]); c.stroke();
+              }
+              // nome do efeito no come\u00e7o da nota (em cima), se couber
+              if(y2-y1>16*k&&yt>0){
+                var ef=efeito(alt,nota);
+                if(ef){ c.font=Math.round(8*k)+'px monospace'; c.textBaseline='top'; c.fillStyle=cor(oi,2); c.fillText(ef,bx+bw+3*k,yt+2*k); }
+              }
+              if(ativo){
+                var qa=Math.min(alt.length-1,Math.max(0,Math.floor(now-(nd.h0+a))));
+                var ka=Math.round(alt[qa]); if(pos[ka]) aceso[ka]=oi;
               }
             }
-            if(nova){ a=j; nota=n2; soma=0; }
-            if(n2>=0) soma+=v2;
+            usou=true;
           }
           if(usou) legenda.push(oi);
         }
@@ -1110,13 +1120,13 @@
     return V;
   }
     var ctV=rgVisMake(), ctVfSub='bars';
-    try{var _sv=localStorage.getItem('rgVisModo');if(_sv==='spectro'||_sv==='notes')ctVfSub=_sv;}catch(e){}
+    try{var _sv=localStorage.getItem('rgVisModo');if(_sv==='notes')ctVfSub=_sv;}catch(e){}
     var ctVf={on:false,modo:'osc',info:{n:0},dados:null,ativos:null,vivo:[],pico:[],vis:null,ult:null};
     try{if(localStorage.getItem('rgVfModo')==='fft')ctVf.modo='fft';}catch(e){}
     function ctVfPede(){return ctVf.on&&ctVf.modo==='osc';}
-    function ctVfManda(){var f=cg('ct-iframe');if(f&&f.contentWindow&&ctNewReady){var fr=ctVf.on&&ctVf.modo==='fft';f.contentWindow.postMessage({type:'scopes',on:ctVfPede()},'*');f.contentWindow.postMessage({type:'notes',on:fr&&ctVfSub==='notes'},'*');f.contentWindow.postMessage({type:'spec',on:fr&&ctVfSub!=='bars'},'*');}}
+    function ctVfManda(){var f=cg('ct-iframe');if(f&&f.contentWindow&&ctNewReady){var fr=ctVf.on&&ctVf.modo==='fft';f.contentWindow.postMessage({type:'scopes',on:ctVfPede()},'*');f.contentWindow.postMessage({type:'notes',on:fr&&ctVfSub==='notes'},'*');f.contentWindow.postMessage({type:'spec',on:fr&&ctVfSub==='notes'},'*');}}
     function ctVfPinta(){var h=cg('ct-vf-head');if(!h)return;h.querySelectorAll('button[data-m]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-m')===ctVf.modo);});ctVf.ult=null;}
-    function ctVfPintaSub(){var el=cg('ct-vf');if(el)el.classList.toggle('fft',ctVf.modo==='fft');var sb=cg('ct-vf-sub');if(!sb)return;sb.querySelectorAll('button').forEach(function(b){var m=b.getAttribute('data-s');b.classList.toggle('on',m===ctVfSub);b.textContent=m==='bars'?rgT('BARRAS','BARS'):(m==='spectro'?rgT('CASCATA','WATERFALL'):rgT('NOTAS','NOTES'));});}
+    function ctVfPintaSub(){var el=cg('ct-vf');if(el)el.classList.toggle('fft',ctVf.modo==='fft');var sb=cg('ct-vf-sub');if(!sb)return;sb.querySelectorAll('button').forEach(function(b){var m=b.getAttribute('data-s');b.classList.toggle('on',m===ctVfSub);b.textContent=m==='bars'?rgT('BARRAS','BARS'):rgT('NOTAS','NOTES');});}
     function ctVfAbre(on){
       var el=cg('ct-vf');if(!el)return;ctVf.on=!!on;el.classList.toggle('show',ctVf.on);ctVfPinta();ctVfPintaSub();ctVfManda();
       try{if(on){if(el.requestFullscreen&&!document.fullscreenElement)el.requestFullscreen().catch(function(){});}else if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});}catch(e){}
@@ -1172,10 +1182,9 @@
           for(var j=0;j<v.osc.length;j++){var y=oH/2+((v.osc[j]/128)-1)*oH*0.45;if(j===0)c.moveTo(0,y);else c.lineTo(j*st,y);}c.stroke();
         }
         if(ctVf.modo==='fft'&&sub!=='bars'){
-          // cascata ou notas (piano em p\u00e9) no espa\u00e7o abaixo do oscilosc\u00f3pio
+          // notas (piano em p\u00e9)
           c.save();c.translate(0,fT);c.beginPath();c.rect(0,0,W,H-fT);c.clip();
-          if(sub==='notes'){ctV.mask=_ctVoiceMask;ctV.notas(c,W,H-fT,k,rgT('notas do som misturado (este formato ainda n\u00e3o separa os canais)','notes from the mixed sound (this format does not split channels yet)'));}
-          else ctV.cascata(c,W,H-fT,k);
+          if(sub==='notes'){ctV.mask=_ctVoiceMask;ctV.solo=_ctSoloSet;ctV.notas(c,W,H-fT,k,rgT('notas do som misturado (este formato ainda n\u00e3o separa os canais)','notes from the mixed sound (this format does not split channels yet)'));}
           c.restore();
         }
         else if(ctVf.modo==='fft'&&v.fft){
@@ -1323,7 +1332,7 @@
     function ctFrame(){return cg('ct-iframe');}
     function ctEnsurePlayer(){
       var f=ctFrame();if(!f)return null;
-      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=20';}
+      if(!f.getAttribute('src')||f.getAttribute('src').indexOf('player.html')<0){ctNewReady=false;f.src=PLAYER+'player.html?v=21';}
       return f;
     }
     function ctEffVol(){return ctVolMuted?0:Math.min(4,ctVol*(ctAgc?ctAgc.factor():1));}
@@ -1349,7 +1358,7 @@
       if(!CT_NEW)return [d];
       var f=ctFrame();if(!f||src!==f.contentWindow)return (d.type==='rg-lang'||d.type==='ms-action')?[]:[];
       switch(d.type){
-        case 'ready':ctNewReady=true;f.contentWindow.postMessage({type:'volume',level:ctEffVol()},'*');if(ctVfPede())f.contentWindow.postMessage({type:'scopes',on:true},'*');if(ctVf.on&&ctVf.modo==='fft'){if(ctVfSub==='notes')f.contentWindow.postMessage({type:'notes',on:true},'*');if(ctVfSub!=='bars')f.contentWindow.postMessage({type:'spec',on:true},'*');}if(ctPendingLoad){f.contentWindow.postMessage(ctPendingLoad,'*');ctPendingLoad=null;}return [];
+        case 'ready':ctNewReady=true;f.contentWindow.postMessage({type:'volume',level:ctEffVol()},'*');if(ctVfPede())f.contentWindow.postMessage({type:'scopes',on:true},'*');if(ctVf.on&&ctVf.modo==='fft'){if(ctVfSub==='notes')f.contentWindow.postMessage({type:'notes',on:true},'*');if(ctVfSub==='notes')f.contentWindow.postMessage({type:'spec',on:true},'*');}if(ctPendingLoad){f.contentWindow.postMessage(ctPendingLoad,'*');ctPendingLoad=null;}return [];
         case 'loaded':
           var out=[{type:'ready'}];
           if(d.voices&&d.voices.names&&d.voices.names.length)out.push({type:'voices',names:d.voices.names,mask:d.voices.mask,groups:d.voices.groups});
