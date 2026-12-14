@@ -263,7 +263,9 @@
       if (m.active) send({ type: 'scopeactive', active: m.active, ms: Math.round(m.ms || 0), done: !!m.done });
       if (m.done) { try { w.terminate(); } catch (x) {} if (scope.scanner === w) scope.scanner = null; }
     };
-    w.postMessage({ t: 'scan', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: 1, sr: SR, ms: ms });
+    var dados = inf.data.slice();
+    // começa um pouco depois: no primeiro segundo o processador fica para o som e para os osciloscópios
+    setTimeout(function () { if (scope.scanner === w && scope.id === id) w.postMessage({ t: 'scan', id: id, cls: inf.cls, data: dados, sub: inf.sub || 0, loops: 1, sr: SR, ms: ms }); }, 1500);
   }
   function scopeReset() {
     scope.gen = ring.gen; scope.upTo = 0;
@@ -299,6 +301,14 @@
       scope.bufs = []; for (var i = 0; i < m.n; i++) scope.bufs.push(new Float32Array(scope.cap));
       scope.ready = true; scope.gen = ring.gen; scope.upTo = 0;
       scopeInfo(m.n);
+      // o player já renderizou ~1 s adiante enquanto o Worker abria: pede esse trecho também (a partir do que
+      // está tocando agora), senão os quadros ficam vazios até a música chegar no primeiro bloco novo
+      var t = cur;
+      if (t && t.engine.kind === 'ring' && scope.worker) {
+        var ini = Math.max(0, Math.floor(ring.played / CHUNK) * CHUNK), fim = ring.rendered;
+        for (var R = ini; R < fim; R += CHUNK)
+          scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: R, n: Math.min(CHUNK, fim - R), R: R, gen: ring.gen });
+      }
     } else if (m.t === 'chunk') {
       if (!scope.ready || m.gen !== scope.gen) return;
       var p0 = Math.floor(m.R / SCOPE_DEC), cap = scope.cap;
@@ -1796,7 +1806,7 @@
         break;
       case 'scopes':
         scope.on = !!d.on;
-        if (scope.on) { if (cur) scopeStart(cur); }
+        if (scope.on) { var ww = scopeWorker(); if (ww) ww.postMessage({ t: 'warm' }); if (cur) scopeStart(cur); }   // já carrega o motor do Worker
         else scopeStop();
         break;
       case 'ms-state':

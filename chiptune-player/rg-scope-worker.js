@@ -114,6 +114,7 @@ self.onmessage = function (e) {
     return;
   }
   if (m.t === 'close') { fechar(); return; }
+  if (m.t === 'warm') { motor(); return; }   // só carrega o motor (o próximo 'open' sai na hora)
   if (m.t === 'scan') {
     motor().then(function () {
       var n = abrir(m), id = m.id, alvo = Math.max(1, m.ms || 180000) / 1000 * cur.sr, feito = 0, CH = 8192;
