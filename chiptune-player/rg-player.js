@@ -26,10 +26,12 @@
  * Protocolo (gadget → player):
  *   load {url, loops, sub}   pause   resume   seek {ms}   volume {level}
  *   voicemask {mask}   voicemasks {list:[{at,mask}]}   subtune {index}   loops {count}   stop
- *   mediainfo {title, artist, album}   ms-state {state}   scopes {on}
+ *   mediainfo {title, artist, album}   ms-state {state}   scopes {on}   notes {on}   spec {on}
  * Respostas (player → gadget):
  *   ready   loaded {...}   position {posMs, durMs}   visdata {osc, fft}
  *   scopeinfo {n, names}   scopedata {n, w, data}   scopeactive {active, done}   (osciloscópio de cada canal, ver rg-scope-worker.js)
+ *   notedata {n, h0, k, now, nt, lv}   (notas de cada canal, para o piano em pé: ver notas abaixo)
+ *   visdata também leva spec (espectro em escala de notas, 30 Hz a 16 kHz) e keys (as 88 teclas) com spec {on}
  *   ended   error {msg}   ms-action {action}
  * ===================================================================== */
 (function () {
@@ -219,9 +221,83 @@
       var st = Math.floor(oscBuf.length / 256);
       for (var i = 0; i < 256; i++) osc[i] = oscBuf[i * st];
       for (var j = 0; j < 128; j++) fft[j] = fftBuf[Math.floor(j * fftBuf.length / 128)];
-      send({ type: 'visdata', osc: osc, fft: fft });
+      var vd = { type: 'visdata', osc: osc, fft: fft }, tr = [];
+      if (spec.on) specCalc(vd, tr);
+      send(vd, tr.length ? tr : undefined);
       scopeSend();
+      notesSend();
     }, 33);
+  }
+
+  // ───────────────────────── espectro fino (cascata e piano) ─────────────────────────
+  // Só com o gadget pedindo (spec {on}): um segundo analisador com 8192 pontos (5 Hz por faixa) dá o grave
+  // separado nota a nota. Sai em duas formas: spec (SPEC_N faixas em escala de notas, de 30 Hz a 16 kHz) e
+  // keys (energia de cada uma das 88 teclas do piano, A0 a C8), em dB.
+  var spec = { on: false, an: null, buf: null }, SPEC_N = 240, SPEC_LO = 30, SPEC_HI = 16000;
+  function specCalc(vd, tr) {
+    if (!ctx || !fadeGain) return;
+    if (!spec.an) {
+      spec.an = ctx.createAnalyser(); spec.an.fftSize = 8192; spec.an.smoothingTimeConstant = 0.5;
+      spec.an.minDecibels = -110; spec.an.maxDecibels = -10;
+      fadeGain.connect(spec.an); spec.buf = new Float32Array(spec.an.frequencyBinCount);
+    }
+    spec.an.getFloatFrequencyData(spec.buf);
+    var b = spec.buf, nb = b.length, hz = ctx.sampleRate / spec.an.fftSize;
+    function faixa(f0, f1) {           // maior valor entre f0 e f1 (interpola quando a faixa é menor que um ponto)
+      var a = f0 / hz, z = f1 / hz;
+      if (z - a < 1) { var c = (a + z) / 2, i = Math.floor(c), t = c - i; i = Math.min(nb - 2, Math.max(0, i)); return b[i] * (1 - t) + b[i + 1] * t; }
+      var m = -200; for (var k = Math.ceil(a); k <= Math.floor(z) && k < nb; k++) if (b[k] > m) m = b[k];
+      return m;
+    }
+    var sp = new Float32Array(SPEC_N), r = Math.log(SPEC_HI / SPEC_LO);
+    for (var i = 0; i < SPEC_N; i++) sp[i] = faixa(SPEC_LO * Math.exp(r * i / SPEC_N), SPEC_LO * Math.exp(r * (i + 1) / SPEC_N));
+    var ks = new Float32Array(88);
+    for (var k = 0; k < 88; k++) { var f = 27.5 * Math.pow(2, k / 12); ks[k] = faixa(f * Math.pow(2, -0.5 / 12), f * Math.pow(2, 0.5 / 12)); }
+    vd.spec = sp; vd.keys = ks; tr.push(sp.buffer, ks.buffer);
+  }
+
+  // ───────────────────────── notas de cada canal (piano em pé) ─────────────────────────
+  // Com o gadget pedindo (notes {on}), o mesmo Worker do osciloscópio mede a altura (nota) de cada canal a cada
+  // NOTE_HOP quadros (~23 ms). Como o player renderiza ~1 s adiante, as notas chegam antes de tocar: dá para
+  // desenhar as notas caindo até o teclado na hora certa. Cada canal guarda, por bloco de NOTE_HOP quadros,
+  // a nota MIDI (-1: sem nota) e o volume (0-255). Uma pequena histerese segura a nota no vibrato.
+  var NOTE_HOP = 1024, NOTE_CAP = 512, NOTE_PAST = 4, NOTE_FUT = 120;
+  var notes = { on: false, n: 0, nt: null, lv: null, last: null, upTo: 0 };
+  function notesReset(n) {
+    if (n != null) {
+      notes.n = n; notes.nt = []; notes.lv = []; notes.last = [];
+      for (var c = 0; c < n; c++) { notes.nt.push(new Int8Array(NOTE_CAP).fill(-1)); notes.lv.push(new Uint8Array(NOTE_CAP)); notes.last.push(-1); }
+    } else if (notes.nt) {
+      for (var i = 0; i < notes.n; i++) { notes.nt[i].fill(-1); notes.lv[i].fill(0); notes.last[i] = -1; }
+    }
+    notes.upTo = 0;
+  }
+  // pt: [nota (float, -1 sem nota), volume, ...] por canal e por bloco; h0: o bloco (de NOTE_HOP quadros) do primeiro
+  function notesPut(h0, k, pt) {
+    if (!notes.nt || !pt) return;
+    for (var c = 0; c < notes.n; c++) {
+      var nt = notes.nt[c], lv = notes.lv[c], last = notes.last[c];
+      for (var j = 0; j < k; j++) {
+        var h = h0 + j; if (h < 0) continue;
+        var o = (c * k + j) * 2, m = pt[o], v = pt[o + 1], nota = -1;
+        if (m >= 0 && v > 0.004) nota = (last >= 0 && Math.abs(m - last) < 0.7) ? last : Math.round(m);
+        if (nota > 127) nota = -1;
+        last = nota;
+        nt[h % NOTE_CAP] = nota; lv[h % NOTE_CAP] = Math.min(255, Math.round(Math.sqrt(Math.min(1, v * 4)) * 255));
+      }
+      notes.last[c] = last;
+    }
+    notes.upTo = Math.max(notes.upTo, h0 + k);
+  }
+  function notesSend() {
+    if (!notes.on || !notes.nt || !notes.n || !ctx || !scope.ready) return;
+    var tocado = ring.played + (ring.playedAt ? (performance.now() - ring.playedAt) / 1000 * SR : 0);
+    tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;
+    var now = Math.max(0, tocado / NOTE_HOP), h0 = Math.max(0, Math.floor(now) - NOTE_PAST);
+    var h1 = Math.min(notes.upTo, Math.floor(now) + NOTE_FUT), k = Math.max(0, h1 - h0), n = notes.n;
+    var nt = new Int8Array(n * k), lv = new Uint8Array(n * k);
+    for (var c = 0; c < n; c++) for (var j = 0; j < k; j++) { var h = (h0 + j) % NOTE_CAP; nt[c * k + j] = notes.nt[c][h]; lv[c * k + j] = notes.lv[c][h]; }
+    send({ type: 'notedata', n: n, h0: h0, k: k, now: now, hopMs: NOTE_HOP / SR * 1000, nt: nt, lv: lv }, [nt.buffer, lv.buffer]);
   }
 
   // ───────────────────────── osciloscópio de cada canal ─────────────────────────
@@ -235,7 +311,7 @@
   function scopeWorker() {
     if (scope.worker === null) {
       try {
-        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=2');
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=3');
         scope.worker.onmessage = scopeMsg;
         scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
       } catch (e) { scope.worker = false; }
@@ -252,7 +328,7 @@
   // o mais rápido que der e vai avisando; o gadget esconde os canais que nunca tocam.
   function scopeScan(t, inf, id) {
     var w;
-    try { w = new Worker(BASE + 'rg-scope-worker.js?v=2'); } catch (e) { return; }
+    try { w = new Worker(BASE + 'rg-scope-worker.js?v=3'); } catch (e) { return; }
     scope.scanner = w;
     var d = t.engine.durInfo ? t.engine.durInfo(1) : null, ms = (d && d.durMs) || (t.durMs || 0);
     if (!(ms > 0)) ms = 150000;
@@ -268,13 +344,14 @@
     setTimeout(function () { if (scope.scanner === w && scope.id === id) w.postMessage({ t: 'scan', id: id, cls: inf.cls, data: dados, sub: inf.sub || 0, loops: 1, sr: SR, ms: ms }); }, 1500);
   }
   function scopeReset() {
+    notesReset();
     scope.gen = ring.gen; scope.upTo = 0;
     if (scope.bufs) scope.bufs.forEach(function (b) { b.fill(0); });
   }
   // começa (ou recomeça) os canais da faixa t — chamado depois de abrir a faixa, trocar de subfaixa ou ligar
   function scopeStart(t) {
     scopeStop();
-    if (!scope.on || !t) return;
+    if (!(scope.on || notes.on) || !t) return;
     var inf = t.engine.scopeInfo ? t.engine.scopeInfo() : null;
     if (!inf) { scopeInfo(0, 'formato'); return; }
     var w = scopeWorker();
@@ -300,6 +377,7 @@
       scope.n = m.n; scope.cap = Math.round(SR / SCOPE_DEC * 4);
       scope.bufs = []; for (var i = 0; i < m.n; i++) scope.bufs.push(new Float32Array(scope.cap));
       scope.ready = true; scope.gen = ring.gen; scope.upTo = 0;
+      notesReset(m.n);
       scopeInfo(m.n);
       // o player já renderizou ~1 s adiante enquanto o Worker abria: pede esse trecho também (a partir do que
       // está tocando agora), senão os quadros ficam vazios até a música chegar no primeiro bloco novo
@@ -307,7 +385,7 @@
       if (t && t.engine.kind === 'ring' && scope.worker) {
         var ini = Math.max(0, Math.floor(ring.played / CHUNK) * CHUNK), fim = ring.rendered;
         for (var R = ini; R < fim; R += CHUNK)
-          scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: R, n: Math.min(CHUNK, fim - R), R: R, gen: ring.gen });
+          scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: R, n: Math.min(CHUNK, fim - R), R: R, gen: ring.gen, pitch: notes.on });
       }
     } else if (m.t === 'chunk') {
       if (!scope.ready || m.gen !== scope.gen) return;
@@ -317,6 +395,7 @@
         for (var k = 0; k < m.n; k++) b[(p0 + k) % cap] = m.data[o + k];
       }
       scope.upTo = Math.max(scope.upTo, p0 + m.n);
+      if (m.pt) notesPut(Math.round(m.R / NOTE_HOP) + (m.ph0 || 0), m.pk, m.pt);
     } else if (m.t === 'fail') {
       scope.ready = false; scopeInfo(0, 'erro');
     }
@@ -324,10 +403,10 @@
   // um bloco renderizado: pede o mesmo bloco de cada canal
   function scopeChunk(t, n) {
     if (!scope.ready || !scope.worker) return;
-    scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: t.scopeAt || 0, n: n, R: ring.rendered, gen: ring.gen });
+    scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: t.scopeAt || 0, n: n, R: ring.rendered, gen: ring.gen, pitch: notes.on });
   }
   function scopeSend() {
-    if (!scope.ready || !scope.n || !ctx) return;
+    if (!scope.on || !scope.ready || !scope.n || !ctx) return;
     var tocado = ring.played + (ring.playedAt ? (performance.now() - ring.playedAt) / 1000 * SR : 0);
     tocado -= ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * SR;      // o que está saindo na caixa de som agora
     tocado = Math.min(tocado, ring.rendered);
@@ -1827,8 +1906,17 @@
         break;
       case 'scopes':
         scope.on = !!d.on;
-        if (scope.on) { var ww = scopeWorker(); if (ww) ww.postMessage({ t: 'warm' }); if (cur) scopeStart(cur); }   // já carrega o motor do Worker
-        else scopeStop();
+        if (scope.on) { var ww = scopeWorker(); if (ww) ww.postMessage({ t: 'warm' }); if (cur && !scope.ready) scopeStart(cur); }   // já carrega o motor do Worker
+        else if (!notes.on) scopeStop();
+        break;
+      case 'notes':          // piano em pé: o Worker dos canais também mede a nota de cada canal
+        var nOn = !!d.on; if (nOn === notes.on) break;
+        notes.on = nOn;
+        if (nOn) { var wn = scopeWorker(); if (wn) wn.postMessage({ t: 'warm' }); if (cur) scopeStart(cur); }   // recomeça para medir desde o que está tocando
+        else if (!scope.on) scopeStop();
+        break;
+      case 'spec':
+        spec.on = !!d.on;
         break;
       case 'ms-state':
         if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = d.state; } catch (x) {} }

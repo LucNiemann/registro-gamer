@@ -18,6 +18,7 @@
  *   scan  {id, cls, data, sub, sr, ms}      outro Worker, só para descobrir quais canais tocam: renderiza a
  *                                           música até `ms` o mais rápido que der e avisa (vários avisos no caminho)
  * Respostas: opened {id, n} | chunk {id, R, n, dec, data: Float32Array(canais × n/dec)} | fail {id, msg}
+ *            (chunk com pitch: true volta também pt: [nota, volume] de cada canal a cada 1024 quadros, ver alturas)
  *            scan {id, active: [bool por canal], ms (até onde já viu), done}
  */
 'use strict';
@@ -72,6 +73,7 @@ function abrir(m) {
   if (!n) throw new Error('sem canais');
   c.n = n;
   cur = c;
+  pHist = [];
   return n;
 }
 // leva as cópias até o ponto `from` (ms) e depois `at` quadros adiante
@@ -85,8 +87,10 @@ function irPara(from, at) {
       if (from > 0) M._rgm_sid_scope_skip(Math.round(from / 1000 * c.sr));
     }
     c.from = from; c.at = 0;
+    alturasZera();
   }
   // quadros que o player já tocou sem a gente (osciloscópio ligado no meio da música): renderiza e descarta
+  if (c.at < at) alturasZera();
   while (c.at < at) { var k = Math.min(8192, at - c.at); render(k); c.at += k; }
 }
 function render(n) {
@@ -101,6 +105,99 @@ function saida() {
   if (cur.cls === 'xmp') return M._rgm_xmp_scope_out();
   return M._rgm_sid_scope_out();
 }
+// ── alturas (notas) de cada canal, para o piano em pé ──
+// Cada canal é uma voz só (um canal de FM, de PSG, de sample...), então dá para achar a nota com a
+// autocorrelação normalizada (NSDF, o método de McLeod), calculada com FFT. O sinal desce para metade da taxa
+// (~22 kHz: as notas agudas do NES e do PSG ainda ficam limpas), e a cada 1024 quadros (~23 ms) olha a janela
+// dos últimos ~46 ms. A nota vale para o meio da janela, que cai no começo do último bloco (ph0 = 0).
+var PD = 2, PW = 1024, PHOP = 512;              // redução da taxa, janela e passo (na taxa reduzida)
+// medidor de altura para janelas de W amostras (FFT de 2W pontos)
+function medidor(W) {
+  var F = 2 * W, re = new Float64Array(F), im = new Float64Array(F), ns = new Float64Array(W), rev = new Uint32Array(F);
+  var cs = new Float64Array(F / 2), sn = new Float64Array(F / 2), bits = Math.round(Math.log(F) / Math.LN2), i, k;
+  for (i = 0; i < F; i++) { var r = 0; for (var b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+  for (k = 0; k < F / 2; k++) { cs[k] = Math.cos(2 * Math.PI * k / F); sn[k] = -Math.sin(2 * Math.PI * k / F); }
+  function fft() {
+    var i, j, t;
+    for (i = 0; i < F; i++) { j = rev[i]; if (j > i) { t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (var size = 2; size <= F; size <<= 1) {
+      var half = size >> 1, step = F / size;
+      for (i = 0; i < F; i += size) for (j = 0; j < half; j++) {
+        var a = i + j, b = a + half, wr = cs[j * step], wi = sn[j * step];
+        var xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+      }
+    }
+  }
+  // nota MIDI (com fração) de x[ini .. ini+W) na taxa sr, entre fMin e fMax Hz; -1 se não tem nota clara
+  // (ruído, bateria, silêncio). out[o+1] recebe o volume (RMS).
+  return function (x, ini, sr, out, o, fMin, fMax, passo) {
+    var i, m = 0, e = 0;
+    passo = passo || 1;
+    for (i = 0; i < W; i++) m += x[ini + i * passo];
+    m /= W;
+    for (i = 0; i < W; i++) { var v = x[ini + i * passo] - m; re[i] = v; im[i] = 0; e += v * v; }
+    var rms = Math.sqrt(e / W);
+    out[o + 1] = rms;
+    if (rms < 0.002) { out[o] = -1; return; }
+    for (i = W; i < F; i++) { re[i] = 0; im[i] = 0; }
+    fft();
+    for (i = 0; i < F; i++) { re[i] = re[i] * re[i] + im[i] * im[i]; im[i] = 0; }
+    fft();                                 // autocorrelação vezes F (a normalização abaixo cancela o F)
+    // NSDF: 2 r(t) / m(t), com m(t) = soma dos quadrados das duas partes que se sobrepõem
+    var mt = 2 * e * F, a, b2;
+    ns[0] = 1;
+    for (i = 1; i < W; i++) {
+      a = x[ini + (i - 1) * passo] - m; b2 = x[ini + (W - i) * passo] - m;
+      mt -= (a * a + b2 * b2) * F;
+      ns[i] = mt > 1e-12 ? 2 * re[i] / mt : 0;
+    }
+    var maxLag = Math.min(W - 2, Math.floor(sr / fMin)), minLag = Math.max(2, Math.floor(sr / fMax));
+    // o pico mais alto de cada trecho positivo, depois do primeiro cruzamento para baixo
+    var picos = [], melhor = 0, pk, pv;
+    i = 1; while (i < maxLag && ns[i] > 0) i++;
+    while (i < maxLag) {
+      while (i < maxLag && ns[i] <= 0) i++;
+      pk = -1; pv = 0;
+      while (i < maxLag && ns[i] > 0) { if (ns[i] > pv) { pv = ns[i]; pk = i; } i++; }
+      if (pk > 0) { picos.push(pk); if (pv > melhor) melhor = pv; }
+    }
+    if (!picos.length || melhor < 0.6) { out[o] = -1; return; }
+    var lag = -1;
+    for (var q = 0; q < picos.length; q++) if (ns[picos[q]] >= melhor * 0.9) { lag = picos[q]; break; }
+    if (lag < minLag) { out[o] = -1; return; }
+    var y0 = ns[lag - 1], y1 = ns[lag], y2 = ns[lag + 1], d = y0 - 2 * y1 + y2, f = lag;
+    if (d < 0) f = lag + 0.5 * (y0 - y2) / d;
+    out[o] = 69 + 12 * Math.log(sr / f / 440) / Math.LN2;
+  };
+}
+var pMed = null, pAgudo = null, pHist = [], pTmp = null, pAux = new Float32Array(2);
+// janela longa na taxa reduzida acerta do grave ao médio; nota acima de ~600 Hz é conferida na taxa cheia
+// com uma janela curta (os agudos de onda quadrada se confundem com a oitava de baixo na taxa reduzida)
+function altura(x, ini, sr4, out, o, full, fIni, sr) {
+  pMed(x, ini, sr4, out, o, 30, 4500);
+  if (full && (out[o] < 0 || out[o] > 74)) {
+    pAgudo(full, fIni, sr, pAux, 0, 500, 9000);
+    if (pAux[0] > 76 && (out[o] < 0 ? pAux[1] > 0.002 : true)) out[o] = pAux[0];
+  }
+}
+function fftPrep() { if (!pMed) { pMed = medidor(PW); pAgudo = medidor(512); } }
+function alturasDoBloco(src, nCh, n, g) {   // src: n quadros de cada canal, na taxa cheia
+  fftPrep();
+  var nd = Math.floor(n / PD), k = Math.floor(nd / PHOP), sr4 = cur.sr / PD, out = new Float32Array(nCh * k * 2);
+  if (!pTmp || pTmp.length < PW + nd) pTmp = new Float32Array(PW + nd);
+  for (var c = 0; c < nCh; c++) {
+    var h = pHist[c]; if (!h) h = pHist[c] = new Float32Array(PW);
+    pTmp.set(h, 0);
+    var s = c * n;
+    for (var i = 0; i < nd; i++) { var j = s + i * 2; pTmp[PW + i] = (src[j] + src[j + 1]) * 0.5 * g; }
+    for (var hp = 0; hp < k; hp++) altura(pTmp, (hp + 1) * PHOP + (nd - k * PHOP), sr4, out, (c * k + hp) * 2, src, s + (hp + 1) * PHOP * PD - 512, cur.sr);
+    h.set(pTmp.subarray(nd, nd + PW));
+  }
+  return { pt: out, k: k };
+}
+function alturasZera() { pHist.forEach(function (h) { h.fill(0); }); }
+
 // ganho de cada formato (o mesmo do player principal: MOTOR_GANHO)
 var GANHO = { vgm: 1, gme: 0.5, xmp: 0.5, sid: 1 };
 
@@ -152,7 +249,9 @@ self.onmessage = function (e) {
         var o = c * dn, s = c * m.n;
         for (var i = 0; i < dn; i++) out[o + i] = (src[s + i * DEC] + src[s + i * DEC + 1]) * 0.5 * g;
       }
-      self.postMessage({ t: 'chunk', id: m.id, R: m.R, gen: m.gen, n: dn, data: out }, [out.buffer]);
+      var resp = { t: 'chunk', id: m.id, R: m.R, gen: m.gen, n: dn, data: out }, tr = [out.buffer];
+      if (m.pitch) { var al = alturasDoBloco(src, cur.n, m.n, g); resp.pt = al.pt; resp.pk = al.k; resp.ph0 = 0; tr.push(al.pt.buffer); }
+      self.postMessage(resp, tr);
     } catch (err) { self.postMessage({ t: 'fail', id: m.id, msg: String(err && err.message || err) }); fechar(); }
   }
 };
