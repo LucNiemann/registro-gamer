@@ -333,17 +333,28 @@
     tocado = Math.min(tocado, ring.rendered);
     var pos = Math.floor(tocado / SCOPE_DEC);
     pos = Math.min(pos, scope.upTo);
-    var W = SCOPE_W, cap = scope.cap, n = scope.n, out = new Float32Array(n * W);
-    if (pos < W * 2) { send({ type: 'scopedata', n: n, w: W, data: out }, [out.buffer]); return; }
+    var W = SCOPE_W, cap = scope.cap, n = scope.n, out = new Float32Array(n * W), frac = new Float32Array(n);
+    if (pos < W * 3) { send({ type: 'scopedata', n: n, w: W, data: out, frac: frac }, [out.buffer, frac.buffer]); return; }
     for (var c = 0; c < n; c++) {
-      var b = scope.bufs[c];
-      // gatilho: a subida mais recente que passa pelo zero, para a onda ficar parada na tela
-      var ini = pos - W, k = ini, achou = -1;
-      for (; k > ini - W; k--) { if (b[(k - 1) % cap] < 0 && b[k % cap] >= 0) { achou = k; break; } }
-      var st = achou >= 0 ? achou : ini, o = c * W;
+      var b = scope.bufs[c], ini = pos - W, k, v, mn = 1e9, mx = -1e9;
+      for (k = pos - 2 * W; k < pos; k++) { v = b[k % cap]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      // gatilho: a subida mais recente que passa pelo meio da onda (não pelo zero: o PSG, por exemplo, não é
+      // centrado), com histerese para o ruído não fazer a onda pular, e com a fração da amostra onde a
+      // subida acontece: o desenho desloca essa fração e a onda fica parada de verdade
+      var st = ini, fr = 0;
+      if (mx - mn > 1e-4) {
+        var lvl = (mx + mn) / 2, h = (mx - mn) * 0.08, armado = false;
+        for (k = ini - W; k <= ini; k++) {
+          var a0 = b[(k - 1) % cap], a1 = b[k % cap];
+          if (a0 < lvl - h) armado = true;
+          if (armado && a0 < lvl && a1 >= lvl) { st = k - 1; fr = (lvl - a0) / ((a1 - a0) || 1); armado = false; }
+        }
+      }
+      var o = c * W;
       for (var i = 0; i < W; i++) out[o + i] = b[(st + i) % cap];
+      frac[c] = fr;
     }
-    send({ type: 'scopedata', n: n, w: W, data: out }, [out.buffer]);
+    send({ type: 'scopedata', n: n, w: W, data: out, frac: frac }, [out.buffer, frac.buffer]);
   }
 
   // ───────────────────────── buffer (worklet) ─────────────────────────
