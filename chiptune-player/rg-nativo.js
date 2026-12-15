@@ -24,7 +24,7 @@
   self.addEventListener('pagehide', function () { solta.splice(0).forEach(function (u) { try { u(); } catch (e) {} }); });
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco)$/i;
   var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|gsf|minigsf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
@@ -122,6 +122,13 @@
           if (!b.hasLoop) return { durMs: tot, own: true, report: tot + h.FADE_MS };
           var df = ls + (tot - ls) * v;
           return { durMs: df, own: true, report: df + h.FADE_MS, hasLoop: true, introMs: ls, loopMs: tot - ls, totalMs: tot };
+        }
+        if (eng.cls === 'rgx') {   // formatos extras (AdLib, AY/YM, SNDH, PMD, HVL, PxTone, Organya, klystrack)
+          var dr = b.durMs || 0;
+          if (!(dr > 0)) return { durMs: h.DEFAULT_LEN_MS, own: true, report: h.DEFAULT_LEN_MS + h.FADE_MS };
+          if (!b.hasLoop) return { durMs: dr, own: true, report: dr };
+          var dl = (b.introMs || 0) + (b.loopMs || 0) * v;
+          return { durMs: dl, own: true, report: dl + h.FADE_MS, hasLoop: true, introMs: b.introMs || 0, loopMs: b.loopMs || 0, totalMs: dr };
         }
         if (eng.cls === 'sap') {   // ASAP: duração da faixa e se ela repete (como o player do site)
           var ds = b.durMs || 0;

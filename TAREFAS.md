@@ -83,7 +83,15 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - [x] QSF nativo (Highly Quixotic) — 2026-12-15; testado só com um QSF sintético (Z80 escrevendo no QSound).
 - [x] NCSF nativo (SSEQPlayer do in_xsf) — 2026-12-15; testado só com um SDAT feito com o ndspy (não há NCSF no acervo).
 - [x] QSF e NCSF também no site (rg-qsf/rg-ncsf.wasm) e na importação do Tracker/Studio (rg-rip2.js, tools/rip2-src) — 2026-12-15; testados com arquivos sintéticos.
-- [ ] PSF2, USF (lazyusf2 trava), AHX, OpenMPT.
+- [x] Formatos do Battle of the Bits (2026-12-15), no site, no programa (PC/Android) e na importação do Tracker/Studio (só web):
+  AdLib via AdPlug (RAD, A2M, HSC, D00, IMF, CMF, SA2...), YM e SNDH (AtariAudio), PT3/VTX/PSG (ayumi + pt3player), PMD (pmdmini),
+  HVL/AHX (HivelyTracker), PxTone, Organya, klystrack — motor rgx (tools/rgx, rg-extra.wasm); módulos extras (MED, MTM, 669, OKT, STM,
+  ULT, FAR, DBM, PSM, UMX...) pelo libopenmpt no site e libxmp no programa; bytebeat (.bytebeat, só pelo motor web, numa página isolada).
+  Importação: AdLib → OPL3, AY/YM/SNDH → AY, PMD → YM2608. HVL, PxTone, Org, klystrack e os módulos extras não importam.
+  Sem arquivo de teste real: PMD e VTX. PMD sem a bateria do YM2608 (os WAV da ROM). ROL/SCI precisam dos bancos de apoio.
+- [ ] FamiStudio (.fms): precisa ler o projeto e reimplementar o motor de som do FamiStudio (envelopes, efeitos, DPCM, expansões).
+- [ ] Recompilar o rg-rip.js: faltam no repositório as fontes do gme/vio2sf/playgsf com os ganchos (obj/, obj2/, obj3/).
+- [ ] PSF2, USF (lazyusf2 trava), OpenMPT.
 
 ### Depois
 - [ ] Luciano testar o Windows e o Android novo. Se estiver tudo certo, criar a versão pública `v0.1.0` (tag).

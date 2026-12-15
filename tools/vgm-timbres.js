@@ -3689,14 +3689,14 @@ var RGVGM = (function () {
   function parse(buf, opts) {
     var b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
     if (FMT && String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'Vgm ') {
-      var rk = FMT.ripKind(b);
+      var rk = (opts && opts.rip && opts.rip.kind) || FMT.ripKind(b);   // rgx (AdLib, AY/YM, PMD): o tipo vem de quem extraiu
       if (rk) {
         // NSF/GBS/KSS/SAP/HES/AY/SPC: o registro das escritas (feito pelo rg-rip.wasm) vira VGM
         if (!opts || !opts.rip) throw new Error('rip');
         var cr = FMT.ripToVGM(rk, b, opts.rip), o2 = {}; for (var ok in opts) if (ok !== 'rip') o2[ok] = opts[ok];
         o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
         var rr = parse(cr.vgm, o2);
-        rr.format = rk.toUpperCase();
+        rr.format = (opts.rip.formato || rk).toUpperCase();
         // SPC feito pelo exportador do Tracker (rótulo "Registro Gamer"): a velocidade do tique é a do timer do driver
         // (byte 4 do driver em $0204); exata mesmo a 500/1000 Hz, onde o encaixe pela grade de tempo já não separa
         if (rk === 'spc' && b.length > 0x10100) {

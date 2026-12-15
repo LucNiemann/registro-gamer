@@ -54,6 +54,24 @@ SSEQPlayer — NCSF (Nintendo DS, Nitro Composer)
   https://github.com/CyberBotX/in_xsf
   Alteração do Registro Gamer: contador de notas (importação para o Tracker).
 
+Motor rgx (rg-extra.js / rg-extra.wasm; fontes em tools/rgx) — formatos extras:
+  AdPlug — AdLib (RAD, A2M, HSC, D00, IMF, CMF, SA2, ROL, XMI e outros): Simon Peter e colaboradores — LGPL 2.1
+    https://github.com/adplug/adplug (com libbinio, LGPL 2.1, e o Nuked OPL3 de nukeykt, LGPL 2.1)
+  AtariAudio — YM e SNDH (Atari ST): Arnaud Carré (Leonard/Oxygene), com o 68000 Musashi de Karl Stenerud — MIT
+    https://github.com/arnaud-carre/AtariAudio
+  ayumi — AY-3-8910 / YM2149: Peter Sovietov — MIT · https://github.com/true-grue/ayumi
+  pt3player — PT3 (Vortex Tracker / ProTracker 3): Volutar — MIT · https://github.com/Volutar/pt3player
+  pmdmini / PMDWin / fmgen — PMD (PC-98): BouKiCHi, Misty De Meo, C60 (PMDWin), cisc (fmgen), Masahiro Kajihara (PMD) — GPL 2
+    https://github.com/mistydemeo/pmdmini
+  HivelyTracker — HVL e AHX: Pete Gordon (Xeron/IRIS) — BSD 3 · https://github.com/pete-gordon/hivelytracker
+  libpxtone — PxTone Collage (.ptcop, .pttune): Studio Pixel; versão de Vitaly Novichkov · https://github.com/Wohlstand/libpxtone
+  organya.h — Organya (.org, Cave Story): Strultz — zlib · https://github.com/Strultz/organya.h
+  klystron — klystrack (.kt): Tero Lindeman (kometbomb) — MIT · https://github.com/kometbomb/klystron
+  Alterações do Registro Gamer (marcadas no código): ganchos das escritas nos chips (importação para o Tracker),
+  canais calados, leitura sem o SDL (klystron) e pequenos ajustes de compilação.
+
+libopenmpt — também toca MED/OctaMED, MTM, 669, OKT, STM, ULT, FAR, DBM, PSM, UMX e outros módulos.
+
 zlib — leitura de arquivos compactados (.vgz)
   Jean-loup Gailly e Mark Adler — licença zlib
   https://github.com/madler/zlib

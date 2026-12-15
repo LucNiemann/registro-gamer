@@ -1102,6 +1102,22 @@ var RGFMT_MAKE = function (api) {
       }
       var scsp = { blob: R.blob, smp: ssmp };
       info.system = info.system || 'Sega Saturn';
+    } else if (kind === 'rgxopl') {
+      // AdLib (AdPlug, no rg-extra.wasm): escritas no OPL3; a = banco<<8 | registrador
+      V.clock(0x5C, R.chipClock || 14318180);
+      for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 90) continue; var oa = L[i * 4 + 2]; V.at(L[i * 4]); V.put(oa >= 256 ? 0x5F : 0x5E, oa & 255, L[i * 4 + 3]); }
+      info.system = info.system || 'AdLib (OPL3)';
+    } else if (kind === 'rgxay') {
+      // AY-3-8910 / YM2149 (YM, SNDH, PT3, VTX, PSG): a = chip<<8 | registrador; o 2º chip (TurboSound) vai no AY nº 2 do VGM
+      var dois = false; for (i = 0; i < n; i++) if (L[i * 4 + 1] === 91 && L[i * 4 + 2] >= 256) { dois = true; break; }
+      V.clock(0x74, R.chipClock || 1773400, dois ? 0x40000000 : 0); V.h[0x78] = R.chipType ? 0x10 : 0x00;
+      for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 91) continue; var ya = L[i * 4 + 2]; V.at(L[i * 4]); V.put(0xA0, (ya & 15) | (ya >= 256 ? 0x80 : 0), L[i * 4 + 3]); }
+      info.system = info.system || (R.chipType ? 'YM2149' : 'AY-3-8910');
+    } else if (kind === 'rgxopna') {
+      // PC-98 (PMD): escritas no YM2608; a = porta<<8 | registrador
+      V.clock(0x48, R.chipClock || 7987200);
+      for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 92) continue; var pa = L[i * 4 + 2]; V.at(L[i * 4]); V.put(pa >= 256 ? 0x57 : 0x56, pa & 255, L[i * 4 + 3]); }
+      info.system = info.system || 'PC-98 (YM2608)';
     } else if (kind === 'qsf') {
       // Capcom QSound: o blob é a ROM de samples; cada escrita no chip vira o comando do VGM (0xC4 mm ll rr)
       V.clock(0xB4, 4000000);

@@ -77,7 +77,11 @@
   // projetos de tracker que o Furnace abre (Furnace, DefleMask, FamiTracker/0CC/Dn-FamiTracker, TFM Music Maker, Future Composer)
   var EXT_FUR = /\.(fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
   var EXT_AHX = /\.(ahx|thx)$/i;
-  var EXT_OMPT = /\.mptm$/i;                 // OpenMPT: só o libopenmpt toca certo (tempo moderno, swing...)
+  // OpenMPT: só o libopenmpt toca certo (tempo moderno, swing...); e os outros módulos que só ele abre (MED, MTM, 669, OKT...)
+  var EXT_OMPT = /\.(mptm|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst)$/i;
+  // motor rgx (rg-extra.wasm): AdLib (AdPlug), Atari ST (YM, SNDH), AY (PT3, VTX, PSG), PC-98 (PMD), HivelyTracker, PxTone, Organya, klystrack
+  var EXT_RGX = /\.(hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt)$/i;
+  var EXT_BYTEBEAT = /\.bytebeat$/i;   // fórmula de bytebeat (texto) — avaliada numa página isolada
   var EXT_MOD_FALLBACK = /\.(mod|s3m|xm|it)$/i; // se o libxmp não abrir, tenta o libopenmpt
   // Áudio gravado: quem decodifica é o próprio navegador (nada a mais para baixar). O que cada navegador
   // abre varia: AIFF e CAF, por exemplo, só no Safari; se não abrir, avisa "formato não suportado".
@@ -1395,6 +1399,180 @@
     };
   }
 
+  // ───────────────────────── motor: rgx (formatos extras) ─────────────────────────
+  // rg-extra.js/.wasm: AdPlug, AtariAudio, ayumi + pt3player, pmdmini, HivelyTracker, libpxtone, organya.h e klystron
+  // num só motor (fontes em tools/rgx; o programa compila as mesmas). Arquivos de apoio (bancos do ROL, amostras do PMD)
+  // vêm pelos "files" do gadget, com o nome.
+  var rgxPromise = null;
+  function loadRgx() {
+    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=1').then(function () {
+      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } });
+    });
+    return rgxPromise;
+  }
+  function rgxStr(M, s) { var n = M.lengthBytesUTF8(s) + 1, p = M._malloc(n); M.stringToUTF8(s, p, n); return p; }
+  function makeRgxEngine(M) {
+    var buf = 0, frames = 0, info = null, mask = [], nsub = 1, sub = 0;
+    function prepara() {
+      frames = 0;
+      var p = M._rgx_info(sub) >> 3, h = M.HEAPF64;
+      info = { durMs: h[p], introMs: h[p + 1], loopMs: h[p + 2], hasLoop: h[p + 3] > 0 };
+      var n = M._rgx_voices(); if (mask.length !== n) { mask = []; for (var i = 0; i < n; i++) mask.push(true); }
+      aplica();
+    }
+    function aplica() { var b = 0; for (var i = 0; i < mask.length && i < 32; i++) if (!mask[i]) b |= (1 << i); M._rgx_mute(b >>> 0); }
+    return {
+      kind: 'ring',
+      load: function (data, path) {
+        // arquivos de apoio já abertos (mesma pasta): bancos de instrumentos, amostras
+        M._rgx_clear_files();
+        var nm = rgxStr(M, fileName(path || 'musica').slice(-200)), p = M._malloc(data.length);
+        M.HEAPU8.set(data, p);
+        var r = M._rgx_open(nm, p, data.length, SR);
+        M._free(p); M._free(nm);
+        if (r) throw new Error(M.UTF8ToString(M._rgx_str(4)) || 'Formato não suportado');
+        if (!buf) buf = M._malloc(CHUNK * 4);
+        nsub = Math.max(1, M._rgx_tracks()); sub = 0;
+        prepara();
+      },
+      render: function (l, r, n) {
+        var done = 0;
+        while (done < n) {
+          var k = Math.min(CHUNK, n - done);
+          M._rgx_render(buf, k);
+          var h = M.HEAP16, o = buf >> 1;
+          for (var i = 0; i < k; i++) { l[done + i] = h[o + 2 * i] / 32768; r[done + i] = h[o + 2 * i + 1] / 32768; }
+          done += k;
+        }
+        frames += n;
+        return { ended: !!M._rgx_ended() };
+      },
+      posMs: function () { return frames * 1000 / SR; },
+      durInfo: function (loops) {
+        if (!info || !(info.durMs > 0)) return { durMs: DEFAULT_LEN_MS, own: true, report: DEFAULT_LEN_MS + FADE_MS };
+        if (!info.hasLoop) return { durMs: info.durMs, own: true, report: info.durMs };
+        var d = info.introMs + info.loopMs * Math.max(1, loops || 1);
+        return { durMs: d, own: true, report: d + FADE_MS, hasLoop: true, introMs: info.introMs, loopMs: info.loopMs, totalMs: info.durMs };
+      },
+      seek: function (ms) { M._rgx_seek(Math.max(0, ms)); frames = Math.round(Math.max(0, ms) * SR / 1000); },
+      voices: function () {
+        var g = M.UTF8ToString(M._rgx_str(3)) || M.UTF8ToString(M._rgx_str(2)), names = [];
+        for (var i = 0; i < mask.length; i++) names.push(M.UTF8ToString(M._rgx_voice_name(i)));
+        return { names: names, mask: mask.slice(), groups: names.length ? [{ name: g, voices: names.map(function (x, i) { return { idx: i, name: x }; }) }] : [] };
+      },
+      setVoiceMask: function (m) { for (var i = 0; i < mask.length; i++) mask[i] = m[i] !== false; aplica(); },
+      numSubtunes: function () { return nsub; },
+      subtune: function () { return sub; },
+      durations: function () { return [info ? (info.hasLoop ? info.introMs + info.loopMs : info.durMs) : 0]; },
+      playSubtune: function (i) { if (i >= 0 && i < nsub) { sub = i; M._rgx_set_track(i); prepara(); } },
+      title: function () {
+        var t = M.UTF8ToString(M._rgx_str(0)), a = M.UTF8ToString(M._rgx_str(1));
+        return t ? (a ? a + ' - ' + t : t) : '';
+      },
+      stop: function () {}
+    };
+  }
+
+  // ───────────────────────── motor: bytebeat ─────────────────────────
+  // .bytebeat: texto com a fórmula (em JavaScript, função de t), e opcionalmente linhas "rate=8000" e
+  // "mode=bytebeat|signed|floatbeat|funcbeat"; ou um link do editor do dollchan (#v3b64...). A fórmula roda numa página
+  // isolada (iframe sem a origem do site), que devolve blocos de amostras por mensagem; aqui elas ficam numa fila.
+  function bytebeatLer(txt) {
+    var cfg = { code: '', rate: 8000, mode: 'bytebeat' }, linhas = [];
+    var url = /#v3b64([A-Za-z0-9+\/=_-]+)/.exec(txt);
+    if (url) {
+      var b = atob(url[1].replace(/-/g, '+').replace(/_/g, '/')), u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text().then(function (j) {
+        var o = JSON.parse(j);
+        var md = String(o.mode || 'Bytebeat').toLowerCase();
+        return { code: o.code || '', rate: +o.sampleRate || 8000, mode: md.indexOf('float') >= 0 ? 'floatbeat' : md.indexOf('func') >= 0 ? 'funcbeat' : md.indexOf('signed') >= 0 ? 'signed' : 'bytebeat' };
+      });
+    }
+    String(txt).split(/\r?\n/).forEach(function (l) {
+      var m = /^\s*(rate|samplerate|sample_rate|mode)\s*[=:]\s*(\S+)\s*$/i.exec(l);
+      if (m) { if (/mode/i.test(m[1])) cfg.mode = m[2].toLowerCase(); else cfg.rate = parseFloat(m[2]) || 8000; }
+      else linhas.push(l);
+    });
+    cfg.code = linhas.join('\n').trim();
+    return Promise.resolve(cfg);
+  }
+  function makeBytebeatEngine() {
+    var fr = null, fila = [], filaN = 0, frames = 0, pedido = false, cfg = null, erro = '', t0 = 0, gen = 0;
+    var GERADOR = '<script>var f=null,cfg=null;' +
+      'onmessage=function(e){var m=e.data;try{if(m.op==="init"){cfg=m;var c=m.code;' +
+      'with(Math){f=m.mode==="funcbeat"?(new Function(c))():new Function("t","with(Math){return ("+c+"\\n)}")}' +
+      'parent.postMessage({op:"ok",g:m.g},"*");}' +
+      'else if(m.op==="run"){var n=m.n,L=new Float32Array(n),R=new Float32Array(n),st=cfg.rate/cfg.sr,ts=m.t;' +
+      'for(var i=0;i<n;i++){var tt=Math.floor((ts+i)*st),v=cfg.mode==="funcbeat"?f(tt/cfg.rate,cfg.rate):f(tt),a,b;' +
+      'if(Array.isArray(v)){a=v[0];b=v[1]}else{a=b=v}' +
+      'if(cfg.mode==="floatbeat"||cfg.mode==="funcbeat"){a=Math.max(-1,Math.min(1,+a||0));b=Math.max(-1,Math.min(1,+b||0))}' +
+      'else if(cfg.mode==="signed"){a=(((a|0)+128)&255)/127.5-1;b=(((b|0)+128)&255)/127.5-1}' +
+      'else{a=((a|0)&255)/127.5-1;b=((b|0)&255)/127.5-1}L[i]=a;R[i]=b}' +
+      'parent.postMessage({op:"pcm",g:m.g,L:L,R:R},"*",[L.buffer,R.buffer]);}}catch(x){parent.postMessage({op:"erro",g:m.g,msg:String(x&&x.message||x)},"*")}}' +
+      '<\/script>';
+    function ouvir(e) {
+      if (!fr || e.source !== fr.contentWindow) return;
+      var m = e.data; if (!m || m.g !== gen) return;
+      if (m.op === 'pcm') { fila.push(m); filaN += m.L.length; pedido = false; }
+      else if (m.op === 'erro') { erro = m.msg; pedido = false; }
+    }
+    function pede() {
+      if (pedido || !fr || erro) return;
+      if (filaN > SR * 2) return;
+      pedido = true; fr.contentWindow.postMessage({ op: 'run', g: gen, t: t0, n: SR / 2 | 0 }, '*'); t0 += SR / 2 | 0;
+    }
+    function inicia(desde) {
+      gen++; fila = []; filaN = 0; pedido = false; erro = ''; t0 = desde || 0;
+      return new Promise(function (ok, no) {
+        var g = gen, tm = setTimeout(function () { no(new Error('Bytebeat: a fórmula não respondeu')); }, 4000);
+        function pronto(e) {
+          if (!fr || e.source !== fr.contentWindow || !e.data || e.data.g !== g) return;
+          if (e.data.op === 'ok') { window.removeEventListener('message', pronto); clearTimeout(tm); pede(); ok(); }
+          else if (e.data.op === 'erro') { window.removeEventListener('message', pronto); clearTimeout(tm); no(new Error('Bytebeat: ' + e.data.msg)); }
+        }
+        window.addEventListener('message', pronto);
+        fr.contentWindow.postMessage({ op: 'init', g: g, code: cfg.code, mode: cfg.mode, rate: cfg.rate, sr: SR }, '*');
+      });
+    }
+    return {
+      kind: 'ring',
+      load: function (data) {
+        var txt = new TextDecoder('utf-8').decode(data);
+        return bytebeatLer(txt).then(function (c) {
+          cfg = c; if (!cfg.code) throw new Error('Bytebeat: arquivo sem fórmula');
+          fr = document.createElement('iframe');
+          fr.setAttribute('sandbox', 'allow-scripts'); fr.style.display = 'none'; fr.srcdoc = GERADOR;
+          window.addEventListener('message', ouvir);
+          return new Promise(function (ok) { fr.onload = ok; document.body.appendChild(fr); });
+        }).then(function () { return inicia(0); });
+      },
+      render: function (l, r, n) {
+        var done = 0;
+        while (done < n && fila.length) {
+          var b = fila[0], k = Math.min(n - done, b.L.length - (b.o || 0)), o = b.o || 0;
+          for (var i = 0; i < k; i++) { l[done + i] = b.L[o + i] * 0.8; r[done + i] = b.R[o + i] * 0.8; }
+          done += k; b.o = o + k; filaN -= k;
+          if (b.o >= b.L.length) fila.shift();
+        }
+        for (; done < n; done++) { l[done] = 0; r[done] = 0; }
+        frames += n; pede();
+        return { ended: false };
+      },
+      posMs: function () { return frames * 1000 / SR; },
+      durInfo: function () { return { durMs: DEFAULT_LEN_MS, own: true, report: DEFAULT_LEN_MS + FADE_MS }; },
+      seek: function (ms) { frames = Math.round(Math.max(0, ms) * SR / 1000); inicia(frames); },
+      voices: function () { return { names: [], mask: [], groups: [] }; },
+      setVoiceMask: function () {},
+      numSubtunes: function () { return 1; },
+      subtune: function () { return 0; },
+      durations: function () { return [0]; },
+      playSubtune: function () {},
+      title: function () { return ''; },
+      stop: function () { window.removeEventListener('message', ouvir); if (fr && fr.parentNode) fr.parentNode.removeChild(fr); fr = null; }
+    };
+  }
+
   // ───────────────────────── motor: AHX (Amiga, Abyss' Highest eXperience) ─────────────────────────
   // O replayer (ahx.js) só calcula o estado dos 4 canais a cada quadro do Amiga (50 Hz);
   // a mistura é feita aqui, em estéreo como no Amiga (canais 1 e 4 à esquerda, 2 e 3 à direita,
@@ -1826,6 +2004,10 @@
       enginePromise = Promise.all([ensureRing(), loadNcsf()]).then(function (a) { return makeSnsfEngine(a[1], 'ncsf'); });
     } else if (EXT_FUR.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadFur()]).then(function (a) { return makeFurEngine(a[1]); });
+    } else if (EXT_RGX.test(name)) {
+      enginePromise = Promise.all([ensureRing(), loadRgx()]).then(function (a) { return makeRgxEngine(a[1]); });
+    } else if (EXT_BYTEBEAT.test(name)) {
+      enginePromise = ensureRing().then(function () { return makeBytebeatEngine(); });
     } else if (EXT_AHX.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadAhx()]).then(function () { return makeAhxEngine(); });
     } else if (EXT_OMPT.test(name)) {
