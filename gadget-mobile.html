@@ -2189,31 +2189,81 @@
     S.setItems=function(id,items){ var p=raw(id); if(!p) return; p.items=items.map(slim); save(); };
     S.rename=function(id,name){ var p=raw(id); if(!p||!name) return; p.name=String(name).slice(0,80); save(); };
     S.del=function(id){ data=data.filter(function(p){ return p.id!==id; }); save(); };
-    // Salvar no aparelho (baixa um arquivo .json)
+    // Salvar no aparelho: arquivo .m3u (lista comum: abre tambem no VLC, foobar2000, Winamp...). Cada faixa leva
+    // ainda uma linha #RG-FAIXA com o que o player precisa (subfaixa, nome, dura\u00e7\u00e3o); os outros programas ignoram
+    var RAWB='https://raw.githubusercontent.com/LucNiemann/registro-gamer/main/';
+    function urlDe(p){ p=String(p||''); if(/^https?:\/\//.test(p)) return p; if(p.indexOf('local:')===0) return p.replace(/^local:\/?/,''); return RAWB+p.split('/').map(encodeURIComponent).join('/'); }
+    function deUrl(u){ if(u.indexOf(RAWB)!==0) return u; try{ return u.slice(RAWB.length).split('/').map(decodeURIComponent).join('/'); }catch(e){ return u.slice(RAWB.length); } }
+    function umaLinha(s){ return String(s==null?'':s).replace(/[\r\n]+/g,' '); }
+    S.toM3u=function(nome,faixas){
+      var L=['#EXTM3U','#PLAYLIST:'+umaLinha(nome)];
+      faixas.forEach(function(o){
+        var http=/^https?:/.test(String(o.p)), pp=String(o.p||'').split('#')[0].split('/'), jogo=pp.length>(http?4:1)?pp[pp.length-2]:'';
+        if(http) try{ jogo=decodeURIComponent(jogo); }catch(e){}
+        var t=o.l||o.n||pp[pp.length-1]||'';
+        L.push('#EXTINF:'+(o.d?Math.round(o.d/1000):-1)+','+umaLinha((jogo&&jogo.indexOf('local:')<0?jogo+' - ':'')+t));
+        L.push('#RG-FAIXA:'+JSON.stringify(o));
+        L.push(urlDe(o.p));
+      });
+      return L.join('\r\n')+'\r\n';
+    };
+    // l\u00ea um .m3u: o nosso (com #RG-FAIXA) ou de outro programa (s\u00f3 entram os links da internet; o formato
+    // "arquivo::NSF,3,..." do NEZplug e do Game Music Emu escolhe a subfaixa)
+    S.fromM3u=function(txt){
+      var out=[], nome='', inf=null, rg=null;
+      String(txt).replace(/^\ufeff/,'').split(/\r?\n/).forEach(function(l){
+        l=l.trim(); if(!l) return;
+        var m;
+        if((m=/^#PLAYLIST:(.*)$/i.exec(l))){ nome=m[1].trim(); return; }
+        if((m=/^#EXTINF:\s*(-?[\d.]+)[^,]*,(.*)$/i.exec(l))){ var sg=parseFloat(m[1]); inf={d:sg>0?Math.round(sg*1000):0,t:m[2].trim()}; return; }
+        if((m=/^#RG-FAIXA:(.*)$/i.exec(l))){ try{ rg=JSON.parse(m[1]); }catch(e){ rg=null; } return; }
+        if(l.charAt(0)==='#') return;
+        var o=null;
+        if(rg&&rg.p) o=rg;
+        else {
+          var sub=null, gm=/^(.*?)::([A-Za-z0-9]+),([$#]?[0-9A-Fa-f]+)/.exec(l);
+          if(gm){ l=gm[1]; var k=/^[$#]/.test(gm[3])?parseInt(gm[3].slice(1),16):parseInt(gm[3],10); sub=gm[2].toUpperCase()==='KSS'?k:Math.max(0,k-1); }
+          if(/^https?:\/\//i.test(l)){
+            var p=deUrl(l); o={p:p,n:p.split('#')[0].split('/').pop()};
+            if(sub!=null) o.s=sub;
+            if(inf){ if(inf.t) o.l=inf.t; if(inf.d) o.d=inf.d; }
+          }
+        }
+        if(o) out.push(o);
+        inf=null; rg=null;
+      });
+      return {nome:nome,faixas:out};
+    };
     S.exportFile=function(id){
       var p=any(id); if(!p) return;
-      var body=JSON.stringify({tipo:'registro-gamer-playlist',versao:1,nome:p.name,faixas:p.items},null,1);
+      var body=S.toM3u(p.name,p.items);
       var a=document.createElement('a');
-      a.href=URL.createObjectURL(new Blob([body],{type:'application/json'}));
-      a.download=(p.name.replace(/[\\\/:*?"<>|]+/g,'_')||'playlist')+'.playlist.json';
+      a.href=URL.createObjectURL(new Blob([body],{type:'audio/x-mpegurl'}));
+      a.download=(p.name.replace(/[\\\/:*?"<>|]+/g,'_')||'playlist')+'.m3u';
       document.body.appendChild(a); a.click();
       setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },2000);
     };
+    // texto de um arquivo de playlist (.m3u ou o .playlist.json antigo) vira playlist salva; devolve o id
+    S.importText=function(txt,arq){
+      var d, base=String(arq||'').replace(/\.playlist\.json$|\.json$|\.m3u8?$/i,'');
+      if(/^\s*\{/.test(txt)){
+        d=JSON.parse(txt);
+        if(!d||d.tipo!=='registro-gamer-playlist'||!Array.isArray(d.faixas)) throw new Error(rgT('arquivo inv\u00e1lido','invalid file'));
+      } else d=S.fromM3u(txt);
+      var items=d.faixas.filter(function(o){ return o&&o.p; });
+      if(!items.length) throw new Error(rgT('nenhuma faixa do acervo ou da internet nesta lista','no tracks from the collection or the web in this list'));
+      var p={id:uid(),name:String(d.nome||base||'Playlist').slice(0,80),items:items};
+      data.push(p); save(); return p.id;
+    };
     // Abrir arquivo do aparelho
     S.importFile=function(cb){
-      var inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
+      var inp=document.createElement('input'); inp.type='file'; inp.accept='.m3u,.m3u8,.json,audio/x-mpegurl,application/json';
       inp.style.display='none'; document.body.appendChild(inp);
       inp.addEventListener('change',function(){
         var f=inp.files&&inp.files[0]; inp.remove(); if(!f) return;
         var r=new FileReader();
         r.onload=function(){
-          try{
-            var d=JSON.parse(r.result);
-            if(!d||d.tipo!=='registro-gamer-playlist'||!Array.isArray(d.faixas)) throw new Error('arquivo inv\u00e1lido');
-            var items=d.faixas.filter(function(o){ return o&&o.p; });
-            var p={id:uid(),name:String(d.nome||f.name.replace(/\.playlist\.json$|\.json$/i,'')).slice(0,80),items:items};
-            data.push(p); save(); cb&&cb(null,p.id);
-          }catch(e){ cb&&cb(e); }
+          try{ cb&&cb(null,S.importText(r.result,f.name)); }catch(e){ cb&&cb(e); }
         };
         r.readAsText(f);
       });
