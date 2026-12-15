@@ -6,10 +6,16 @@
 typedef unsigned char BYTE;
 typedef unsigned short WORD;
 typedef unsigned long DWORD;
+#ifndef _MSC_VER	/* Registro Gamer: no MSVC _int64 ja existe */
 typedef long long _int64;
+#endif
 
 #ifndef HAVE_STRNICMP
-# define strnicmp strncasecmp
+# ifdef _MSC_VER	/* Registro Gamer */
+#  define strnicmp _strnicmp
+# else
+#  define strnicmp strncasecmp
+# endif
 #endif
 
 #ifndef HAVE__ISMBBLEAD
@@ -59,9 +65,14 @@ typedef long long _int64;
 # define __declspec(x)
 # define WINAPI
 #endif
+#ifndef WINAPI	/* Registro Gamer: MSVC sem windows.h */
+# define WINAPI
+#endif
 
 #ifdef __GNUC__
 # define __PACKED__ __attribute__((packed))
+#else
+# define __PACKED__	/* Registro Gamer: MSVC */
 #endif
 
 #endif /* PMDWIN_COMPAT_H */

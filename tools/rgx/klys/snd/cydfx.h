@@ -41,6 +41,12 @@ typedef struct
 } CydFx;
 
 /* The following is a non-aligned packed struct for saving in files */
+#ifdef _MSC_VER	/* Registro Gamer: o MSVC empacota com #pragma */
+#pragma pack(push, 1)
+#define RG_KLYS_PACKED
+#else
+#define RG_KLYS_PACKED __attribute__((__packed__))
+#endif
 typedef struct
 {
 	char name[CYD_FX_NAME_LEN + 1];
@@ -61,7 +67,10 @@ typedef struct
 	{
 		Uint8 downsample, gain; // 2
 	} crushex;
-} __attribute__((__packed__)) CydFxSerialized;
+} RG_KLYS_PACKED CydFxSerialized;
+#ifdef _MSC_VER
+#pragma pack(pop)
+#endif
 
 #ifdef STEREOOUTPUT
 void cydfx_output(CydFx *fx, Sint32 fx_l, Sint32 fx_r, Sint32 *left, Sint32 *right);

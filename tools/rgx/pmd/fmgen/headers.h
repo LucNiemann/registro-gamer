@@ -19,9 +19,9 @@
 
 #ifdef _MSC_VER
 	#undef max
-	#define max _MAX
+	#define max __max	// Registro Gamer: __max do MSVC
 	#undef min
-	#define min _MIN
+	#define min __min	// Registro Gamer
 #endif
 
 #ifndef WINDOWS

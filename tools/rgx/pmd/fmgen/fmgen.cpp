@@ -33,7 +33,7 @@
 #define LOGNAME "fmgen"
 #include "diag.h"
 
-#if _MSC_VER >= 1200
+#if 0	// Registro Gamer: sem o assembly x86 do MSVC (o programa sai em 64 bits)
 	#define FM_USE_X86_CODE
 #endif
 
