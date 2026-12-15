@@ -79,7 +79,9 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 ### Ainda falta no motor nativo (continuam tocando pelo motor do site, dentro do programa)
 - [ ] GSF (Game Boy Advance) — caminho: lazygsf/mGBA ou o VBA do playgsf.
 - [ ] Furnace (.fur e módulos de tracker) — compilar o fork (rgplayer, -DRG_PLAYER=ON) nativo.
-- [ ] PSF2, 2SF, USF, AHX, OpenMPT.
+- [x] 2SF nativo (vio2sf, aceita rips com estado salvo; testado com Phoenix Wright) — 2026-12-15.
+- [x] QSF nativo (Highly Quixotic) — 2026-12-15; sem arquivo de teste ainda (o site não toca QSF; só o programa).
+- [ ] PSF2, USF (lazyusf2 trava), AHX, OpenMPT.
 
 ### Depois
 - [ ] Luciano testar o Windows e o Android novo. Se estiver tudo certo, criar a versão pública `v0.1.0` (tag).
@@ -99,7 +101,7 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 
 ## 4. Ideias vindas da comparação com o WACUP (2026-12-15)
 - [ ] Biblioteca local: indexar as pastas do computador (jogo, sistema, compositor, faixas), busca e ordenação, contagem de vezes tocadas, favoritas.
-- [ ] Formatos nativos que o WACUP tem e o programa ainda não: 2SF, NCSF (DS), QSF (Capcom QSound), USF, PSF2.
+- [ ] Formatos nativos que o WACUP tem e o programa ainda não: NCSF (DS), USF, PSF2. (2SF e QSF feitos em 2026-12-15.)
 - [ ] Opções por formato, estilo in_vgm: núcleo de emulação por chip, pan por canal, número de voltas do loop por formato.
 - [ ] Playlists: exportar/importar .m3u no formato do Winamp (com subfaixa: `arquivo.nsf::NSF,3,Título,2:30,,5`) e .pls; fila "tocar em seguida".
 - [ ] Janela: modo mini, sempre no topo, minimizar para a bandeja (perto do relógio).

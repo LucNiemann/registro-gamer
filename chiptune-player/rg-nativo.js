@@ -24,8 +24,8 @@
   self.addEventListener('pagehide', function () { solta.splice(0).forEach(function (u) { try { u(); } catch (e) {} }); });
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
-  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|gsf|minigsf)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf|2sf|mini2sf|qsf|miniqsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
+  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|gsf|minigsf|2sf|mini2sf|qsf|miniqsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
   // posição e fim, vindos do motor (~4 vezes por segundo)
