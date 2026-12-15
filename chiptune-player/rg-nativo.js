@@ -18,7 +18,7 @@
   var invoke = T.core.invoke, listen = T.event.listen;
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
   var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|gsf|minigsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
@@ -109,6 +109,13 @@
         if (eng.cls === 'vgm' && b.totalMs != null) {
           var d = b.hasLoop ? b.introMs + b.loopMs * v : b.totalMs;
           return { durMs: d, own: !!b.hasLoop, report: d + (b.hasLoop ? 5000 : 0), hasLoop: !!b.hasLoop, introMs: b.introMs, loopMs: b.loopMs, totalMs: b.totalMs };
+        }
+        if (eng.cls === 'fur') {   // Furnace: tamanho total e onde o loop começa (como o player do site)
+          var tot = b.totalMs || 0, ls = b.loopStartMs || 0;
+          if (!(tot > 0)) return { durMs: h.DEFAULT_LEN_MS, own: true, report: h.DEFAULT_LEN_MS + h.FADE_MS };
+          if (!b.hasLoop) return { durMs: tot, own: true, report: tot + h.FADE_MS };
+          var df = ls + (tot - ls) * v;
+          return { durMs: df, own: true, report: df + h.FADE_MS, hasLoop: true, introMs: ls, loopMs: tot - ls, totalMs: tot };
         }
         if (eng.cls === 'sap') {   // ASAP: duração da faixa e se ela repete (como o player do site)
           var ds = b.durMs || 0;
