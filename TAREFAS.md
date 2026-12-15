@@ -77,8 +77,8 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - [x] Motor nativo: SSF (Saturn), SNSF (SNES), PSF (PlayStation 1) e SAP (Atari, ASAP).
 
 ### Ainda falta no motor nativo (continuam tocando pelo motor do site, dentro do programa)
-- [ ] GSF (Game Boy Advance) — caminho: lazygsf/mGBA ou o VBA do playgsf.
-- [ ] Furnace (.fur e módulos de tracker) — compilar o fork (rgplayer, -DRG_PLAYER=ON) nativo.
+- [x] GSF (Game Boy Advance) — viogsf (VBA-M).
+- [x] Furnace (.fur e módulos de tracker) — fork compilado como biblioteca (rgfurnace).
 - [x] 2SF nativo (vio2sf, aceita rips com estado salvo; testado com Phoenix Wright) — 2026-12-15.
 - [x] QSF nativo (Highly Quixotic) — 2026-12-15; sem arquivo de teste ainda (o site não toca QSF; só o programa).
 - [ ] PSF2, USF (lazyusf2 trava), AHX, OpenMPT.
