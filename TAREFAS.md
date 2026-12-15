@@ -70,11 +70,16 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - Android: interface do celular, abaixo das barras do sistema; aviso "Tocando" para tocar com a tela apagada; a saída de som se reabre sozinha.
 - Conversor MP3/FLAC etc. funcionando sem internet. Os downloads vão para Downloads/Chiptune Player.
 
-### Em andamento (pedido de 2026-12-14: "fazer já")
-- [ ] Abrir pastas inteiras no Linux e no Android. O seletor de pastas é feito pelo programa; no Android precisa
-      de "acesso a todos os arquivos".
-- [ ] Teclas de mídia do teclado (PC) e controles play/próxima na notificação do celular.
-- [ ] Motor nativo para SSF, SNSF, SAP, PSF/PSF2, GSF e Furnace (hoje tocam pelo motor do site, dentro do programa).
+### Feito em 2026-12-14 (pedido "fazer já")
+- [x] Abrir pastas inteiras no Linux e no Android (seletor de pastas feito pelo programa; Android pede "acesso a todos os arquivos").
+- [x] Teclas de mídia do teclado (PC) e controles anterior/tocar/próxima na notificação e na tela de bloqueio do celular.
+- [x] Conversor MP3/FLAC sem internet; downloads gravados em Downloads/Chiptune Player.
+- [x] Motor nativo: SSF (Saturn), SNSF (SNES), PSF (PlayStation 1) e SAP (Atari, ASAP).
+
+### Ainda falta no motor nativo (continuam tocando pelo motor do site, dentro do programa)
+- [ ] GSF (Game Boy Advance) — caminho: lazygsf/mGBA ou o VBA do playgsf.
+- [ ] Furnace (.fur e módulos de tracker) — compilar o fork (rgplayer, -DRG_PLAYER=ON) nativo.
+- [ ] PSF2, 2SF, USF, AHX, OpenMPT.
 
 ### Depois
 - [ ] Luciano testar o Windows e o Android novo. Se estiver tudo certo, criar a versão pública `v0.1.0` (tag).
