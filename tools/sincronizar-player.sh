@@ -20,6 +20,8 @@ for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-aud
   cp "$P/$f" "$D/player/$f"
 done
 cp "$P"/art/* "$D/player/art/"
+# o programa para Android usa a interface do gadget do celular
+cp "$R/gadget-mobile.html" "$D/gadget/gadget-mobile.html"
 [ -n "$G" ] && ! [ "$G" -ef "$D/gadget/chiptune-player.html" ] && cp "$G" "$D/gadget/chiptune-player.html"
 # a página fora do blog (lucniemann.github.io/chiptune-player/app/) é gerada do gadget
 mkdir -p "$D/app"; python3 "$R/tools/gerar-player-app.py" "$D/gadget/chiptune-player.html" "$D/app/index.html"
