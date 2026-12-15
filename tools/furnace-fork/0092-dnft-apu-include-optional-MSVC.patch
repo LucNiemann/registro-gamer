@@ -1,0 +1,24 @@
+From 4ead1ca5b1abd67a72df1046bb5997eba42b6482 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:24:04 -0300
+Subject: [PATCH] dnft-apu: include <optional> (MSVC)
+
+---
+ extern/dnft-apu/Source/APU/APU.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/extern/dnft-apu/Source/APU/APU.h b/extern/dnft-apu/Source/APU/APU.h
+index 0e0a78d..412705a 100644
+--- a/extern/dnft-apu/Source/APU/APU.h
++++ b/extern/dnft-apu/Source/APU/APU.h
+@@ -23,6 +23,7 @@
+ 
+ //#define LOGGING
+ 
++#include <optional>   // RG: o MSVC não traz junto
+ #include "../Common.h"
+ // TODO switch to MixerCommon.h, with forward-declaration of CMixer, plus MixerConfig
+ #include "Mixer.h"
+-- 
+2.43.0
+

@@ -11,11 +11,17 @@
 */
 (function () {
   'use strict';
-  var T = (self.__TAURI__ || (self.parent && self.parent.__TAURI__) || null);
+  // a ponte da janela principal (no Windows o player, dentro de um iframe, também ganha uma, mas os avisos do
+  // programa — posição, fim da música, teclas de mídia — só chegam na janela principal)
+  var T = null;
+  try { T = (self.parent && self.parent.__TAURI__) || self.__TAURI__ || null; } catch (e) { T = self.__TAURI__ || null; }
   if (!T || !T.core) return;               // fora do programa: nada a fazer
   // só o player da janela principal usa o motor nativo (o do conversor de áudio, um nível abaixo, não)
   try { if (self.parent !== self.top) return; } catch (e) { return; }
-  var invoke = T.core.invoke, listen = T.event.listen;
+  var invoke = T.core.invoke, listen0 = T.event.listen, solta = [];
+  // escuta pela janela principal; quando este player sai (recarrega), para de escutar
+  function listen(nome, fn) { listen0(nome, function (ev) { try { fn(ev); } catch (e) {} }).then(function (u) { solta.push(u); }); }
+  self.addEventListener('pagehide', function () { solta.splice(0).forEach(function (u) { try { u(); } catch (e) {} }); });
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
   var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
