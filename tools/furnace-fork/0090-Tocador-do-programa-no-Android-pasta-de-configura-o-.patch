@@ -1,0 +1,38 @@
+From 8813cd8e53896065c964c0dc23b2b61a9563108d Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:06:40 -0300
+Subject: [PATCH] =?UTF-8?q?Tocador=20do=20programa=20no=20Android:=20pasta?=
+ =?UTF-8?q?=20de=20configura=C3=A7=C3=A3o=20sem=20SDL?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/engine/configEngine.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/engine/configEngine.cpp b/src/engine/configEngine.cpp
+index 305c17e..e4611a8 100644
+--- a/src/engine/configEngine.cpp
++++ b/src/engine/configEngine.cpp
+@@ -39,7 +39,7 @@
+ #define LAYOUT_INI "/layout.ini"
+ #endif
+ 
+-#ifdef IS_MOBILE
++#if defined(IS_MOBILE) && !defined(RGF_SHARED)   // Registro Gamer: o tocador do programa não usa SDL
+ #ifdef HAVE_SDL2
+ #include <SDL.h>
+ #else
+@@ -51,7 +51,7 @@ void DivEngine::initConfDir() {
+ #ifdef _WIN32
+   // maybe move this function in here instead?
+   configPath=getWinConfigPath();
+-#elif defined(IS_MOBILE)
++#elif defined(IS_MOBILE) && !defined(RGF_SHARED)
+   configPath=SDL_GetPrefPath("tildearrow","furnace");
+ #else
+ #ifdef __HAIKU__
+-- 
+2.43.0
+
