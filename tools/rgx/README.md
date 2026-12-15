@@ -16,7 +16,13 @@ Um só ponto de entrada (`rgx.cpp`, funções `rgx_*`) para várias bibliotecas 
 \* o ROL precisa do `standard.bnk` e o SCI do `patch.003` (arquivos de apoio: `rgx_add_file`). O PMD toca sem os sons de
 bateria do YM2608 (os WAV `2608_*` são da ROM do chip e não vêm junto).
 
-Importação (Tracker/Studio): `rgx_rip()` toca sem som e grava cada escrita no chip — OPL3, AY/YM2149 ou YM2608 — e o
+Importação dos formatos sem chip (Tracker/Studio, só no site): os módulos que o libxmp abre (MED, MTM, 669, OKT, STM, ULT,
+FAR...) saem pelo `xmpler.c` (padrões, efeitos, instrumentos e amostras, em JSON) e passam pelo mesmo motor de tracker do
+MOD/XM/IT do `fmt-import.js`; Organya usa as ondas e baterias do banco (`rgx_wdb`); PxTone usa os eventos e as vozes do
+libpxtone (`rgx_pxt_json`, `rgx_pxt_voice`); HVL/AHX e klystrack avisam cada nota (`rgx_notes`) e cada instrumento vira a
+amostra da 1ª vez que tocou, com o canal tocando sozinho (`rgx_solo`) — o timbre é o real, mas não muda com a nota.
+
+Importação dos formatos com chip (Tracker/Studio): `rgx_rip()` toca sem som e grava cada escrita no chip — OPL3, AY/YM2149 ou YM2608 — e o
 `fmt-import.js` transforma isso num VGM (tipos `rgxopl`, `rgxay`, `rgxopna`). HVL, PxTone, Organya e klystrack não têm chip
 de som para importar.
 

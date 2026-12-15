@@ -87,7 +87,10 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
   AdLib via AdPlug (RAD, A2M, HSC, D00, IMF, CMF, SA2...), YM e SNDH (AtariAudio), PT3/VTX/PSG (ayumi + pt3player), PMD (pmdmini),
   HVL/AHX (HivelyTracker), PxTone, Organya, klystrack — motor rgx (tools/rgx, rg-extra.wasm); módulos extras (MED, MTM, 669, OKT, STM,
   ULT, FAR, DBM, PSM, UMX...) pelo libopenmpt no site e libxmp no programa; bytebeat (.bytebeat, só pelo motor web, numa página isolada).
-  Importação: AdLib → OPL3, AY/YM/SNDH → AY, PMD → YM2608. HVL, PxTone, Org, klystrack e os módulos extras não importam.
+  Importação: AdLib → OPL3, AY/YM/SNDH → AY, PMD → YM2608.
+- [x] Importação no Tracker/Studio (2026-12-15) também de: módulos do libxmp (MED, MTM, 669, OKT, STM, ULT, FAR, DBM, PSM, UMX...;
+  amostras + padrões), Organya (ondas e baterias do banco), PxTone (eventos e vozes), HVL/AHX e klystrack (aproximado: cada
+  instrumento é a amostra da 1ª vez que tocou). Bytebeat não importa (não tem notas).
   Sem arquivo de teste real: PMD e VTX. PMD sem a bateria do YM2608 (os WAV da ROM). ROL/SCI precisam dos bancos de apoio.
 - [ ] FamiStudio (.fms): precisa ler o projeto e reimplementar o motor de som do FamiStudio (envelopes, efeitos, DPCM, expansões).
 - [ ] Recompilar o rg-rip.js: faltam no repositório as fontes do gme/vio2sf/playgsf com os ganchos (obj/, obj2/, obj3/).

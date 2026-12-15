@@ -3719,6 +3719,7 @@ var RGVGM = (function () {
         });
         return rr;
       }
+      if (opts && opts.rgx) { var rgr = FMT.fromRgx(opts.rgx, b, opts.name); if (rgr) return rgr; }   // MED/MTM/..., Organya, PxTone, HVL/AHX, klystrack
       var fk = FMT.detect(b, opts && opts.name);
       if (fk === 's98') {
         var cv = FMT.s98toVGM(b), rs = parse(cv.vgm, opts);

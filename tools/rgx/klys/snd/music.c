@@ -1125,6 +1125,8 @@ static void do_pwm(MusEngine* mus, int chan)
 
 
 //***** USE THIS INSIDE MUS_ADVANCE_TICK TO AVOID MUTEX DEADLOCK
+/* Registro Gamer: aviso de nota nova (importacao para o Tracker): canal, nota (semitons), instrumento */
+void (*rg_klys_nota)(int ch, int note, int ins) = 0;
 int mus_trigger_instrument_internal(MusEngine* mus, int chan, MusInstrument *ins, Uint16 note, int panning)
 {
 	if (chan == -1)
@@ -1142,6 +1144,8 @@ int mus_trigger_instrument_internal(MusEngine* mus, int chan, MusInstrument *ins
 	CydChannel *cydchn = &mus->cyd->channel[chan];
 	MusChannel *chn = &mus->channel[chan];
 	MusTrackStatus *track = &mus->song_track[chan];
+
+	if (rg_klys_nota) rg_klys_nota(chan, (note >> 8) + ins->base_note - MIDDLE_C, (mus->song && ins >= mus->song->instrument && ins < mus->song->instrument + mus->song->num_instruments) ? (int)(ins - mus->song->instrument) : 0);	/* Registro Gamer */
 
 	chn->flags = MUS_CHN_PLAYING | (chn->flags & MUS_CHN_DISABLED);
 	if (ins->prog_period > 0) chn->flags |= MUS_CHN_PROGRAM_RUNNING;

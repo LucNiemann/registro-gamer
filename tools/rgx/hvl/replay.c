@@ -13,6 +13,8 @@
 
 #include <stdio.h>
 #include <stdint.h>
+/* Registro Gamer: aviso de nota nova (importacao para o Tracker): canal, nota (1..60), instrumento */
+void (*rg_hvl_nota)( int ch, int note, int ins ) = 0;
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -1213,6 +1215,7 @@ void hvl_process_step( struct hvl_tune *ht, struct hvl_voice *voice )
   {
     voice->vc_TrackPeriod = Note;
     voice->vc_PlantPeriod = 1;
+    if( rg_hvl_nota ) rg_hvl_nota( voice->vc_VoiceNum, Note, voice->vc_Instrument ? (int)( voice->vc_Instrument - ht->ht_Instruments ) : 0 );	/* Registro Gamer */
   }
   
   hvl_process_stepfx_3( ht, voice, Step->stp_FX&0xf,  Step->stp_FXParam );  

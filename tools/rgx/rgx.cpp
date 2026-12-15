@@ -443,7 +443,10 @@ static bool px_w(void*, const void*, int32_t, int32_t) { return false; }
 static bool px_s(void* u, int32_t mode, int32_t sz) { MemIO* m = (MemIO*)u; int32_t np = mode == 0 ? sz : mode == 1 ? m->p + sz : m->n + sz; if (np < 0 || np > m->n) return false; m->p = np; return true; }
 static bool px_p(void* u, int32_t* pos) { *pos = ((MemIO*)u)->p; return true; }
 class PxtEng : public Eng {
-  std::vector<uint8_t> dados; std::unique_ptr<pxtnService> s; uint32_t mudo = 0; bool fim = false; std::string nome;
+  std::vector<uint8_t> dados;
+public:
+  std::unique_ptr<pxtnService> s;
+private: uint32_t mudo = 0; bool fim = false; std::string nome;
 public:
   bool abrir(const uint8_t* d, int n) {
     dados.assign(d, d + n);
@@ -628,3 +631,67 @@ RGX_API int rgx_rip(int track, double seconds) {
 }
 RGX_API double* rgx_rip_log() { return RL.data(); }
 RGX_API void rgx_set_log(rgx_log_fn f) { LOG = f; }
+
+// ── importação dos formatos sem chip de som (Tracker/Studio) ──
+// HVL/AHX e klystrack: o tocador avisa cada nota nova (canal, nota, instrumento); depois cada canal toca sozinho e os
+// trechos pedidos viram as amostras dos instrumentos. Organya: o banco de ondas. PxTone: eventos e vozes do arquivo.
+extern "C" { extern void (*rg_hvl_nota)(int ch, int note, int ins); extern void (*rg_klys_nota)(int ch, int note, int ins); }
+static std::vector<double> NL;
+static void nota_cb(int ch, int n, int ins) { if (NL.size() < 4000000) { NL.push_back(TEMPO); NL.push_back(ch); NL.push_back(n); NL.push_back(ins); } }
+RGX_API int rgx_notes(int track, double seconds) {
+  if (!E) return -1;
+  NL.clear(); TRK = track; E->start(track); E->mute(0); TEMPO = 0; rg_hvl_nota = nota_cb; rg_klys_nota = nota_cb;
+  static int16_t b[64 * 2]; long falta = (long)(seconds * RATE);
+  while (falta > 0 && !E->ended()) { int k = (int)std::min(falta, 64L); E->render(b, k); falta -= k; }
+  rg_hvl_nota = nullptr; rg_klys_nota = nullptr; E->start(track);
+  return (int)(NL.size() / 4);
+}
+RGX_API double* rgx_notes_log() { return NL.data(); }
+// toca a música com só o canal ch e copia os trechos [início, fim) (segundos, em ordem) para out (mono, na taxa do rgx_open)
+RGX_API int rgx_solo(int track, int ch, const double* seg, int nseg, float* out) {
+  if (!E || nseg <= 0) return -1;
+  E->start(track); E->mute(~(1u << ch)); TEMPO = 0;
+  std::vector<int16_t> b(256 * 2); long pos = 0, fim = (long)(seg[nseg * 2 - 1] * RATE) + 1; int si = 0; long o = 0;
+  while (pos < fim && si < nseg) {
+    E->render(b.data(), 256);
+    for (int i = 0; i < 256 && si < nseg; i++, pos++) {
+      long a = (long)(seg[si * 2] * RATE), z = (long)(seg[si * 2 + 1] * RATE);
+      while (si < nseg && pos >= z) { si++; if (si < nseg) { a = (long)(seg[si * 2] * RATE); z = (long)(seg[si * 2 + 1] * RATE); } }
+      if (si < nseg && pos >= a && pos < z) out[o++] = (b[2 * i] + b[2 * i + 1]) / 65536.0f;
+    }
+  }
+  E->mute(0); E->start(track);
+  return (int)o;
+}
+RGX_API const uint8_t* rgx_wdb() { return rg_wdb; }
+RGX_API int rgx_wdb_len() { return (int)rg_wdb_len; }
+// PxTone: tudo o que a importação precisa, em JSON; as vozes (PCM estéreo de 16 bits, 44100 Hz) por rgx_pxt_voice
+RGX_API const char* rgx_pxt_json() {
+  PxtEng* p = dynamic_cast<PxtEng*>(E.get()); if (!p) return "";
+  pxtnService* sv = p->s.get(); char t[256]; std::string j = "{";
+  snprintf(t, sizeof t, "\"beatClock\":%d,\"beatNum\":%d,\"tempo\":%g,\"repeatMeas\":%d,\"lastMeas\":%d,\"measNum\":%d,", sv->master->get_beat_clock(),
+    sv->master->get_beat_num(), (double)sv->master->get_beat_tempo(), sv->master->get_repeat_meas(), sv->master->get_last_meas(), sv->master->get_meas_num()); j += t;
+  auto nome = [](const char* b, int32_t k) { std::string r; for (int i = 0; b && i < k && b[i]; i++) { unsigned char c = (unsigned char)b[i]; if (c >= 0x20 && c < 0x80 && c != '"' && c != '\\') r += (char)c; } return r; };
+  j += "\"units\":[";
+  for (int i = 0; i < sv->Unit_Num(); i++) { int32_t k = 0; const char* nb = sv->Unit_Get(i)->get_name_buf(&k); j += (i ? ",\"" : "\"") + nome(nb, k) + "\""; }
+  j += "],\"woices\":[";
+  for (int i = 0; i < sv->Woice_Num(); i++) {
+    const pxtnWoice* w = sv->Woice_Get(i); int32_t k = 0; const char* nb = w->get_name_buf(&k);
+    const pxtnVOICEUNIT* v = w->get_voice_num() > 0 ? w->get_voice(0) : nullptr; const pxtnVOICEINSTANCE* vi = w->get_voice_num() > 0 ? w->get_instance(0) : nullptr;
+    snprintf(t, sizeof t, "%s{\"name\":\"%s\",\"key\":%d,\"tuning\":%g,\"volume\":%d,\"pan\":%d,\"flags\":%u,\"type\":%d,\"len\":%d}", i ? "," : "", nome(nb, k).c_str(),
+      v ? v->basic_key : 0x4500, v ? (double)v->tuning : 1.0, v ? v->volume : 128, v ? v->pan : 64, v ? v->voice_flags : 0, v ? (int)v->type : 0, vi ? vi->smp_body_w : 0);
+    j += t;
+  }
+  j += "],\"events\":[";
+  bool pri = true;
+  for (const EVERECORD* r = sv->evels->get_Records(); r; r = r->next) {
+    snprintf(t, sizeof t, "%s%d,%d,%d,%d", pri ? "" : ",", r->clock, r->unit_no, r->kind, r->value); j += t; pri = false;
+  }
+  j += "]}";
+  S = j; return S.c_str();
+}
+RGX_API const int16_t* rgx_pxt_voice(int i) {
+  PxtEng* p = dynamic_cast<PxtEng*>(E.get()); if (!p) return nullptr;
+  const pxtnWoice* w = p->s->Woice_Get(i); if (!w || w->get_voice_num() < 1) return nullptr;
+  const pxtnVOICEINSTANCE* vi = w->get_instance(0); return vi ? (const int16_t*)vi->p_smp_w : nullptr;
+}

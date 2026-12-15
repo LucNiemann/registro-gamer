@@ -17,7 +17,16 @@ for f in adplug/*.c pt3/*.c hvl/replay.c hvl/hvl_rg.c organya/organya.c pmd/pmdm
   [ $((n % 4)) -eq 0 ] && wait
 done
 wait
+# libxmp (o mesmo do programa): só para ler os módulos na importação (xmpler.c)
+X=${XMP:-../../../chiptune-player/programa/motor/libs/libxmp}
+XD="-O2 -w -DLIBXMP_STATIC -DBUILDING_STATIC -DLIBXMP_NO_DEPACKERS -I$X/include -I$X/src"
+XS=$(python3 xmp_fontes.py $X)
+for f in $XS xmpler.c; do
+  n=$((n+1)); emcc $XD -c $f -o $O/x$n.o &
+  [ $((n % 4)) -eq 0 ] && wait
+done
+wait
 em++ $D -std=c++17 $I rgx.cpp $O/*.o -sMODULARIZE=1 -sEXPORT_NAME=RGX -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web,worker,node \
-  -sEXPORTED_FUNCTIONS=_malloc,_free,_rgx_kind,_rgx_add_file,_rgx_clear_files,_rgx_open,_rgx_close,_rgx_tracks,_rgx_track,_rgx_set_track,_rgx_render,_rgx_ended,_rgx_info,_rgx_voices,_rgx_voice_name,_rgx_mute,_rgx_str,_rgx_chip_clock,_rgx_chip_type,_rgx_seek,_rgx_rip,_rgx_rip_log \
-  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16,HEAPF64,UTF8ToString,stringToUTF8,lengthBytesUTF8 -o ../../chiptune-player/rg-extra.js
+  -sEXPORTED_FUNCTIONS=_malloc,_free,_rgx_kind,_rgx_add_file,_rgx_clear_files,_rgx_open,_rgx_close,_rgx_tracks,_rgx_track,_rgx_set_track,_rgx_render,_rgx_ended,_rgx_info,_rgx_voices,_rgx_voice_name,_rgx_mute,_rgx_str,_rgx_chip_clock,_rgx_chip_type,_rgx_seek,_rgx_rip,_rgx_rip_log,_rgx_notes,_rgx_notes_log,_rgx_solo,_rgx_wdb,_rgx_wdb_len,_rgx_pxt_json,_rgx_pxt_voice,_rgx_xmp_load,_rgx_xmp_json,_rgx_xmp_sample \
+  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP8,HEAP16,HEAPF32,HEAPF64,UTF8ToString,stringToUTF8,lengthBytesUTF8 -o ../../chiptune-player/rg-extra.js
 ls -la ../../chiptune-player/rg-extra.*

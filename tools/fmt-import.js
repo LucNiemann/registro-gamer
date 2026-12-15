@@ -1195,6 +1195,254 @@ var RGFMT_MAKE = function (api) {
     return { vgm: V.out(), info: info, rename: typeof rename !== 'undefined' ? rename : null, spc: typeof spc !== 'undefined' ? spc : null, psx: typeof psx !== 'undefined' ? psx : null, scsp: typeof scsp !== 'undefined' ? scsp : null, nds: typeof nds !== 'undefined' ? nds : null, gba: typeof gba !== 'undefined' ? gba : null };
   }
 
+  // ═════════════ formatos que vêm pelo rg-extra.wasm (motor rgx; só na versão do site) ═════════════
+  // módulos que o libxmp abre (MED, MTM, 669, OKT, STM, ULT, FAR...), Organya, PxTone e os de sintetizador próprio
+  // (HVL/AHX, klystrack). M = o módulo do rg-extra.js já carregado.
+  var EXT_XMPMOD = /^(med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|c67|sfx|mms|m15|nst|emod|rtm|abk|fnk|liq|mgt|coco)$/i;
+  function extDe(name) { return String(name || '').toLowerCase().replace(/^.*\./, ''); }
+  function rgxStr(M, txt) { var n = M.lengthBytesUTF8(txt) + 1, p = M._malloc(n); M.stringToUTF8(txt, p, n); return p; }
+  // efeito do libxmp → letra do Impulse Tracker (os de 0x00 a 0x21 são os do MOD/XM)
+  function xmpFx(cell, t, p) {
+    if (!t && !p) return;
+    if (t <= 0x0F || t === 0x14 || t === 0x1B || t === 0x21) { modFx(cell, t, p, true); return; }
+    var hi = p >> 4, lo = p & 15;
+    switch (t) {
+      case 0xA3: case 0xA2: if (p) { cell.fx = 'A'; cell.p = p; } break;            // S3M/ICE: velocidade
+      case 0xAB: case 0x87: if (p >= 0x20) { cell.fx = 'T'; cell.p = p; } break;     // BPM
+      case 0x7E: if (p) { cell.fx = p < 0x20 ? 'A' : 'T'; cell.p = p; } break;
+      case 0x8E: cell.fx = 'C'; cell.p = p; break;                                     // quebra (hexadecimal)
+      case 0xA4: cell.fx = 'D'; cell.p = p; break;
+      case 0xA0: cell.fx = 'D'; cell.p = (p & 15) << 4; break;
+      case 0xA1: cell.fx = 'D'; cell.p = p & 15; break;
+      case 0xAD: cell.fx = 'D'; cell.p = ((p & 15) << 4) | 0xF; break;              // MED: volume fino
+      case 0xAE: cell.fx = 'D'; cell.p = 0xF0 | (p & 15); break;
+      case 0xAF: cell.fx = 'F'; cell.p = 0xF0 | (p & 15); break;                     // MED: porta fina
+      case 0xB0: cell.fx = 'E'; cell.p = 0xF0 | (p & 15); break;
+      case 0xB3: cell.fx = 'S'; cell.p = 0xE0 | Math.min(15, p); break;              // atraso do padrão
+      case 0xB4: cell.fx = 'J'; cell.p = p; break;
+      case 0xAC: cell.fx = 'U'; cell.p = p; break;
+      case 0x60: cell.fx = 'F'; cell.p = p; break;                                    // 669
+      case 0x61: cell.fx = 'E'; cell.p = p; break;
+      case 0x62: cell.fx = 'G'; cell.p = p; break;
+      case 0x64: cell.fx = 'H'; cell.p = p; break;
+      case 0x70: case 0x71: case 0x72: if (p) { cell.fx = 'J'; cell.p = p; } break;  // OKT: arpejos
+      case 0x8F: case 0x8D: break;
+    }
+  }
+  function parseXmpMod(M, b, name) {
+    var pd = M._malloc(b.length); M.HEAPU8.set(b, pd);
+    var ok = M._rgx_xmp_load(pd, b.length); M._free(pd);
+    if (ok) return null;
+    var J = JSON.parse(M.UTF8ToString(M._rgx_xmp_json()));
+    var ext = extDe(name).toUpperCase(), chip = ext || 'MOD', B = new Builder(ext || 'MOD'), nch = J.chn;
+    var pats = J.pats.map(function (P) {
+      var rows = P[0], data = [];
+      for (var r = 0; r < rows; r++) {
+        var rowc = [];
+        for (var c = 0; c < nch; c++) {
+          var tr = J.trks[P[1 + c]], o = r * 7, cell = {};
+          if (tr && o + 6 < tr.length) {
+            var nt = tr[o], ins = tr[o + 1], vol = tr[o + 2];
+            if (nt === 0x81 || nt === 0x83) cell.n = 255; else if (nt === 0x82) cell.n = 254; else if (nt > 0 && nt < 0x80) cell.n = nt - 1;
+            if (ins) cell.i = ins;
+            if (vol) cell.v = Math.min(64, vol - 1);
+            xmpFx(cell, tr[o + 5], tr[o + 6]); xmpFx(cell, tr[o + 3], tr[o + 4]);
+          }
+          rowc.push(cell);
+        }
+        data.push(rowc);
+      }
+      return { rows: rows, data: data };
+    });
+    var cache = {};
+    function amostra(sid) {
+      if (cache[sid] !== undefined) return cache[sid];
+      var sm = J.smp[sid], ptr = M._rgx_xmp_sample(sid);
+      if (!sm || !ptr || sm.len < 2) return (cache[sid] = null);
+      var w16 = sm.flg & 1, d = new Float32Array(sm.len), k;
+      if (w16) { var h = new Int16Array(M.HEAPU8.buffer.slice(ptr, ptr + sm.len * 2)); for (k = 0; k < sm.len; k++) d[k] = h[k] / 32768; }
+      else { var h8 = M.HEAP8; for (k = 0; k < sm.len; k++) d[k] = h8[ptr + k] / 128; }
+      var lp = -1;
+      if ((sm.flg & 2) && sm.lpe > sm.lps + 1 && sm.lpe <= sm.len) {
+        if (sm.flg & 4) { var u = unrollPingPong(d, sm.lps, sm.lpe); d = u.data; lp = u.loop; } else { d = d.subarray(0, sm.lpe); lp = sm.lps; }
+      }
+      return (cache[sid] = { d: d, loop: lp, name: sm.name });
+    }
+    var S = { fmt: ext.toLowerCase(), chip: chip, nch: nch, orders: J.ord, pats: pats, speed: J.spd || 6, tempo: J.bpm || 125, linear: !!J.linear,
+      pan: J.pan.map(function (x) { return Math.round(x * 127 / 255); }),
+      smp: function (ins, n) {
+        var I = J.ins[(ins || 0) - 1]; if (!I || !I.sub.length) return null;
+        var key = n == null ? 60 : Math.max(0, Math.min(120, Math.round(n))), mi = I.map[key * 2], mx = I.map[key * 2 + 1] || 0;
+        if (mi == null || mi === 0xFF || mi >= I.sub.length) mi = 0;
+        var sub = I.sub[mi], sid = sub[4], a = amostra(sid); if (!a) return null;
+        var base = 60 - sub[2] - sub[3] / 128;
+        var tb = pcmTimbre(B, chip, 'i' + ins + 's' + sid, a.d, 8363, a.loop, base, a.name || I.name || ('Instrumento ' + ins), null, n != null ? n : 0);
+        return { tb: tb, sm: { refRate: 8363, len: a.d.length, loop: a.loop }, base: base, vol: sub[0], pan: sub[1] >= 0 ? Math.round(sub[1] * 127 / 255) : null, rel: mx };
+      } };
+    var r = runTracker(S, B);
+    fixChans(B);
+    return B.finish({ title: J.title, system: J.type }, [chip + ' · ' + nch + ' ch'], r.total, r.loopAt);
+  }
+
+  // notas soltas (Organya, PxTone, HVL, klystrack) → resultado do Studio
+  function notaOn(B, chip, ch, lbl, at, n, v, pan, tb) {
+    B.chan(ch, chip, lbl, 'psg');
+    B.REC.push({ c: ch, t: Math.round(at), k: 'on', n: n, v: Math.max(0, Math.min(1, v)), pan: pan == null ? 64 : pan, tb: tb });
+  }
+  function notaOff(B, ch, at) { B.REC.push({ c: ch, t: Math.round(at), k: 'off' }); }
+  function i32(b, o) { return u32(b, o) | 0; }
+
+  // Organya (Cave Story): 8 trilhas de melodia (ondas de 256 pontos do banco) e 8 de bateria (amostras do banco)
+  function parseOrg(M, b) {
+    if (b.length < 114 || tag(b, 0, 5) !== 'Org-0') return null;
+    var wdb = M.HEAPU8.slice(M._rgx_wdb(), M._rgx_wdb() + M._rgx_wdb_len());
+    var wait = u16(b, 6), ls = i32(b, 10), le = i32(b, 14), o = 18, tr = [], i, k;
+    for (i = 0; i < 16; i++, o += 6) tr.push({ freq: u16(b, o), wave: b[o + 2], pipi: b[o + 3], n: u16(b, o + 4) });
+    var drums = [], dp = 100 * 256;
+    while (dp + 4 <= wdb.length && drums.length < 64) { var dl = u32(wdb, dp); dp += 4; drums.push({ off: dp, len: dl }); dp += dl; }
+    var B = new Builder('ORG'), chip = 'Organya', tbs = {}, tick = wait / 1000 * SR, total = Math.max(1, le) * tick;
+    function timbre(t, isDrum) {
+      var key = (isDrum ? 'd' : 'w') + t.wave;
+      if (tbs[key]) return tbs[key];
+      var d, rate, base = 60, loop;
+      if (!isDrum) { d = new Float32Array(256); for (k = 0; k < 256; k++) d[k] = s8(wdb[t.wave * 256 + k]) / 128; rate = 256 * 261.6256; loop = 0; }
+      else {
+        var dr = drums[t.wave]; if (!dr || !dr.len) return null;
+        d = new Float32Array(dr.len); for (k = 0; k < dr.len; k++) d[k] = (wdb[dr.off + k] - 128) / 128; rate = 22050; loop = -1;
+      }
+      return (tbs[key] = { tb: pcmTimbre(B, chip, key, d, rate, loop, base, (isDrum ? 'Bateria ' : 'Onda ') + t.wave, null, 60), len: d.length, rate: rate });
+    }
+    for (i = 0; i < 16; i++) {
+      var t = tr[i], n = t.n, pos = [], keys = [], lens = [], vols = [], pans = [], isDrum = i >= 8;
+      for (k = 0; k < n; k++) pos.push(i32(b, o + k * 4)); o += n * 4;
+      for (k = 0; k < n; k++) keys.push(b[o + k]); o += n;
+      for (k = 0; k < n; k++) lens.push(b[o + k]); o += n;
+      for (k = 0; k < n; k++) vols.push(b[o + k]); o += n;
+      for (k = 0; k < n; k++) pans.push(b[o + k]); o += n;
+      if (!n) continue;
+      var ch = chip + ' · ' + (isDrum ? 'Bateria ' + (i - 7) : 'Melodia ' + (i + 1)), lbl = isDrum ? 'Bateria ' + (i - 7) : 'Melodia ' + (i + 1);
+      var T = timbre(t, isDrum); if (!T) continue;
+      var vol = 200, pan = 6, fimAt = -1, tocando = false;
+      for (k = 0; k < n; k++) {
+        var at = pos[k] * tick;
+        if (vols[k] !== 255) vol = vols[k];
+        if (pans[k] !== 255) pan = pans[k];
+        if (tocando && fimAt <= at) { notaOff(B, ch, fimAt); tocando = false; }
+        var g = Math.pow(10, (vol - 255) * 8 / 2000);
+        if (keys[k] !== 255) {
+          if (tocando) notaOff(B, ch, at);
+          var nn = isDrum ? 60 + 12 * Math.log((keys[k] * 800 + 100) / 22050) / Math.LN2 : keys[k] + 24;
+          notaOn(B, chip, ch, lbl, at, nn, g, Math.round(Math.max(0, Math.min(12, pan)) / 12 * 127), T.tb);
+          tocando = true;
+          fimAt = isDrum ? at + T.len / ((keys[k] * 800 + 100) || 1) * SR : at + Math.max(1, lens[k]) * tick;
+        } else if (tocando) B.REC.push({ c: ch, t: Math.round(at), k: 'vol', v: g });
+      }
+      if (tocando) notaOff(B, ch, Math.min(fimAt, total));
+    }
+    fixChans(B);
+    return B.finish({ title: '', system: 'Organya (Cave Story)' }, [chip + ' · 16 ch'], total, ls >= 0 && ls < le ? ls * tick : -1);
+  }
+
+  // PxTone: os eventos do arquivo (notas, alturas, volumes) e as vozes já prontas pelo libpxtone
+  function parsePxt(M, b, name) {
+    var nm = rgxStr(M, name || 'musica.ptcop'), pd = M._malloc(b.length); M.HEAPU8.set(b, pd);
+    var r = M._rgx_open(nm, pd, b.length, 44100); M._free(nm); M._free(pd);
+    if (r) return null;
+    var J = JSON.parse(M.UTF8ToString(M._rgx_pxt_json()));
+    var B = new Builder('PTCOP'), chip = 'PxTone', tbs = [], k;
+    var clk = function (c) { return c / Math.max(1, J.beatClock) * 60 / Math.max(1, J.tempo) * SR; };
+    J.woices.forEach(function (w, i) {
+      var p = M._rgx_pxt_voice(i); if (!p || w.len < 2) return;
+      var h = new Int16Array(M.HEAPU8.buffer.slice(p, p + w.len * 4)), d = new Float32Array(w.len);
+      for (k = 0; k < w.len; k++) d[k] = (h[2 * k] + h[2 * k + 1]) / 65536;
+      var onda = w.type === 0 || w.type === 1, loop = onda || (w.flags & 1) ? 0 : -1;
+      var base = w.key / 256 - 24 - 12 * Math.log(Math.max(0.01, w.tuning || 1)) / Math.LN2;
+      tbs[i] = { tb: pcmTimbre(B, chip, 'w' + i, d, 44100, loop, base, w.name || ('Voz ' + (i + 1)), null, 60), base: base };
+    });
+    var U = J.units.map(function () { return { key: 0x6000, vel: 104, vol: 104, pan: 64, voz: 0, fim: -1 }; });
+    var E = J.events, total = 0;
+    for (k = 0; k + 3 < E.length; k += 4) {
+      var c = E[k], u = E[k + 1], kind = E[k + 2], v = E[k + 3], st = U[u]; if (!st) continue;
+      var at = clk(c), ch = chip + ' · ' + (J.units[u] || ('Unidade ' + (u + 1))), lbl = J.units[u] || ('Unidade ' + (u + 1));
+      if (st.fim >= 0 && st.fim <= at) { notaOff(B, ch, st.fim); st.fim = -1; }
+      if (kind === 1) {   // nota (valor = duração em clocks)
+        var T = tbs[st.voz]; if (!T) continue;
+        if (st.fim >= 0) notaOff(B, ch, at);
+        notaOn(B, chip, ch, lbl, at, st.key / 256 - 24, st.vel / 128 * st.vol / 128, Math.round(st.pan * 127 / 128), T.tb);
+        st.fim = clk(c + v); total = Math.max(total, st.fim);
+      } else if (kind === 2) { st.key = v; if (st.fim > at) B.REC.push({ c: ch, t: Math.round(at), k: 'pitch', n: v / 256 - 24 }); }
+      else if (kind === 3) st.pan = v;
+      else if (kind === 4) st.vel = v;
+      else if (kind === 5) { st.vol = v; if (st.fim > at) B.REC.push({ c: ch, t: Math.round(at), k: 'vol', v: st.vel / 128 * v / 128 }); }
+      else if (kind === 12) st.voz = v;
+    }
+    U.forEach(function (st, u) { if (st.fim >= 0) notaOff(B, chip + ' · ' + (J.units[u] || ('Unidade ' + (u + 1))), st.fim); });
+    var meas = J.beatNum * J.beatClock, fimC = (J.lastMeas || J.measNum) * meas;
+    if (fimC > 0) total = clk(fimC);
+    fixChans(B);
+    return B.finish({ title: M.UTF8ToString(M._rgx_str(0)), system: 'PxTone Collage' }, [chip + ' · ' + J.units.length + ' ch'], total, J.repeatMeas > 0 ? clk(J.repeatMeas * meas) : -1);
+  }
+
+  // HVL/AHX e klystrack: o tocador conta as notas; cada instrumento vira a amostra da 1ª vez que tocou (o canal tocando
+  // sozinho, até a nota seguinte, no máximo 2 s) — o timbre é o de verdade, mas fica "parado" nas outras notas
+  function parseSynth(M, b, name) {
+    var nm = rgxStr(M, name || 'musica'), pd = M._malloc(b.length); M.HEAPU8.set(b, pd);
+    var r = M._rgx_open(nm, pd, b.length, 44100); M._free(nm); M._free(pd);
+    if (r) return null;
+    var ip = M._rgx_info(0) >> 3, h = M.HEAPF64, dur = h[ip + 3] > 0 ? h[ip + 1] + h[ip + 2] : h[ip];
+    var secs = Math.min(300, dur > 0 ? dur / 1000 : 180), cnt = M._rgx_notes(0, secs);
+    var L = new Float64Array(M.HEAPF64.buffer, M._rgx_notes_log(), cnt * 4).slice();
+    var kt = /\.kt$/i.test(name || ''), chip = kt ? 'klystrack' : 'HivelyTracker', B = new Builder(kt ? 'KT' : 'HVL'), off = kt ? 12 : 23;
+    var notas = [], ult = {}, k;
+    for (k = 0; k < cnt; k++) {
+      var ch = L[k * 4 + 1], ins = L[k * 4 + 3] || ult[ch] || 0; ult[ch] = ins;
+      notas.push({ t: L[k * 4], ch: ch, n: L[k * 4 + 2] + off, ins: ins });
+    }
+    // o fim de cada nota: a próxima do mesmo canal
+    var porCanal = {};
+    notas.forEach(function (x) { (porCanal[x.ch] = porCanal[x.ch] || []).push(x); });
+    Object.keys(porCanal).forEach(function (c) { var l = porCanal[c]; for (var i = 0; i < l.length; i++) l[i].fim = i + 1 < l.length ? l[i + 1].t : secs; });
+    // primeira vez de cada instrumento
+    var prim = {};
+    notas.forEach(function (x) { if (!prim[x.ins]) prim[x.ins] = x; });
+    var pedidos = {};
+    Object.keys(prim).forEach(function (ins) { var x = prim[ins]; (pedidos[x.ch] = pedidos[x.ch] || []).push(x); });
+    var tbs = {};
+    Object.keys(pedidos).forEach(function (c) {
+      var l = pedidos[c].sort(function (a, z) { return a.t - z.t; }), segs = [], tot = 0;
+      l.forEach(function (x) { var a = x.t, z = Math.min(x.fim, x.t + 2); if (z - a < 0.05) z = a + 0.05; segs.push(a, z); x.ns = Math.round((z - a) * 44100); tot += x.ns + 2; });
+      var sp = M._malloc(segs.length * 8), op = M._malloc(tot * 4);
+      M.HEAPF64.set(segs, sp >> 3);
+      M._rgx_solo(0, +c, sp, l.length, op);
+      var all = M.HEAPF32.slice(op >> 2, (op >> 2) + tot), pos = 0;
+      M._free(sp); M._free(op);
+      l.forEach(function (x) {
+        var d = all.slice(pos, pos + x.ns); pos += x.ns;
+        var pk = 0; for (var i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+        if (pk > 0.0001) for (var j = 0; j < d.length; j++) d[j] /= pk;
+        tbs[x.ins] = { tb: pcmTimbre(B, chip, 'i' + x.ins, d, 44100, -1, x.n, 'Instrumento ' + x.ins, null, x.n), pk: pk };
+      });
+    });
+    notas.forEach(function (x) {
+      var T = tbs[x.ins]; if (!T) return;
+      var ch = chip + ' · Canal ' + (x.ch + 1);
+      notaOn(B, chip, ch, 'Canal ' + (x.ch + 1), x.t * SR, x.n, Math.min(1, T.pk * 1.5 + 0.2), 64, T.tb);
+      notaOff(B, ch, x.fim * SR);
+    });
+    fixChans(B);
+    return B.finish({ title: M.UTF8ToString(M._rgx_str(0)), system: M.UTF8ToString(M._rgx_str(2)) }, [chip + ' · ' + Object.keys(porCanal).length + ' ch'], Math.round(secs * SR), h[ip + 3] > 0 && dur > 0 ? Math.round(h[ip + 1] / 1000 * SR) : -1);
+  }
+
+  // entrada única: o arquivo e o rg-extra.js carregado
+  function fromRgx(M, b, name) {
+    var e = extDe(name);
+    if (EXT_XMPMOD.test(e)) return parseXmpMod(M, b, name);
+    if (e === 'org') return parseOrg(M, b);
+    if (e === 'ptcop' || e === 'pttune') return parsePxt(M, b, name);
+    if (/^(hvl|ahx|thx|kt)$/.test(e)) return parseSynth(M, b, name);
+    return null;
+  }
+
   function parse(b, opts) {
     var f = detect(b, opts && opts.name);
     if (f === 'mod') return parseMOD(b, false);
@@ -1205,5 +1453,5 @@ var RGFMT_MAKE = function (api) {
     if (f === 'mid') return parseMID(b, opts);
     return null;
   }
-  return { detect: detect, parse: parse, s98toVGM: s98toVGM, parseSF2: parseSF2, ripKind: ripKind, ripToVGM: ripToVGM, psfInfo: psfInfo, psfLoad: psfLoad, psfSecs: psfSecs, ndsImage: ndsImage, gbaImage: gbaImage };
+  return { detect: detect, parse: parse, fromRgx: fromRgx, EXT_XMPMOD: EXT_XMPMOD, s98toVGM: s98toVGM, parseSF2: parseSF2, ripKind: ripKind, ripToVGM: ripToVGM, psfInfo: psfInfo, psfLoad: psfLoad, psfSecs: psfSecs, ndsImage: ndsImage, gbaImage: gbaImage };
 };
