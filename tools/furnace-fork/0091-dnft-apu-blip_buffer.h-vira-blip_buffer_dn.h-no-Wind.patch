@@ -1,0 +1,32 @@
+From a57855dd757ea7f8b08a72cb113b8b1a5b8c89c8 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:13:57 -0300
+Subject: [PATCH] dnft-apu: blip_buffer.h vira blip_buffer_dn.h (no Windows o
+ nome batia com Blip_Buffer.h)
+
+---
+ extern/dnft-apu/Source/APU/Mixer.h                              | 2 +-
+ .../Source/Blip_Buffer/{blip_buffer.h => blip_buffer_dn.h}      | 0
+ 2 files changed, 1 insertion(+), 1 deletion(-)
+ rename extern/dnft-apu/Source/Blip_Buffer/{blip_buffer.h => blip_buffer_dn.h} (100%)
+
+diff --git a/extern/dnft-apu/Source/APU/Mixer.h b/extern/dnft-apu/Source/APU/Mixer.h
+index ae7c8a3..d86d2d1 100644
+--- a/extern/dnft-apu/Source/APU/Mixer.h
++++ b/extern/dnft-apu/Source/APU/Mixer.h
+@@ -23,7 +23,7 @@
+ 
+ #include "Types.h"
+ #include "../Common.h"
+-#include "../Blip_Buffer/blip_buffer.h"
++#include "../Blip_Buffer/blip_buffer_dn.h"   /* RG: nome diferente do Blip_Buffer.h (o Windows não separa maiúsculas) */
+ 
+ #include <vector>		// !! !!
+ #include <string>		// !! !!
+diff --git a/extern/dnft-apu/Source/Blip_Buffer/blip_buffer.h b/extern/dnft-apu/Source/Blip_Buffer/blip_buffer_dn.h
+similarity index 100%
+rename from extern/dnft-apu/Source/Blip_Buffer/blip_buffer.h
+rename to extern/dnft-apu/Source/Blip_Buffer/blip_buffer_dn.h
+-- 
+2.43.0
+
