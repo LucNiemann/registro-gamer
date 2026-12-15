@@ -435,9 +435,9 @@
     // Arquivos avulsos ou uma pasta inteira (com subpastas). No Chrome/Edge a lista fica guardada (s\u00f3 nomes
     // e a permiss\u00e3o de abrir de novo); onde o navegador n\u00e3o deixa (celulares), vale enquanto a p\u00e1gina estiver aberta.
     var CT_LNAME='\u0001local', CT_LURL='https://rg-local.invalid/', CT_LSEP='\uff5c';
-    var CT_LIB=/\.(gsflib|psflib|psf2lib|2sflib|usflib|ssflib|dsflib|snsflib|qsflib)$/i;
-    // programa: o motor nativo tamb\u00e9m toca QSF (Capcom QSound), que o player do site ainda n\u00e3o toca
-    try{ if(window.__TAURI__||(window.top&&window.top.__TAURI__)) AUDIO=new RegExp(AUDIO.source.replace('(vgm|','(qsf|miniqsf|vgm|'),'i'); }catch(e){}
+    var CT_LIB=/\.(gsflib|psflib|psf2lib|2sflib|usflib|ssflib|dsflib|snsflib|qsflib|ncsflib)$/i;
+    // programa: o motor nativo tamb\u00e9m toca QSF (Capcom QSound) e NCSF (Nintendo DS), que o player do site ainda n\u00e3o toca
+    try{ if(window.__TAURI__||(window.top&&window.top.__TAURI__)) AUDIO=new RegExp(AUDIO.source.replace('(vgm|','(qsf|miniqsf|ncsf|minincsf|vgm|'),'i'); }catch(e){}
     var CT_LOCAL={type:'dir',name:CT_LNAME,path:'local:',children:[]};
     var ctLockRetry=-1;
     var ctLocal=(function(){
@@ -2133,7 +2133,7 @@
         function rgPruneDup(nodes){
           // quando h\u00e1 um m\u00f3dulo de tracker e um chiptune com o mesmo nome na mesma pasta (ex.: .ftm e .nsf), fica s\u00f3 o chiptune
           var MOD={ftm:1,'0cc':1,dnm:1,fur:1,dmf:1,ftp:1,it:1,xm:1,s3m:1,mod:1,mptm:1,tfe:1,tfm:1,eft:1,vge:1,btm:1,fc:1,ahx:1,hvl:1};
-          var CHIP={nsf:1,nsfe:1,vgm:1,vgz:1,spc:1,gbs:1,sid:1,hes:1,kss:1,ay:1,sap:1,gym:1,nsf2:1,snsf:1,minisnsf:1,ssf:1,minissf:1,gsf:1,minigsf:1,psf:1,minipsf:1,'2sf':1,mini2sf:1,usf:1,miniusf:1,qsf:1,miniqsf:1};
+          var CHIP={nsf:1,nsfe:1,vgm:1,vgz:1,spc:1,gbs:1,sid:1,hes:1,kss:1,ay:1,sap:1,gym:1,nsf2:1,snsf:1,minisnsf:1,ssf:1,minissf:1,gsf:1,minigsf:1,psf:1,minipsf:1,'2sf':1,mini2sf:1,usf:1,miniusf:1,qsf:1,miniqsf:1,ncsf:1,minincsf:1};
           if(!nodes||!nodes.length) return nodes;
           var chips={};
           for(var i=0;i<nodes.length;i++){ var n=nodes[i]; if(n.type!=='file') continue; var m=/^(.*)\.([^.]+)$/.exec(n.name); if(m&&CHIP[m[2].toLowerCase()]) chips[m[1].toLowerCase()]=1; }

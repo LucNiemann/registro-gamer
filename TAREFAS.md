@@ -81,6 +81,7 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - [x] Furnace (.fur e módulos de tracker) — fork compilado como biblioteca (rgfurnace).
 - [x] 2SF nativo (vio2sf, aceita rips com estado salvo; testado com Phoenix Wright) — 2026-12-15.
 - [x] QSF nativo (Highly Quixotic) — 2026-12-15; sem arquivo de teste ainda (o site não toca QSF; só o programa).
+- [x] NCSF nativo (SSEQPlayer do in_xsf) — 2026-12-15; testado só com um SDAT feito com o ndspy (não há NCSF no acervo).
 - [ ] PSF2, USF (lazyusf2 trava), AHX, OpenMPT.
 
 ### Depois
@@ -101,7 +102,7 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 
 ## 4. Ideias vindas da comparação com o WACUP (2026-12-15)
 - [ ] Biblioteca local: indexar as pastas do computador (jogo, sistema, compositor, faixas), busca e ordenação, contagem de vezes tocadas, favoritas.
-- [ ] Formatos nativos que o WACUP tem e o programa ainda não: NCSF (DS), USF, PSF2. (2SF e QSF feitos em 2026-12-15.)
+- [ ] Formatos nativos que o WACUP tem e o programa ainda não: USF, PSF2. (2SF, QSF e NCSF feitos em 2026-12-15.)
 - [ ] Opções por formato, estilo in_vgm: núcleo de emulação por chip, pan por canal, número de voltas do loop por formato.
 - [ ] Playlists: exportar/importar .m3u no formato do Winamp (com subfaixa: `arquivo.nsf::NSF,3,Título,2:30,,5`) e .pls; fila "tocar em seguida".
 - [ ] Janela: modo mini, sempre no topo, minimizar para a bandeja (perto do relógio).
