@@ -66,6 +66,9 @@
     else if (d.type === 'ms-state') { midia.playing = d.state === 'playing'; midiaManda(); }
   });
   N.volume = function (v) { N.vol = v; cmd({ op: 'volume', level: v }).catch(function () {}); };
+  // velocidade e tom: o motor nativo faz o mesmo WSOLA + reamostragem do rg-worklet.js (src-tauri/src/tempo.rs)
+  N.vel = 1;
+  N.tempo = function (speed, semis) { N.vel = +speed || 1; N.tempoArgs = { speed: N.vel, semis: +semis || 0 }; cmd({ op: 'tempo', speed: N.vel, semis: +semis || 0 }).catch(function () {}); };
   N.setEq = function (on, pre, bands) { N.eq = { on: on, pre: pre, bands: bands }; cmd({ op: 'eq', on: !!on, pre: +pre || 0, bands: bands || [] }).catch(function () {}); };
 
   // o motor nativo com a mesma cara dos motores do rg-player.js (só que kind 'native': ele mesmo toca)
@@ -98,11 +101,12 @@
           eng._pos = 0; eng._at = performance.now(); eng._fim = false; eng._pausado = false;
           cmd({ op: 'volume', level: N.vol });
           if (N.eq) cmd({ op: 'eq', on: !!N.eq.on, pre: +N.eq.pre || 0, bands: N.eq.bands || [] });
+          if (N.tempoArgs) cmd({ op: 'tempo', speed: N.tempoArgs.speed, semis: N.tempoArgs.semis });
         });
       },
       posMs: function () {
         if (eng._pausado || eng._fim || !eng._at) return eng._pos;
-        var p = eng._pos + (performance.now() - eng._at);
+        var p = eng._pos + (performance.now() - eng._at) * (N.vel || 1);
         return eng._dur > 0 ? Math.min(p, eng._dur) : p;
       },
       // a mesma conta do player web, a partir do que o motor informou com 1 volta

@@ -14,13 +14,15 @@ mkdir -p "$D/player/icones" "$D/player/soundfonts" "$D/player/art" "$D/gadget"
 for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-audiodec.js rg-audiodec.wasm \
          rg-furnace.js rg-furnace.wasm furnace.js furnace.wasm rg-ssf.js rg-ssf.wasm rg-snsf.js rg-snsf.wasm \
          rg-qsf.js rg-qsf.wasm rg-ncsf.js rg-ncsf.wasm rg-extra.js rg-extra.wasm \
-         rg-scope-worker.js rg-nativo.js libopenmpt.js scriptprocessor_player.min.js ahx.js asap.js \
+         rg-scope-worker.js rg-nativo.js rg-recursos.js libopenmpt.js scriptprocessor_player.min.js ahx.js asap.js \
          backend_ds.js 2sf.wasm backend_gsf.js gsf.wasm backend_n64.js n64.wasm backend_nez.js nez.wasm backend_psx.js psx.wasm \
          chiptunes-index.json subfaixas.json playlists-fixas.json loops.json ganhos.json \
          LICENCAS.txt COPYING.txt LICENSE-chiptune3.txt icones/player.svg soundfonts/gmgsx-plus.sf2; do
   cp "$P/$f" "$D/player/$f"
 done
 cp "$P"/art/* "$D/player/art/"
+# visualização MilkDrop (Butterchurn, MIT)
+mkdir -p "$D/player/milkdrop"; cp "$P"/milkdrop/* "$D/player/milkdrop/"
 # conversor de áudio (MP3, M4A, OGG, Opus, FLAC, WAV, AIFF): também funciona sem internet no programa
 mkdir -p "$D/player/enc"; cp "$P/audio.html" "$P/rg-skins.js" "$D/player/"; cp "$P"/enc/* "$D/player/enc/"
 # o programa para Android usa a interface do gadget do celular

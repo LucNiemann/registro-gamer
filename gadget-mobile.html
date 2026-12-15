@@ -1735,6 +1735,7 @@
     };
     return V;
   }
+    var CT_PLAYER_VERSAO=28;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
     var ctV=rgVisMake(), ctVfSub='bars';
     try{var _sv=localStorage.getItem('rgVisModo');if(_sv==='notes')ctVfSub=_sv;}catch(e){}
     var ctVf={on:false,modo:'osc',info:{n:0},dados:null,ativos:null,vivo:[],pico:[],vis:null,ult:null};
@@ -2234,8 +2235,14 @@
       });
       return {nome:nome,faixas:out};
     };
+    // uma lista qualquer (favoritas, mais tocadas...) como .m3u
+    S.exportItems=function(nome,items){ baixaM3u(nome,items.map(slim)); };
     S.exportFile=function(id){
       var p=any(id); if(!p) return;
+      baixaM3u(p.name,p.items);
+    };
+    function baixaM3u(nome,itens){
+      var p={name:nome,items:itens};
       var body=S.toM3u(p.name,p.items);
       var a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob([body],{type:'audio/x-mpegurl'}));
@@ -2716,8 +2723,11 @@
 
     // \u2500\u2500 sele\u00e7\u00e3o \u2500\u2500
     function ctSelActive(){ return ctMode==='playlists'&&ctPlView!==null; }
-    function ctViewFixed(){ return ctStore.isFixed(ctPlView); }
-    function ctViewItems(){ return ctPlView==='queue'?ctPlaylist.map(ctToPl):((ctStore.get(ctPlView)||{}).items||[]); }
+    function ctViewFixed(){ return ctStore.isFixed(ctPlView)||/^auto:/.test(String(ctPlView)); }
+    function ctViewItems(){ return ctPlView==='queue'?ctPlaylist.map(ctToPl):/^auto:/.test(String(ctPlView))?ctAutoItens(ctPlView):((ctStore.get(ctPlView)||{}).items||[]); }
+    // playlists autom\u00e1ticas (rg-recursos.js): favoritas, mais tocadas e tocadas recentemente
+    function ctAutoItens(v){ if(!ctRGX) return []; return v==='auto:fav'?ctRGX.fav.lista():v==='auto:top'?ctRGX.fav.mais(100):ctRGX.fav.recentes(100); }
+    function ctAutoNome(v){ return v==='auto:fav'?rgT('Favoritas','Favorites'):v==='auto:top'?rgT('Mais tocadas','Most played'):rgT('Tocadas recentemente','Recently played'); }
     function ctSelItems(){ var a=ctViewItems(); return ctSelM.list().map(function(i){ return a[i]; }).filter(Boolean); }
     function ctSelPlay(i){ if(ctPlView==='queue') ctPlayIdx(i); else { var p=ctStore.get(ctPlView); if(p&&p.items.length) ctPlayItems(p.items,i); } }
     function ctTakeSnap(){ if(ctUndo) return; ctUndo={view:ctPlView,items:ctPlView==='queue'?ctPlaylist.slice():((ctStore.get(ctPlView)||{}).items||[]).slice()}; }
@@ -2787,9 +2797,10 @@
       if(ctMode!=='playlists'){ ctSelM.reset(); ctSelView=undefined; return; }
       if(ctSelView!==ctPlView){ ctSelM.reset(); ctSelView=ctPlView; ctUndo=null; }
       ctNormalBar=null;
-      var pl=ctPlView&&ctPlView!=='queue'?ctStore.get(ctPlView):null;
-      if(ctPlView&&ctPlView!=='queue'&&!pl) ctPlView=null;
-      ctPlCrumb(ctPlView===null?null:(ctPlView==='queue'?rgT('Tocando agora','Now playing'):pl.name));
+      var auto=/^auto:/.test(String(ctPlView));
+      var pl=ctPlView&&ctPlView!=='queue'&&!auto?ctStore.get(ctPlView):null;
+      if(ctPlView&&ctPlView!=='queue'&&!auto&&!pl) ctPlView=null;
+      ctPlCrumb(ctPlView===null?null:(ctPlView==='queue'?rgT('Tocando agora','Now playing'):auto?ctAutoNome(ctPlView):pl.name));
       var nb=cg('ct-nav-back'); if(nb) nb.classList.toggle('show',ctPlView!==null);
       cg('ct-empty').style.display='none'; var ld=cg('ct-loading'); if(ld) ld.style.display='none';
       ctListEl.innerHTML='';
@@ -2797,6 +2808,11 @@
         var lq=ctPlRow('\u25b6',rgT('Tocando agora','Now playing')+(ctPlaylist.length?' ('+ctPlaylist.length+')':''));
         lq.querySelector('.ct-ic').style.color='#39ff14';
         lq.addEventListener('click',function(){ ctPlOpen('queue'); }); ctListEl.appendChild(lq);
+        if(ctRGX) [['auto:fav','\u2605'],['auto:top','\u265b'],['auto:rec','\u27f2']].forEach(function(a){
+          var n=ctAutoItens(a[0]).length; if(!n&&a[0]!=='auto:fav') return;
+          var ra=ctPlRow(a[1],ctAutoNome(a[0])+' ('+n+')'); if(a[0]==='auto:fav') ra.querySelector('.ct-ic').style.color='#ffd23a';
+          ra.addEventListener('click',function(){ ctPlOpen(a[0]); }); ctListEl.appendChild(ra);
+        });
         ctStore.all().forEach(function(p){
           var r=ctPlRow(p.fixed?'&#128204;':'\u2605',p.name+' ('+p.count+')');
           r.addEventListener('click',function(){ ctPlOpen(p.id); });
@@ -2814,7 +2830,8 @@
       }
       if(ctPlView==='queue'){
         ctNormalBar=function(){ return ctBar([
-          [rgT('&#128190; Salvar como playlist','&#128190; Save as playlist'),function(){ if(!ctPlaylist.length) return; var n=prompt(rgT('Nome da playlist:','Playlist name:'),rgT('Minha playlist','My playlist')); if(n){ ctStore.create(n,ctPlaylist.map(ctToPl)); ctAddMenu.toast('Playlist "'+n+rgT('" criada','" created')); } }]
+          [rgT('&#128190; Salvar como playlist','&#128190; Save as playlist'),function(){ if(!ctPlaylist.length) return; var n=prompt(rgT('Nome da playlist:','Playlist name:'),rgT('Minha playlist','My playlist')); if(n){ ctStore.create(n,ctPlaylist.map(ctToPl)); ctAddMenu.toast('Playlist "'+n+rgT('" criada','" created')); } }],
+          [rgT('&#8645; Organizar','&#8645; Organize'),function(){ if(!ctRGX||ctPlaylist.length<2) return; var por={}; ctPlaylist.forEach(function(x){ por[ctKey(x)]=x; }); ctRGX.menuOrdenar(document.activeElement,ctPlaylist.map(ctToPl),function(n){ var cur=ctPlaylist[ctPos]; ctPlaylist=n.map(function(x){ return por[(x.path||'')+(x.sub!=null?'#'+x.sub:'')]||ctFromPl(x); }); ctPos=Math.max(0,ctPlaylist.indexOf(cur)); ctShuffleOrder=[]; ctPlRender(); }); }]
         ],'ct-mainbar'); };
         ctListEl.appendChild(ctSelM.count()?ctSelBar():ctNormalBar());
         if(!ctPlaylist.length){ var em=ctPlRow('',rgT('A fila est\u00e1 vazia','The queue is empty')); em.style.cursor='default'; ctListEl.appendChild(em); }
@@ -2822,6 +2839,22 @@
           var r=ctPlTrackRow(it,i===ctPos?'\u25b6':'\u266a',i); r.setAttribute('data-qpos',i); r.removeAttribute('data-key');
           ctActs(r,[['&#8593;',rgT('Subir','Move up'),function(){ ctQMoveOne(i,-1); ctPlRender(); }],['&#8595;',rgT('Descer','Move down'),function(){ ctQMoveOne(i,1); ctPlRender(); }],
             ['&#43;',rgT('Adicionar a uma playlist','Add to a playlist'),function(b){ ctAddMenu.open(b,[ctToPl(it)]); }],['&#215;',rgT('Tirar da fila','Remove from queue'),function(){ ctQRemove([i]); ctPlRender(); }]]);
+          ctListEl.appendChild(r);
+        });
+      } else if(auto){
+        var av=ctPlView, ai=ctAutoItens(av), an=ctAutoNome(av);
+        ctNormalBar=function(){ return ctBar([
+          [rgT('&#9654; Tocar','&#9654; Play'),function(){ var x=ctAutoItens(av); if(x.length) ctPlayItems(x,0); }],
+          [rgT('&#128203; Copiar para minhas playlists','&#128203; Copy to my playlists'),function(){ var x=ctAutoItens(av); if(!x.length) return; var id=ctStore.create(an,x); ctAddMenu.toast(rgT('C\u00f3pia criada em suas playlists','Copy created in your playlists')); if(id){ ctPlView=id; ctPlRender(); } }],
+          [rgT('&#128190; Salvar arquivo','&#128190; Save file'),function(){ var x=ctAutoItens(av); if(x.length) ctStore.exportItems(an,x); }]
+        ],'ct-mainbar'); };
+        ctListEl.appendChild(ctSelM.count()?ctSelBar():ctNormalBar());
+        if(!ai.length){ var ea=ctPlRow('',av==='auto:fav'?rgT('Nenhuma favorita ainda \u2014 toque na \u2605 da m\u00fasica que est\u00e1 tocando','No favorites yet \u2014 tap the \u2605 of the playing track'):rgT('Nada ainda','Nothing yet')); ea.style.cursor='default'; ctListEl.appendChild(ea); }
+        ai.forEach(function(it,i){
+          var r=ctPlTrackRow(ctFromPl(it),av==='auto:fav'?'\u2605':'\u266a',i);
+          if(av==='auto:top'&&it._n){ var nn=document.createElement('span'); nn.style.cssText='color:#2a6a2a;font-size:10px;margin-left:6px'; nn.textContent=it._n+'\u00d7'; var tt=r.querySelector('.ct-nm,.ct-name')||r; tt.appendChild(nn); }
+          if(av==='auto:fav') ctActs(r,[['&#215;',rgT('Tirar das favoritas','Remove from favorites'),function(){ ctRGX.fav.alterna(it); ctPlRender(); }]]);
+          else ctActs(r,[['&#43;',rgT('Adicionar \u00e0 fila ou a uma playlist','Add to the queue or a playlist'),function(b){ ctAddMenu.open(b,[it]); }]]);
           ctListEl.appendChild(r);
         });
       } else if(pl.fixed){
@@ -2841,6 +2874,7 @@
           [rgT('&#9654; Tocar','&#9654; Play'),function(){ if(p2.items.length) ctPlayItems(p2.items,0); }],
           [rgT('&#128190; Salvar arquivo','&#128190; Save file'),function(){ ctStore.exportFile(pl.id); }],
           [rgT('&#9998; Renomear','&#9998; Rename'),function(){ var n=prompt(rgT('Novo nome:','New name:'),pl.name); if(n) ctStore.rename(pl.id,n); }],
+          [rgT('&#8645; Organizar','&#8645; Organize'),function(){ var p3=ctStore.get(pl.id); if(!ctRGX||!p3||p3.items.length<2) return; ctRGX.menuOrdenar(document.activeElement,p3.items,function(n){ ctStore.setItems(pl.id,n); }); }],
           [rgT('&#128465; Excluir','&#128465; Delete'),function(){ if(confirm(rgT('Excluir a playlist "','Delete the playlist "')+pl.name+'"?')){ ctStore.del(pl.id); if(window.rgNav) rgNav.close('ctdir'); else { ctPlView=null; ctPlRender(); } } }]
         ],'ct-mainbar'); };
         ctListEl.appendChild(ctSelM.count()?ctSelBar():ctNormalBar());
@@ -2856,6 +2890,80 @@
       ctHighlight();
     }
     try{ rgI18n.on(function(){ if(ctMode==='playlists') ctPlRender(); }); }catch(e){}
+    // \u2500\u2500 Recursos extras (rg-recursos.js, na pasta do player): continuar de onde parou, timer, favoritas e mais
+    //    tocadas, organizar listas, barra com a forma de onda, velocidade e tom e MilkDrop (bot\u00e3o MAIS) \u2500\u2500
+    var ctRGX=null;
+    (function(){
+      function podeGuardar(it){ if(!it) return false; var p=String(it.path||''); if(!ctLocal.is(p)) return true; return !!(ctLocal.isKept&&ctLocal.isKept(p)); }
+      function pastaDe(it){ var a=String(it&&it.path||'').split('#')[0].split('/'); return a.length>1?a[a.length-2]:''; }
+      function titulo(it){ return it.sub!=null?(it.label||(rgT('Faixa ','Track ')+((it.sub|0)+1))):stripExt(String(it.name||it.path||'').split('/').pop()); }
+      function manda(m){ var f=cg('ct-iframe'); if(f&&f.contentWindow&&ctNewReady) f.contentWindow.postMessage(m,'*'); }
+      var host={
+        t:rgT, base:PLAYER, programa:!!window.__TAURI__, pc:false, teclado:false,
+        estado:function(){ var it=ctPlaylist[ctPos]; return {item:it?ctToPl(it):null,playing:!!ctPlaying,paused:!!ctPaused,posMs:ctPosMs||0,durMs:ctDurMs||0,idx:ctPos,count:ctPlaylist.length}; },
+        fila:function(){ return ctPlaylist.map(ctToPl); },
+        tocarFila:function(i){ ctPlayIdx(i); },
+        tocarLista:function(items,i){ ctPlayItems(items,i); },
+        alterna:function(){ if(!ctPlaying){ if(ctPlaylist[ctPos]) ctPlayIdx(ctPos); return; } ctSetPaused(!ctPaused); },
+        proxima:function(){ ctDoNav(1); }, anterior:function(){ ctDoNav(-1); },
+        buscar:function(ms){ ctPosMs=ms; manda({type:'seek',ms:Math.max(0,Math.floor(ms))}); },
+        pausar:function(){ ctSetPaused(true); },
+        volume:function(){ return ctVolMuted?0:ctVol; },
+        setVolume:function(v){ ctVol=Math.max(0,Math.min(2,v)); ctVolMuted=false; ctUpdateVolUI(); manda({type:'volume',level:ctEffVol()}); },
+        post:function(m){ manda(m); },
+        jogo:function(it){ return pastaDe(it); },
+        titulo:titulo, podeGuardar:podeGuardar,
+        // celular e TV: sem atalhos de teclado (o controle remoto usa as setas para navegar)
+        ativo:function(){ return false; },
+        mini:null, ondaNativa:null
+      };
+      function init(){
+        if(!window.RGRecursos||ctRGX) return;
+        ctRGX=RGRecursos(host);
+        var st=document.createElement('style');
+        st.textContent='#rg-mobile #ct-mais{font:700 8px/1 monospace;letter-spacing:.8px;padding:3px 6px;margin-left:4px;border-radius:99px;border:1px solid #1a3a1a;background:transparent;color:#2a5a2a;cursor:pointer;flex-shrink:0;white-space:nowrap}'+
+          '#rg-mobile #ct-mais.on{color:#39ff14;border-color:rgba(57,255,20,.5);background:rgba(57,255,20,.08)}'+
+          '#rg-mobile #ct-fav{float:right;margin:2px 0 0 8px;width:30px;height:26px;border:1px solid #1a4a1a;background:#030a03;border-radius:4px;font-size:14px;padding:0;line-height:1}'+
+          '#rg-mobile #ct-player.ct-compact #ct-fav{display:none}'+
+          '#rg-mobile #ct-controls{flex-wrap:wrap;row-gap:6px}'+
+          '#rg-mobile #ct-bar.rgr-com-onda{height:18px;margin-bottom:6px}';
+        document.head.appendChild(st);
+        // bot\u00e3o MAIS depois do EQ
+        var eq=cg('ct-eq')||cg('ct-agc');
+        if(eq&&!cg('ct-mais')){
+          var b=document.createElement('button'); b.id='ct-mais'; b.type='button'; b.textContent=rgT('MAIS','MORE');
+          eq.parentNode.insertBefore(b,eq.nextSibling);
+          b.addEventListener('click',function(e){ e.stopPropagation(); ctRGX.menu(b,[]); });
+          try{ rgI18n.on(function(){ b.textContent=rgT('MAIS','MORE'); }); }catch(x){}
+          ctRGX.timer.ouvir(function(on,txt){ b.textContent=on?'\u23fe '+txt:rgT('MAIS','MORE'); b.classList.toggle('on',on); });
+          ctRGX.tempo.ouvir(function(t){ b.classList.toggle('on',t.speed!==1||t.semis!==0); });
+        }
+        // estrela (favoritar) na linha dos bot\u00f5es
+        var gm=cg('ct-game'); if(gm&&!cg('ct-fav')){ var f=document.createElement('button'); f.id='ct-fav'; ctRGX.fav.botao(f); gm.parentNode.insertBefore(f,gm); }
+        // forma de onda na barra
+        ctRGX.onda.anexar(cg('ct-bar'),18);
+        ctRGX.fav.ouvir(function(){ if(ctMode==='playlists'&&(ctPlView===null||/^auto:/.test(String(ctPlView)))) ctPlRender(); });
+        ctRGX.faixaMudou();
+        // continuar de onde parou: cart\u00e3o em cima da lista
+        setTimeout(function(){
+          if(ctPlaying||ctPos>=0) return;
+          var br=cg('ct-browser'); if(br) { var c=ctRGX.retomar.cartao(br); if(c){ br.insertBefore(c,br.firstChild); c.style.margin='8px 14px'; } }
+        },1500);
+      }
+      // ganchos no player do celular
+      var _om=ctOnMsg;
+      ctOnMsg=function(d){
+        _om(d);
+        if(!ctRGX||!d) return;
+        if(d.type==='ready'){ ctRGX.tempo.reenvia(); ctRGX.faixaMudou(); }
+        else if(d.type==='position'){ ctRGX.posicao(); }
+        else if(d.type==='visdata'){ ctRGX.vis(d.osc); }
+      };
+      var _sp=ctSetPaused; ctSetPaused=function(p){ _sp(p); if(ctRGX) ctRGX.faixaMudou(); };
+      var _pi=ctPlayIdx; ctPlayIdx=function(i){ _pi(i); if(ctRGX) setTimeout(function(){ ctRGX.faixaMudou(); },0); };
+      var sc=document.createElement('script'); sc.src=PLAYER+'rg-recursos.js?v=1'; sc.async=true; sc.onload=init;
+      (document.head||document.documentElement).appendChild(sc);
+    })();
   // \u2500\u2500 Setup DOM chiptune (criado via DOM para evitar escaping) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   (function(){
     // page-chiptune

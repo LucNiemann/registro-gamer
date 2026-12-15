@@ -545,7 +545,7 @@
     if (ring.ready) return Promise.resolve();
     if (ring.pending) return ring.pending;
     ensureCtx();
-    ring.pending = (ctx.audioWorklet ? ctx.audioWorklet.addModule(BASE + 'rg-worklet.js') : Promise.reject(new Error('sem worklet')))
+    ring.pending = (ctx.audioWorklet ? ctx.audioWorklet.addModule(BASE + 'rg-worklet.js?v=2') : Promise.reject(new Error('sem worklet')))
       .then(function () {
         ring.node = new AudioWorkletNode(ctx, 'rg-ring', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
         ring.node.port.onmessage = function (e) {
@@ -556,6 +556,7 @@
         };
         ring.node.connect(bus);
         ring.ready = true;
+        tempoAplica();
       })
       .catch(function () {
         // Navegador sem AudioWorklet: ScriptProcessor com buffer grande
@@ -579,6 +580,12 @@
         ring.ready = true;
       });
     return ring.pending;
+  }
+  // velocidade e tom: vale para todas as faixas até mudar de novo
+  var tempoAtual = { speed: 1, semis: 0 };
+  function tempoAplica() {
+    if (self.RGNativo && RGNativo.tempo) RGNativo.tempo(tempoAtual.speed, tempoAtual.semis);
+    if (ring.node) ring.node.port.postMessage({ t: 'tempo', speed: tempoAtual.speed, semis: tempoAtual.semis });
   }
   function ringFlush() {
     ring.gen++; ring.rendered = 0; ring.played = 0; ring.playedAt = 0;
@@ -2250,6 +2257,10 @@
         break;
       case 'spec':
         spec.on = !!d.on;
+        break;
+      case 'tempo':          // velocidade (0,25–4) e tom (semitons): feitos no buffer (rg-worklet.js) ou no motor nativo
+        tempoAtual = { speed: +d.speed || 1, semis: +d.semis || 0 };
+        tempoAplica();
         break;
       case 'ms-state':
         if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = d.state; } catch (x) {} }

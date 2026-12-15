@@ -113,12 +113,16 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 ---
 
 ## 4. Ideias vindas da comparação com o WACUP (2026-12-15)
-- [ ] Biblioteca local: indexar as pastas do computador (jogo, sistema, compositor, faixas), busca e ordenação, contagem de vezes tocadas, favoritas.
+- [x] Biblioteca local (PC): as pastas da aba LOCAL são lidas de novo ao abrir e ao voltar ao foco; a busca avançada acha tudo. Favoritas, mais tocadas e recentes nos três (2026-12-15).
+- [ ] Biblioteca: ler as tags (compositor, sistema) para buscar e ordenar por elas.
 - [ ] Formatos nativos que o WACUP tem e o programa ainda não: USF, PSF2. (2SF, QSF e NCSF feitos em 2026-12-15.)
 - [ ] Opções por formato, estilo in_vgm: núcleo de emulação por chip, pan por canal, número de voltas do loop por formato.
-- [ ] Playlists: exportar/importar .m3u no formato do Winamp (com subfaixa: `arquivo.nsf::NSF,3,Título,2:30,,5`) e .pls; fila "tocar em seguida".
-- [ ] Janela: modo mini, sempre no topo, minimizar para a bandeja (perto do relógio).
+- [x] Playlists em .m3u (lê também o `arquivo.nsf::NSF,3` do Winamp), organizar e tirar duplicadas (2026-12-15).
+- [ ] Playlists: .pls; fila "tocar em seguida".
+- [x] Janela: modo mini, sempre no topo, fechar para a bandeja (2026-12-15). Site: mini pela janela flutuante do Chrome/Edge.
 - [ ] Barra de tarefas do Windows: botões anterior/tocar/próxima na miniatura.
-- [ ] Atalhos globais configuráveis e "pular para a música" (tecla J, busca rápida na lista tocando).
+- [x] Atalhos de teclado e "pular para" (J) no site e no PC (2026-12-15).
+- [ ] Atalhos globais (com o programa em segundo plano) configuráveis.
 - [ ] Saída de som: escolher o dispositivo (fone, caixa, HDMI) e a taxa de amostragem.
-- [ ] Discord: mostrar a música tocando no perfil (opcional).
+- [x] Discord: feito no PC (2026-12-15); falta o Luciano criar o aplicativo no Discord e pôr o ID na variável RG_DISCORD_ID do repositório chiptune-player.
+- [x] Também do WACUP (2026-12-15): continuar de onde parou, timer para desligar, barra com forma de onda (PC: faixa inteira; site/celular: enquanto toca, guardada), velocidade e tom, MilkDrop (Butterchurn).

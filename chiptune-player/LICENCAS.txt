@@ -77,3 +77,8 @@ zlib — leitura de arquivos compactados (.vgz)
   https://github.com/madler/zlib
 
 Os textos das licenças GPL 2, GPL 3 e LGPL 2.1 estão em COPYING.txt e nos repositórios acima.
+
+Butterchurn — visualização MilkDrop (milkdrop/butterchurn.min.js)
+  Jordan Berg — Licença MIT — https://github.com/jberg/butterchurn
+  Presets (milkdrop/butterchurnPresets.min.js): pacote butterchurn-presets, Jordan Berg — Licença MIT
+  (os presets são dos autores da comunidade MilkDrop; nomes preservados) — https://github.com/jberg/butterchurn-presets
