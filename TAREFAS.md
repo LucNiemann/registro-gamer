@@ -1,0 +1,91 @@
+# Lista de tarefas — Registro Gamer / Chiptune Player / Chiptune Studio
+
+Anotado em 2026-12-14 a pedido do Luciano, para voltar depois sem perder o fio.
+Detalhe técnico de cada passo do Tracker: `tools/furnace-fork/PROGRESSO.md`.
+
+---
+
+## 1. Tracker / Chiptune Studio — importação dos formatos originais (ida e volta)
+
+Princípio: todo formato passa pelo Furnace. 1º importar com perfeição, 2º exportar com perfeição.
+Cada família é testada com um projeto sintético com todos os efeitos ao extremo (importar → exportar → importar
+de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `tools/testes/ida-e-volta/`.
+
+### Onde paramos
+
+**OPM com OKI ficou pronto em 2026-12-09** (é o "PCM da OKI" que ficou na memória):
+YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000).
+- Sintético: 0 diferenças em 44 a 60, 120 e 250 Hz, nos dois chips.
+- 35 músicas reais (Street Fighter II, Final Fight, Mortal Kombat, X68000…): de 651 problemas para 0.
+
+Ainda não foi escolhida a próxima família. É por ela que a gente volta.
+
+### Famílias já checadas na ida e volta (sem diferença)
+
+| Família | Chips | Sintético | Músicas reais |
+|---|---|---|---|
+| SNES | SPC700/S-DSP (SPC, SNSF) | 34/34 | Torchkas, Sewer Surfin' etc. |
+| PlayStation | SPU (PSF), com reverb | 29/29, reverb 5/5 | conferido no acervo |
+| Sega Saturn | SCSP (SSF) | 0 diferenças / 37 | falta testar SSF de jogos de verdade |
+| Mega Drive | YM2612 + SN76489, DAC, FM 3 especial | 0/47 | lote de 16: 1056 → 217; lote real: 222 problemas ainda |
+| Arcade Sega | YM2151 + SegaPCM | 0/49 | Golden Axe, Hang-On, After Burner II |
+| OPN e AY | YM2203, YM2608, YM2610, YM2610B, AY-3-8910 | 0 (AY 0/12) | 35/35/35 |
+| OPL | YM2413 (OPLL), YM3812 (OPL2), YMF262 (OPL3) | 0 | as 40 reais sem diferença |
+| OPM com OKI | YM2151 + OKIM6295 / OKIM6258 | 0/44 | 35 reais: 651 → 0 |
+
+### Pendências dessas famílias
+- Mega Drive, lote real: ainda 222 problemas.
+- Thunder Force IV: 7 problemas. O driver roda a ~51 Hz fora da grade; a 120 Hz some, mas piora outras músicas.
+- Splash Wave (YM2151): +1,9 dB. Ficou como limite do tracker (fase de 1 ms entre canais).
+- Modo "Para editar": avaliar com músicas reais.
+
+### Famílias que ainda não passaram pela ida e volta completa (candidatas para a próxima)
+- **NES**: 2A03 e expansões VRC6, VRC7, N163, MMC5, FDS e Sunsoft 5B. Exporta NSF, mas falta o teste de ida e volta.
+- **Game Boy**: GBS / VGM DMG.
+- **SN76489 sozinho**: Master System, Game Gear.
+- **PC Engine**: HuC6280 (HES).
+- **MSX**: SCC (K051649) + PSG + OPLL (KSS).
+- **Commodore 64**: SID.
+- **Atari**: POKEY (SAP).
+- **Game Boy Advance** (GSF) e **Nintendo DS** (2SF).
+- **Outros PCM de arcade e Sega CD**: QSound (Capcom CPS2), RF5C68 (Sega CD), Namco C140/C352, K054539…
+- OPL4 (YMF278B): fica de fora (ROM da Yamaha com direitos autorais).
+
+### Outras pendências do Tracker
+- Dn-FamiTracker: efeitos novos.
+- OpenMPT: mais chips no modo fiel (ondas de PCE, SCC, Game Boy, pulsos e ruído virando samples).
+- Soundfont dos MIDIs: trocar o gmgsx-plus.sf2 por GeneralUser GS ou FluidR3. Aguardando decisão do Luciano.
+
+---
+
+## 2. Chiptune Player — programa (Windows, Linux, Android)
+
+Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pelo GitHub Actions.
+
+### Pronto
+- Som nativo (C/C++) para VGM, NSF, SPC, GBS, HES, AY, SID, MOD/XM/S3M/IT, MDX, V2M e MIDI.
+- Abrir música com duplo clique.
+- Atualização automática pelo GitHub Releases (chaves cadastradas).
+- APK assinado.
+- Android: interface do celular, abaixo das barras do sistema; aviso "Tocando" para tocar com a tela apagada; a saída de som se reabre sozinha.
+- Conversor MP3/FLAC etc. funcionando sem internet. Os downloads vão para Downloads/Chiptune Player.
+
+### Em andamento (pedido de 2026-12-14: "fazer já")
+- [ ] Abrir pastas inteiras no Linux e no Android. O seletor de pastas é feito pelo programa; no Android precisa
+      de "acesso a todos os arquivos".
+- [ ] Teclas de mídia do teclado (PC) e controles play/próxima na notificação do celular.
+- [ ] Motor nativo para SSF, SNSF, SAP, PSF/PSF2, GSF e Furnace (hoje tocam pelo motor do site, dentro do programa).
+
+### Depois
+- [ ] Luciano testar o Windows e o Android novo. Se estiver tudo certo, criar a versão pública `v0.1.0` (tag).
+- [ ] Play Store (conta de desenvolvedor do Google, 25 dólares).
+
+---
+
+## 3. Chiptune Player — o que já estava na fila
+- [ ] **Loop automático (muito importante)**: o detector novo (rgloop5) acha 24 loops a mais, mas ~10 mudaram de
+      tamanho de um jeito suspeito (Pokémon Crystal, Golvellius, Bugs Bunny, Tetris, Turrican II, Knightmare).
+      Conferir pelo áudio antes de trocar o `loops.json`. Arquivos de teste em /tmp/loop (refazer se sumirem).
+- [ ] Velocidade e tom.
+- [ ] Opções de emulação: núcleo do libvgm por chip, SID 6581/8580, eco/interpolação do SNES, filtro do NES.
+- [ ] Volume e pan por canal, onde o motor deixar.
