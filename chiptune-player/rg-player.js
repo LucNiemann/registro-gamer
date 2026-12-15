@@ -1169,6 +1169,22 @@
     if (!snsfPromise) snsfPromise = loadScript(BASE + 'rg-snsf.js?v=1').then(function () { return RGSNSF({ print: function () {}, printErr: function () {} }); });
     return snsfPromise;
   }
+  // PSF e família (SSF, SNSF, PSF...): todos os arquivos na ordem de carga do psflib (_lib, o próprio, _lib2...).
+  // Usado pelo motor nativo do programa (o makeSnsfEngine tem a mesma conta dentro dele).
+  function psfCadeia(bytes, url, depth) {
+    depth = depth || 0;
+    if (depth > 10) return Promise.resolve([]);
+    var t = psfTags(bytes), list = [], p = Promise.resolve();
+    function busca(rel) {
+      var u = new URL(rel, new URL(url, location.href)).href;
+      return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' (' + fileName(u) + ')'); return r.arrayBuffer(); })
+        .then(function (a) { return psfCadeia(new Uint8Array(a), u, depth + 1); });
+    }
+    if (t._lib) p = p.then(function () { return busca(t._lib).then(function (l) { list = list.concat(l); }); });
+    p = p.then(function () { list.push(bytes); });
+    for (var i = 2; i < 10; i++) (function (k) { p = p.then(function () { if (t[k]) return busca(t[k]).then(function (l) { list = list.concat(l); }); }); })('_lib' + i);
+    return p.then(function () { return list; });
+  }
   function psfTags(b) {
     var t = {};
     if (b.length < 16) return t;
@@ -1781,7 +1797,8 @@
       enginePromise = Promise.resolve(RGNativo.engine(ext, {
         pos: function () { if (cur && cur.engine.kind === 'native') { reportPosition(); } },
         fim: function () { var t = cur; if (t && t.engine.kind === 'native' && !t.endedSent) { t.endedSent = true; status('Fim', ''); send({ type: 'ended' }); } },
-        mdxNomePdx: mdxNomePdx, baixarPdx: baixarPdx, psgPorUltimo: psgPorUltimo
+        mdxNomePdx: mdxNomePdx, baixarPdx: baixarPdx, psgPorUltimo: psgPorUltimo,
+        psfTags: psfTags, psfCadeia: psfCadeia, parseTime: parseTime, DEFAULT_LEN_MS: DEFAULT_LEN_MS, FADE_MS: FADE_MS
       }));
     } else if (wtype) {
       enginePromise = ensureRing().then(function () { return makeWothkeEngine(wtype); });
@@ -1823,6 +1840,12 @@
         return engine.load(bytes, name, url, sub);
       });
     }).catch(function (err) {
+      // programa: o motor nativo não abriu este arquivo → toca pelo motor do site (WebAssembly)
+      if (err !== 'stale' && engine && engine.kind === 'native') {
+        try { engine.stop(); } catch (x) {}
+        console.warn('motor nativo: ' + (err && err.message || err) + ' — tocando pelo motor do site');
+        return openEngine(url, sub, stale, false).then(function (e2) { engine = e2; });
+      }
       // Módulo que o libxmp não abre (ex.: variantes do StarTrekker): tenta o libopenmpt
       if (err === 'stale' || !bytes || !EXT_MOD_FALLBACK.test(name)) throw err;
       try { if (engine && engine.stop) engine.stop(); } catch (x) {}

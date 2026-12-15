@@ -18,7 +18,8 @@
   var invoke = T.core.invoke, listen = T.event.listen;
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf)$/i;
+  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
   // posição e fim, vindos do motor (~4 vezes por segundo)
@@ -58,7 +59,7 @@
   // o motor nativo com a mesma cara dos motores do rg-player.js (só que kind 'native': ele mesmo toca)
   // h: {pos(), fim(), mdxNomePdx(u8), baixarPdx(url, nome), psgPorUltimo(groups)}
   N.engine = function (ext, h) {
-    var info = null, base = null, dados = null, ext0 = String(ext).toLowerCase();
+    var info = null, base = null, dados = null, ext0 = String(ext).toLowerCase(), psf = familiaPsf.test(ext0), tags = {};
     var eng = {
       kind: 'native', cls: '', _h: h, _pos: 0, _at: 0, _dur: 0, _fim: false, _pausado: false,
       load: function (data, path, url, sub) {
@@ -68,6 +69,14 @@
           var pn = h.mdxNomePdx(data);
           pdxP = h.baixarPdx(url, pn).then(function (b) { return b ? invoke('nativo_dados', b, { headers: { 'rg-slot': 'pdx', 'rg-nome': encodeURIComponent(pn.split('/').pop()) } }) : null; });
         }
+        // PSF e família: o motor recebe todos os arquivos (_lib primeiro) num bloco só: [tamanho][arquivo]...
+        if (psf) pdxP = h.psfCadeia(data, url).then(function (l) {
+          tags = h.psfTags(data) || {};
+          var tot = 0; l.forEach(function (b) { tot += 4 + b.length; });
+          var out = new Uint8Array(tot), dv = new DataView(out.buffer), o = 0;
+          l.forEach(function (b) { dv.setUint32(o, b.length, true); out.set(b, o + 4); o += 4 + b.length; });
+          data = out;
+        });
         return pdxP.then(function () {
           return invoke('nativo_dados', data, { headers: { 'rg-slot': 'musica' } });
         }).then(function () {
@@ -87,6 +96,10 @@
       // a mesma conta do player web, a partir do que o motor informou com 1 volta
       durInfo: function (loops) {
         var b = base || {}, v = Math.max(1, loops || 1);
+        if (psf) {   // a duração e o fade vêm das etiquetas do PSF (como no player do site)
+          var dm = h.parseTime(tags.length || '') || h.DEFAULT_LEN_MS, fm = tags.fade !== undefined ? h.parseTime(tags.fade) : h.FADE_MS;
+          return { durMs: dm, own: true, report: dm + fm, fadeMs: fm };
+        }
         if (eng.cls === 'vgm' && b.totalMs != null) {
           var d = b.hasLoop ? b.introMs + b.loopMs * v : b.totalMs;
           return { durMs: d, own: !!b.hasLoop, report: d + (b.hasLoop ? 5000 : 0), hasLoop: !!b.hasLoop, introMs: b.introMs, loopMs: b.loopMs, totalMs: b.totalMs };
@@ -123,7 +136,8 @@
           if (r && r.ok) { var vm = info && info.voices && info.voices.mask; info = r; base = r.durInfo || base; if (vm) info.voices.mask = vm; }
         });
       },
-      title: function () { return (info && info.title) || ''; },
+      title: function () { return (psf ? tags.title : info && info.title) || ''; },
+      durations: function () { return psf ? [eng.durInfo(1).durMs] : null; },
       pausar: function (p) {
         if (p && !eng._pausado) { eng._pos = eng.posMs(); }
         eng._pausado = !!p; eng._at = performance.now();
