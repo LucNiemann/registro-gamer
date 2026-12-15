@@ -869,7 +869,9 @@
       var p=toPath(k), m=/#(\d+)$/.exec(String(k||'')), s=m?parseInt(m[1],10):null;
       key=String(k||''); path=p; sub=s; A.fixed=false;
       acc=cnt=frames=0; blocks=[]; loudMax=-200; peak=0;
-      A.gravado=REC.test(p.split('?')[0]);
+      // arquivo aberto do aparelho: toca no volume original (o auto volume ao vivo demora a nivelar)
+      A.local=/^https:\/\/rg-local\.invalid\//.test(key);
+      A.gravado=REC.test(p.split('?')[0])||A.local;
       if(A.gravado){ want=0; saved=null; cap=null; A.db=0; dirty=false; onGain(); return; }
       if(applyFixed()) return;
       var c=key?lsGet(key):null;
@@ -878,6 +880,7 @@
     };
     A.factor=function(){return (A.on&&!A.gravado)?Math.pow(10,A.db/20):1;};
     A.label=function(){
+      if(A.local) return rgT('Auto volume em espera: arquivo do aparelho toca no volume original (volta sozinho nas m\u00fasicas do acervo)','Auto volume on hold: files from your device play at their original volume (comes back on its own for the collection)');
       if(A.gravado) return rgT('Auto volume em espera: \u00e1udio gravado j\u00e1 vem com o volume certo (volta sozinho nos chiptunes)','Auto volume on hold: recorded audio already has the right volume (comes back on its own for chiptunes)');
       if(!A.on) return rgT('Auto volume desligado','Auto volume off');
       return 'AUTO'+(A.fixed?rgT(' (faixa analisada)',' (analyzed track)'):rgT(' (ao vivo)',' (live)'))+': '+(A.db>=0?'+':'')+A.db.toFixed(1)+' dB';
