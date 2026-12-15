@@ -871,6 +871,8 @@ var RGFMT_MAKE = function (api) {
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x24) return '2sf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x22) return 'gsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x11) return 'ssf';
+    if (tag(b, 0, 3) === 'PSF' && b[3] === 0x41) return 'qsf';
+    if (tag(b, 0, 3) === 'PSF' && b[3] === 0x25) return 'ncsf';
     return null;
   }
   // ── PSF: cabeçalho, tags ([TAG]chave=valor) e o programa comprimido (zlib) ──
@@ -956,6 +958,11 @@ var RGFMT_MAKE = function (api) {
   VgmW.prototype.block = function (type, addr, bytes) {   // bloco de dados (RAM do NES etc.)
     var sz = bytes.length + 2; this.b.push(0x67, 0x66, type, sz & 255, (sz >> 8) & 255, (sz >> 16) & 255, (sz >>> 24) & 0x7F, addr & 255, (addr >> 8) & 255);
     for (var i = 0; i < bytes.length; i++) this.b.push(bytes[i]);
+  };
+  VgmW.prototype.rom = function (type, bytes) {   // bloco de ROM (samples do QSound etc.): [tamanho da ROM][início][dados]
+    var n = bytes.length, sz = n + 8; this.b.push(0x67, 0x66, type, sz & 255, (sz >> 8) & 255, (sz >> 16) & 255, (sz >>> 24) & 0x7F);
+    this.b.push(n & 255, (n >> 8) & 255, (n >> 16) & 255, n >>> 24, 0, 0, 0, 0);
+    for (var i = 0; i < n; i++) this.b.push(bytes[i]);
   };
   VgmW.prototype.out = function () {
     this.b.push(0x66);
@@ -1095,7 +1102,13 @@ var RGFMT_MAKE = function (api) {
       }
       var scsp = { blob: R.blob, smp: ssmp };
       info.system = info.system || 'Sega Saturn';
-    } else if (kind === '2sf') {
+    } else if (kind === 'qsf') {
+      // Capcom QSound: o blob é a ROM de samples; cada escrita no chip vira o comando do VGM (0xC4 mm ll rr)
+      V.clock(0xB4, 4000000);
+      if (R.blob && R.blob.length) V.rom(0x8F, R.blob);
+      for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 80) continue; var qd = L[i * 4 + 3]; V.at(L[i * 4]); V.put(0xC4, qd >> 8, qd, L[i * 4 + 2]); }
+      info.system = info.system || 'Capcom QSound';
+    } else if (kind === '2sf' || kind === 'ncsf') {
       // Nintendo DS: 16 canais; escritas nos registradores 0x400-0x4FF e "canal liga" com o sample copiado da RAM
       // no tamanho padrão (5 bytes): 0xE4 ss rr lo hi escrita (ss = 1/2 bytes, rr = registrador - 0x400) · 0xE6 parâmetros (32 bits)
       // 0xE7 início do loop · 0xE8 tamanho · 0xE9 timer · 0xE5 cc il ih 00 canal liga com o sample n (usa os 4 anteriores)

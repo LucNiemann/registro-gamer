@@ -424,7 +424,7 @@
     var PLAYER='https://lucniemann.github.io/registro-gamer/chiptune-player/';
     var RAW='https://raw.githubusercontent.com/LucNiemann/registro-gamer/main/';
     var INDEX=PLAYER+'chiptunes-index.json';
-    var AUDIO=/\.(vgm|vgz|nsf|nsfe|spc|gym|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ssf|minissf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
+    var AUDIO=/\.(qsf|miniqsf|ncsf|minincsf|vgm|vgz|nsf|nsfe|spc|gym|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ssf|minissf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
     var SAP_RE=/\.sap$/i;
     var ctIndex=null,ctStack=[],ctPlaylist=[],ctPos=-1;
     var ctPaused=false,ctPlaying=false,ctVol=1.0,ctDurMs=0,ctPosMs=0;
@@ -436,8 +436,6 @@
     // e a permiss\u00e3o de abrir de novo); onde o navegador n\u00e3o deixa (celulares), vale enquanto a p\u00e1gina estiver aberta.
     var CT_LNAME='\u0001local', CT_LURL='https://rg-local.invalid/', CT_LSEP='\uff5c';
     var CT_LIB=/\.(gsflib|psflib|psf2lib|2sflib|usflib|ssflib|dsflib|snsflib|qsflib|ncsflib)$/i;
-    // programa: o motor nativo tamb\u00e9m toca QSF (Capcom QSound) e NCSF (Nintendo DS), que o player do site ainda n\u00e3o toca
-    try{ if(window.__TAURI__||(window.top&&window.top.__TAURI__)) AUDIO=new RegExp(AUDIO.source.replace('(vgm|','(qsf|miniqsf|ncsf|minincsf|vgm|'),'i'); }catch(e){}
     var CT_LOCAL={type:'dir',name:CT_LNAME,path:'local:',children:[]};
     var ctLockRetry=-1;
     var ctLocal=(function(){

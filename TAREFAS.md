@@ -80,8 +80,9 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - [x] GSF (Game Boy Advance) — viogsf (VBA-M).
 - [x] Furnace (.fur e módulos de tracker) — fork compilado como biblioteca (rgfurnace).
 - [x] 2SF nativo (vio2sf, aceita rips com estado salvo; testado com Phoenix Wright) — 2026-12-15.
-- [x] QSF nativo (Highly Quixotic) — 2026-12-15; sem arquivo de teste ainda (o site não toca QSF; só o programa).
+- [x] QSF nativo (Highly Quixotic) — 2026-12-15; testado só com um QSF sintético (Z80 escrevendo no QSound).
 - [x] NCSF nativo (SSEQPlayer do in_xsf) — 2026-12-15; testado só com um SDAT feito com o ndspy (não há NCSF no acervo).
+- [x] QSF e NCSF também no site (rg-qsf/rg-ncsf.wasm) e na importação do Tracker/Studio (rg-rip2.js, tools/rip2-src) — 2026-12-15; testados com arquivos sintéticos.
 - [ ] PSF2, USF (lazyusf2 trava), AHX, OpenMPT.
 
 ### Depois

@@ -72,6 +72,8 @@
   var EXT_SAP = /\.sap$/i;
   var EXT_SNSF = /\.(snsf|minisnsf)$/i;
   var EXT_SSF = /\.(ssf|minissf)$/i;   // Sega Saturn (rg-ssf: Highly Theoretical)
+  var EXT_QSF = /\.(qsf|miniqsf)$/i;   // Capcom QSound (rg-qsf: Highly Quixotic)
+  var EXT_NCSF = /\.(ncsf|minincsf)$/i; // Nintendo DS, Nitro Composer (rg-ncsf: SSEQPlayer do in_xsf)
   // projetos de tracker que o Furnace abre (Furnace, DefleMask, FamiTracker/0CC/Dn-FamiTracker, TFM Music Maker, Future Composer)
   var EXT_FUR = /\.(fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
   var EXT_AHX = /\.(ahx|thx)$/i;
@@ -1208,11 +1210,21 @@
     if (!ssfPromise) ssfPromise = loadScript(BASE + 'rg-ssf.js?v=1').then(function () { return RGSSF({ print: function () {}, printErr: function () {} }); });
     return ssfPromise;
   }
+  // RG: QSF (rg-qsf.wasm) e NCSF (rg-ncsf.wasm) também: as mesmas funções <formato>_begin/_add_psf/_start/_render
+  var qsfPromise = null, ncsfPromise = null;
+  function loadQsf() {
+    if (!qsfPromise) qsfPromise = loadScript(BASE + 'rg-qsf.js?v=1').then(function () { return RGQSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); });
+    return qsfPromise;
+  }
+  function loadNcsf() {
+    if (!ncsfPromise) ncsfPromise = loadScript(BASE + 'rg-ncsf.js?v=1').then(function () { return RGNCSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); });
+    return ncsfPromise;
+  }
   function makeSnsfEngine(M, P) {
     P = P || 'snsf';
     var F = { begin: M['_' + P + '_begin'], add: M['_' + P + '_add_psf'], start: M['_' + P + '_start'], render: M['_' + P + '_render'] };
-    var ssf = P === 'ssf', mask = [];
-    if (ssf) for (var q = 0; q < 32; q++) mask.push(true);
+    var ssf = P === 'ssf', nVoz = ssf ? 32 : P === 'ncsf' ? 16 : 0, mask = [];
+    for (var q = 0; q < nVoz; q++) mask.push(true);
     var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [];
     function fetchBytes(u) {
       return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' (' + fileName(u) + ')'); return r.arrayBuffer(); })
@@ -1247,10 +1259,10 @@
         if (r) throw new Error(P.toUpperCase() + ' inválido (' + r + ')');
       }
       if (F.start(SR)) throw new Error(P.toUpperCase() + ': não carregou');
-      if (ssf) setMask();
+      if (nVoz) setMask();
       frames = 0;
     }
-    function setMask() { var b = 0; for (var i = 0; i < 32; i++) if (!mask[i]) b |= (1 << i); M._ssf_mute(b >>> 0); }
+    function setMask() { var b = 0; for (var i = 0; i < nVoz; i++) if (!mask[i]) b |= (1 << i); M['_' + P + '_mute'](b >>> 0); }
     return {
       kind: 'ring',
       load: function (data, path, url) {
@@ -1282,8 +1294,8 @@
         var alvo = Math.floor(Math.max(0, ms) * SR / 1000);
         while (frames < alvo) { var k = Math.min(CHUNK, alvo - frames); F.render(buf, k); frames += k; }
       },
-      voices: function () { return ssf ? { names: mask.map(function (v, i) { return 'SCSP ' + (i + 1); }), mask: mask.slice(), groups: [] } : { names: [], mask: [], groups: [] }; },
-      setVoiceMask: function (m) { if (!ssf) return; for (var i = 0; i < 32; i++) mask[i] = m[i] !== false; setMask(); },
+      voices: function () { return nVoz ? { names: mask.map(function (v, i) { return (ssf ? 'SCSP ' : 'Canal ') + (i + 1); }), mask: mask.slice(), groups: [] } : { names: [], mask: [], groups: [] }; },
+      setVoiceMask: function (m) { if (!nVoz) return; for (var i = 0; i < nVoz; i++) mask[i] = m[i] !== false; setMask(); },
       numSubtunes: function () { return 1; },
       subtune: function () { return 0; },
       durations: function () { return [durMs]; },
@@ -1808,6 +1820,10 @@
       enginePromise = Promise.all([ensureRing(), loadSnsf()]).then(function (a) { return makeSnsfEngine(a[1]); });
     } else if (EXT_SSF.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadSsf()]).then(function (a) { return makeSnsfEngine(a[1], 'ssf'); });
+    } else if (EXT_QSF.test(name)) {
+      enginePromise = Promise.all([ensureRing(), loadQsf()]).then(function (a) { return makeSnsfEngine(a[1], 'qsf'); });
+    } else if (EXT_NCSF.test(name)) {
+      enginePromise = Promise.all([ensureRing(), loadNcsf()]).then(function (a) { return makeSnsfEngine(a[1], 'ncsf'); });
     } else if (EXT_FUR.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadFur()]).then(function (a) { return makeFurEngine(a[1]); });
     } else if (EXT_AHX.test(name)) {
