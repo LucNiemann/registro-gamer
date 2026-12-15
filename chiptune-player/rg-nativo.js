@@ -18,7 +18,7 @@
   var invoke = T.core.invoke, listen = T.event.listen;
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap)$/i;
   var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
@@ -103,6 +103,12 @@
         if (eng.cls === 'vgm' && b.totalMs != null) {
           var d = b.hasLoop ? b.introMs + b.loopMs * v : b.totalMs;
           return { durMs: d, own: !!b.hasLoop, report: d + (b.hasLoop ? 5000 : 0), hasLoop: !!b.hasLoop, introMs: b.introMs, loopMs: b.loopMs, totalMs: b.totalMs };
+        }
+        if (eng.cls === 'sap') {   // ASAP: duração da faixa e se ela repete (como o player do site)
+          var ds = b.durMs || 0;
+          if (!(ds > 0)) return { durMs: h.DEFAULT_LEN_MS, own: true, report: h.DEFAULT_LEN_MS + h.FADE_MS };
+          var dd = b.hasLoop ? ds * v : ds;
+          return { durMs: dd, own: true, report: dd + (b.hasLoop ? h.FADE_MS : 0), hasLoop: !!b.hasLoop };
         }
         if (eng.cls === 'xmp') { var dx = (b.durMs || 0) * v; return { durMs: dx, own: false, report: dx }; }
         return { durMs: b.durMs || 0, own: false, report: b.report || 0 };
