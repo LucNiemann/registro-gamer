@@ -94,3 +94,16 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - [ ] Velocidade e tom.
 - [ ] Opções de emulação: núcleo do libvgm por chip, SID 6581/8580, eco/interpolação do SNES, filtro do NES.
 - [ ] Volume e pan por canal, onde o motor deixar.
+
+---
+
+## 4. Ideias vindas da comparação com o WACUP (2026-12-15)
+- [ ] Biblioteca local: indexar as pastas do computador (jogo, sistema, compositor, faixas), busca e ordenação, contagem de vezes tocadas, favoritas.
+- [ ] Formatos nativos que o WACUP tem e o programa ainda não: 2SF, NCSF (DS), QSF (Capcom QSound), USF, PSF2.
+- [ ] Opções por formato, estilo in_vgm: núcleo de emulação por chip, pan por canal, número de voltas do loop por formato.
+- [ ] Playlists: exportar/importar .m3u no formato do Winamp (com subfaixa: `arquivo.nsf::NSF,3,Título,2:30,,5`) e .pls; fila "tocar em seguida".
+- [ ] Janela: modo mini, sempre no topo, minimizar para a bandeja (perto do relógio).
+- [ ] Barra de tarefas do Windows: botões anterior/tocar/próxima na miniatura.
+- [ ] Atalhos globais configuráveis e "pular para a música" (tecla J, busca rápida na lista tocando).
+- [ ] Saída de som: escolher o dispositivo (fone, caixa, HDMI) e a taxa de amostragem.
+- [ ] Discord: mostrar a música tocando no perfil (opcional).
