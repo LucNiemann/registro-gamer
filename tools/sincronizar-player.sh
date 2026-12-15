@@ -20,6 +20,8 @@ for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-aud
   cp "$P/$f" "$D/player/$f"
 done
 cp "$P"/art/* "$D/player/art/"
+# conversor de áudio (MP3, M4A, OGG, Opus, FLAC, WAV, AIFF): também funciona sem internet no programa
+mkdir -p "$D/player/enc"; cp "$P/audio.html" "$P/rg-skins.js" "$D/player/"; cp "$P"/enc/* "$D/player/enc/"
 # o programa para Android usa a interface do gadget do celular
 cp "$R/gadget-mobile.html" "$D/gadget/gadget-mobile.html"
 [ -n "$G" ] && ! [ "$G" -ef "$D/gadget/chiptune-player.html" ] && cp "$G" "$D/gadget/chiptune-player.html"

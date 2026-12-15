@@ -458,6 +458,7 @@
       function handleFor(k,ask){
         return ldbDo('readonly',function(st){ return st.get(k); }).then(function(rec){
           if(!rec||!rec.handle) return 'falta';
+          if(window.rgHandleDe&&rec.handle.rgCaminho) rec.handle=window.rgHandleDe(rec.handle);   // programa: pasta do computador/celular
           var h=rec.handle;
           return Promise.resolve(h.queryPermission?h.queryPermission({mode:'read'}):'granted').then(function(p){
             if(p==='granted') return true; if(!ask) return false;

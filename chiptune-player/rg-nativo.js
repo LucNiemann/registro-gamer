@@ -13,6 +13,8 @@
   'use strict';
   var T = (self.__TAURI__ || (self.parent && self.parent.__TAURI__) || null);
   if (!T || !T.core) return;               // fora do programa: nada a fazer
+  // só o player da janela principal usa o motor nativo (o do conversor de áudio, um nível abaixo, não)
+  try { if (self.parent !== self.top) return; } catch (e) { return; }
   var invoke = T.core.invoke, listen = T.event.listen;
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
@@ -28,6 +30,28 @@
   });
 
   function cmd(c) { return invoke('nativo_cmd', { c: c }); }
+
+  // ── teclas de mídia (PC) e controles na notificação (Android) ──
+  // o gadget manda 'mediainfo' (título, jogo) e 'pause'/'resume'; aqui isso vira o painel de mídia do sistema.
+  // Os botões do sistema voltam como 'ms-action' para o gadget, igual ao Media Session do navegador.
+  var midia = { title: '', artist: '', album: '', playing: false };
+  function midiaManda() {
+    try { self.parent.rgMidiaEstado = { title: midia.title, artist: midia.artist, album: midia.album, playing: midia.playing }; } catch (e) {}
+    invoke('midia_info', { title: midia.title || 'Chiptune Player', artist: midia.artist || '', album: midia.album || '', playing: midia.playing }).catch(function () {});
+  }
+  function acao(a) {
+    if (a === 'toggle') a = midia.playing ? 'pause' : 'play';
+    try { self.parent.postMessage({ type: 'ms-action', action: a }, '*'); } catch (e) {}
+  }
+  try { self.parent.rgMidiaAcao = acao; } catch (e) {}
+  listen('rg-midia', function (ev) { acao(String(ev.payload || '')); });
+  self.addEventListener('message', function (e) {
+    var d = e.data; if (!d || !d.type) return;
+    if (d.type === 'mediainfo') { midia.title = d.title || ''; midia.artist = d.artist || ''; midia.album = d.album || ''; midia.playing = true; midiaManda(); }
+    else if (d.type === 'pause' || d.type === 'stop') { midia.playing = false; midiaManda(); }
+    else if (d.type === 'resume' || d.type === 'load') { midia.playing = true; midiaManda(); }
+    else if (d.type === 'ms-state') { midia.playing = d.state === 'playing'; midiaManda(); }
+  });
   N.volume = function (v) { N.vol = v; cmd({ op: 'volume', level: v }).catch(function () {}); };
   N.setEq = function (on, pre, bands) { N.eq = { on: on, pre: pre, bands: bands }; cmd({ op: 'eq', on: !!on, pre: +pre || 0, bands: bands || [] }).catch(function () {}); };
 
