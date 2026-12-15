@@ -18,8 +18,8 @@
   var invoke = T.core.invoke, listen = T.event.listen;
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap)$/i;
-  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf)$/i;
+  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|gsf|minigsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
   // posição e fim, vindos do motor (~4 vezes por segundo)
@@ -31,6 +31,12 @@
   });
 
   function cmd(c) { return invoke('nativo_cmd', { c: c }); }
+  // erros do player vão para o diário do programa (5 toques no número da versão mostram)
+  function diario(m) { try { invoke('rg_log', { msg: '[player] ' + String(m).slice(0, 600) }); } catch (e) {} }
+  self.addEventListener('error', function (e) { diario('erro: ' + (e.message || e)); });
+  self.addEventListener('unhandledrejection', function (e) { diario('erro: ' + (e.reason && (e.reason.message || e.reason))); });
+  ['error', 'warn'].forEach(function (k) { var o = console[k]; console[k] = function () { try { diario(k + ': ' + Array.prototype.map.call(arguments, function (a) { return a && a.message || String(a); }).join(' ')); } catch (e) {} return o.apply(console, arguments); }; });
+  self.addEventListener('message', function (e) { var d = e.data; if (d && d.type === 'load') diario('tocar ' + decodeURIComponent(String(d.url || '').split('/').pop()) + (d.sub ? ' faixa ' + d.sub : '')); });
 
   // ── teclas de mídia (PC) e controles na notificação (Android) ──
   // o gadget manda 'mediainfo' (título, jogo) e 'pause'/'resume'; aqui isso vira o painel de mídia do sistema.
