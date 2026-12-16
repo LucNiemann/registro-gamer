@@ -610,8 +610,14 @@ static uint16 EMU_CALL lh2(struct SPU_STATE *state, uint32 a) {
   return 0;
 }
 
+// RG: PS2 — cada escrita no SPU2 vai para o registro da importação do Tracker (rg-rip2), com a RAM para os samples;
+// e as vozes caladas (botões dos canais) não recebem KEY ON
+extern void rg_psx_spu2(const unsigned char* ram, uint32 core, uint32 a, uint16 d);
+extern unsigned rg_voice_mask2[2];
 static void EMU_CALL sh2(struct SPU_STATE *state, uint32 a, uint16 d) {
   uint32 core = 0; a = spu2_reg_addr_normal(a, &core);
+  rg_psx_spu2((const unsigned char*)SPURAM, core, a, d);
+  if(a == 0x1A0) d &= rg_voice_mask2[core] & 0xFFFF; else if(a == 0x1A2) d &= (rg_voice_mask2[core] >> 16) & 0xFF;
   if(a < 0x180) {
     uint32 voice = a >> 4;
     switch(a & 0xE) {

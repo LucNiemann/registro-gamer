@@ -13,6 +13,7 @@
  *   tocarLista(items, i) · alterna() · proxima() · anterior() · buscar(ms) · pausar() · volume() / setVolume(v)
  *   post(msg) (para o player) · jogo(item) · titulo(item) · podeGuardar(item) · ativo() (atalhos valem agora?)
  *   base (pasta do player) · programa / pc (booleanos) · mini(on) (programa de PC) · aviso(msg)
+ *   saidas: {lista(), usa(id)} (escolher a saída de áudio; veja R.saida)
  * Os itens têm a cara {path, name, sub, label, durMs}. */
 (function () {
   'use strict';
@@ -807,6 +808,48 @@
         });
       }
     };
+    // ═════════════ saída de áudio ═════════════
+    // host.saidas: { lista() → Promise<{lista: [{id, nome}], atual: id ou null (= a padrão), nota, revela()}>, usa(id) }
+    // (programa: as placas de som do sistema, pelo motor nativo; navegador: setSinkId no player, onde houver)
+    // a escolha fica guardada neste aparelho (rgSaida1) e volta ao abrir
+    R.saida = {
+      abre: function (anc) {
+        if (!host.saidas) return;
+        pop(anc, function (p) {
+          p.innerHTML = '<div class="rgr-tit"></div><div class="rgr-nota"></div>';
+          p.firstChild.textContent = t('Saída de áudio', 'Audio output');
+          p.lastChild.textContent = t('Procurando…', 'Looking…');
+          host.saidas.lista().then(function (r) {
+            if (!p.parentNode) return;
+            p.innerHTML = '<div class="rgr-tit"></div>'; p.firstChild.textContent = t('Saída de áudio', 'Audio output');
+            var opcoes = [{ id: null, nome: t('Padrão do sistema', 'System default') }].concat(r.lista || []);
+            opcoes.forEach(function (o) {
+              var b = document.createElement('button'); b.type = 'button'; b.className = 'rgr-it';
+              var marcado = (o.id || null) === (r.atual || null);
+              b.innerHTML = '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="rgr-ck">' + (marcado ? '✓' : '') + '</span>';
+              b.firstChild.textContent = o.nome; b.title = o.nome;
+              b.addEventListener('click', function () {
+                fechaPop(); LS.set('rgSaida1', o.id || null);
+                Promise.resolve(host.saidas.usa(o.id || null)).then(function () { toast(t('Saída: ', 'Output: ') + o.nome); }, function (e) { toast(t('Não deu para trocar a saída', 'Could not change the output') + (e && e.message ? ' (' + e.message + ')' : '')); });
+              });
+              p.appendChild(b);
+            });
+            if (r.revela) {
+              var bs = document.createElement('div'); bs.className = 'rgr-bts';
+              var rb = document.createElement('button'); rb.type = 'button'; rb.className = 'rgr-bt'; rb.textContent = t('Mostrar as outras saídas', 'Show the other outputs');
+              rb.addEventListener('click', function () { Promise.resolve(r.revela()).then(function () { R.saida.abre(anc); }, function () { R.saida.abre(anc); }); });
+              bs.appendChild(rb); p.appendChild(bs);
+            }
+            if (r.nota) { var nt = document.createElement('div'); nt.className = 'rgr-nota'; nt.textContent = r.nota; p.appendChild(nt); }
+          }, function () {
+            if (!p.parentNode) return;
+            p.lastChild.textContent = t('Não deu para ler as saídas de áudio.', 'Could not read the audio outputs.');
+          });
+        });
+      }
+    };
+    if (host.saidas) { var sd0 = LS.get('rgSaida1', null); if (sd0) setTimeout(function () { Promise.resolve(host.saidas.usa(sd0)).catch(function () {}); }, 0); }
+
     // ═════════════ menu MAIS ═════════════
     // extras: [{t, f, on (booleano ou função), sep}] que só o host conhece (programa de PC: bandeja, Discord…)
     R.menu = function (anc, extras) {
@@ -827,6 +870,7 @@
         var it = host.estado().item;
         if (it) item(R.fav.e(it) ? t('★ Tirar das favoritas', '★ Remove from favorites') : t('☆ Favoritar esta música', '☆ Favorite this track'), function () { R.fav.alterna(it); });
         if (host.fila().length > 1) item(t('⌕ Pular para… (J)', '⌕ Jump to… (J)'), function () { pular(); });
+        if (host.saidas) item(t('\ud83d\udd0a Saída de áudio…', '\ud83d\udd0a Audio output…'), function () { R.saida.abre(anc); });
         if (extras && extras.length) { sep(); extras.forEach(function (x) { if (x.sep) sep(); else item(x.t, x.f, typeof x.on === 'function' ? x.on() : x.on); }); }
         if (host.skins) { sep(); item('\ud83c\udfa8 Skin: ' + SKINS[skinAtual], function () { R.skin.abre(anc); }); }
         if (host.teclado) { sep(); item(t('⌨ Atalhos de teclado (?)', '⌨ Keyboard shortcuts (?)'), function () { R.ajuda(); }); }

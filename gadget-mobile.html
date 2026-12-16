@@ -2915,7 +2915,12 @@
         titulo:titulo, podeGuardar:podeGuardar,
         // celular e TV: sem atalhos de teclado (o controle remoto usa as setas para navegar)
         ativo:function(){ return false; },
-        mini:null, ondaNativa:null
+        mini:null, ondaNativa:null,
+        // programa para Android: escolher a sa\u00edda de som (motor nativo); no navegador do celular n\u00e3o h\u00e1 como trocar
+        saidas:(window.__TAURI__&&window.__TAURI__.core)?{
+          lista:function(){ return window.__TAURI__.core.invoke('saidas_audio').then(function(r){ return {atual:r.atual||null,lista:(r.lista||[]).map(function(n){ return {id:n,nome:n+(n===r.padrao?rgT(' (padr\u00e3o)',' (default)'):'')}; })}; }); },
+          usa:function(id){ return window.__TAURI__.core.invoke('saida_audio',{nome:id||''}); }
+        }:null
       };
       function init(){
         if(!window.RGRecursos||ctRGX) return;

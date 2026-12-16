@@ -1539,148 +1539,154 @@ var RGVGM = (function () {
     }
     // ── SPU do PlayStation (vem de PSF): 24 vozes de sample ADPCM ──
     // comandos próprios: 0xE2 aL aH dL dH (registrador do SPU, 16 bits) e 0xE3 vv il ih 00 (voz vv liga com o sample n)
-    var psxs = null, PSXB = opts && opts.psx;
-    var PSX_F0 = [0, 60, 115, 98, 122], PSX_F1 = [0, 0, -52, -55, -60];
-    function psxAdpcm(buf, off, len, loopOff) {
-      var nb = len >> 4, out = new Float32Array(nb * 28), o1 = 0, o2 = 0, o = 0;
-      for (var k = 0; k < nb; k++) {
-        var q = off + k * 16, sh = buf[q] & 15, f = Math.min(4, (buf[q] >> 4) & 7); if (sh > 12) sh = 9;
-        for (var j = 2; j < 16; j++) for (var hn = 0; hn < 2; hn++) {
-          var nyb = hn ? buf[q + j] >> 4 : buf[q + j] & 15, sv = ((nyb << 28) >> 16) >> sh;
-          sv += (o1 * PSX_F0[f] + o2 * PSX_F1[f] + 32) >> 6;
-          if (sv > 32767) sv = 32767; else if (sv < -32768) sv = -32768;
-          out[o++] = sv / 32768; o2 = o1; o1 = sv;
-        }
-      }
-      return { data: out, loop: loopOff >= 0 ? (loopOff >> 4) * 28 : -1 };
-    }
-    function psxInit() { psxs = { r: new Uint16Array(256), ch: pcmChanSet('SPU', 24, 'Voz'), on: new Uint8Array(24), until: new Float64Array(24), kt: new Float64Array(24).fill(-1e9), ended: new Uint8Array(24), adsrPend: new Float64Array(24).fill(-1), adsrCur: new Uint16Array(48) }; psxs.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); c.relPitch = true; }); /* RG: percussão com glissando (RE3 MAIN20, voz 2) */ }
-    function psxRate(v) { return 44100 * Math.min(0x3FFF, psxs.r[v * 8 + 2]) / 4096; }
-    // volume da voz; 0,8: com o envelope (ADSR) original a nota fica no nível cheio (o padrão do Furnace caía à metade
-    // no decaimento, por isso era 1,4); medido contra o aopsf: volume ~1,0
-    // RG: volume e pan exatos (esquerda/direita de 14 bits, como no S-DSP): o maior lado é o volume e o outro vira o pan
-    // (antes: média dos dois x 0,8 -> a ida e volta saía com 63% do volume e o pan arredondado; teste de ida e volta do PSF)
-    function psxVol(v) {
-      var f = function (x) { return x & 0x8000 ? 0x3FFF : Math.abs((x << 17) >> 17); };
-      var l = f(psxs.r[v * 8]), r = f(psxs.r[v * 8 + 1]);
-      return { lr: [l, r], v: Math.min(1, Math.max(l, r) / 0x3FFF), pan: l + r ? Math.round(64 + 63 * (r - l) / (l + r)) : 64 };
-    }
-    function psxWrite(a, d) {
-      if (!psxs) psxInit();
-      a &= 0x1FE; psxs.r[a >> 1] = d;
-      if (a < 0x180) {
-        var v = a >> 4, k = a & 15;
-        if (v < 24 && psxs.on[v]) {
-          if (k === 4) psxs.ch[v].setRate(psxRate(v));
-          // envelope mudando com a nota tocando (no acervo, sempre 50 ms ou mais depois do KEY ON): conferido no fim do
-          // quadro — se vier KEY ON logo em seguida, era o envelope da próxima nota (vai no instrumento dela)
-          else if (k === 8 || k === 10) { if (psxs.adsrPend[v] < 0) psxs.adsrPend[v] = t; }
-          else if (k < 4) {
-            // muitos drivers ligam a voz e só depois escrevem o volume: logo depois do KEY ON, vale para a própria nota
-            var pv = psxVol(v), le = psxs.ch[v].lastEv;
-            if (t - psxs.kt[v] < 441 && le && le.t === psxs.kt[v]) { le.v = pv.v; le.pan = pv.pan; le.lr = pv.lr; if (psxs.ch[v].on) { psxs.ch[v].on.v = pv.v; psxs.ch[v].on.lr = pv.lr; } }
-            else { psxs.ch[v].setVol(pv.v, 0.5 / 127); psxs.ch[v].setLR(pv.lr, pv.pan); }
-          }
-        } else if (v < 24 && k === 4 && psxs.ch[v].rel) psxs.ch[v].setRate(psxRate(v));   // altura mudando na soltura
-      } else if (a === 0x198 || a === 0x19A) {
-        // voz tocando que entra ou sai do reverb (muitos drivers escrevem o EON logo depois do KEY ON, ou a cada quadro)
-        if (!psxs.eon) psxs.eon = new Uint8Array(24);
-        for (var ei = 0; ei < 16; ei++) {
-          var ev = ei + (a === 0x19A ? 16 : 0); if (ev >= 24 || !psxs.on[ev]) continue;
-          var eb = (d >> ei) & 1;
-          if (eb !== psxs.eon[ev]) {
-            if (eb && !psxRev) { var rr1 = []; for (var rj = 0; rj < 32; rj++) rr1.push(psxs.r[0xE0 + rj]); psxRev = { base: psxs.r[0xD1], regs: rr1, volL: (psxs.r[0xC2] << 16) >> 16, volR: (psxs.r[0xC3] << 16) >> 16, master: !!(psxs.r[0xD5] & 0x80) }; psxs.evl = psxs.r[0xC2]; psxs.evr = psxs.r[0xC3]; }
-            psxFx(ev, 0x12, eb); psxs.eon[ev] = eb;
+    // um SPU (PSF: o do PS1, 44,1 kHz; PSF2: os dois núcleos do SPU2 do PS2, 48 kHz, o 2º como 'SPU #2')
+    var PSXB = opts && opts.psx;
+    function mkPsx(NOME, HZ) {
+      var psxs = null;
+      var PSX_F0 = [0, 60, 115, 98, 122], PSX_F1 = [0, 0, -52, -55, -60];
+      function psxAdpcm(buf, off, len, loopOff) {
+        var nb = len >> 4, out = new Float32Array(nb * 28), o1 = 0, o2 = 0, o = 0;
+        for (var k = 0; k < nb; k++) {
+          var q = off + k * 16, sh = buf[q] & 15, f = Math.min(4, (buf[q] >> 4) & 7); if (sh > 12) sh = 9;
+          for (var j = 2; j < 16; j++) for (var hn = 0; hn < 2; hn++) {
+            var nyb = hn ? buf[q + j] >> 4 : buf[q + j] & 15, sv = ((nyb << 28) >> 16) >> sh;
+            sv += (o1 * PSX_F0[f] + o2 * PSX_F1[f] + 32) >> 6;
+            if (sv > 32767) sv = 32767; else if (sv < -32768) sv = -32768;
+            out[o++] = sv / 32768; o2 = o1; o1 = sv;
           }
         }
-      } else if (a >= 0x1C0 && a < 0x200 && psxRev) {
-        // configuração do reverb mudou depois da 1ª nota: se bater com um dos tipos prontos, 19xx (conferido no fim do quadro)
-        psxs.rvDirty = t;
-      } else if ((a === 0x184 || a === 0x186) && psxRev) {
-        // volume de saída do reverb mudando no meio da música: 1Axx/1Bxx (8 bits de cima)
-        var key = a === 0x184 ? 'evl' : 'evr';
-        if (d !== psxs[key]) { psxs[key] = d; psxFx(0, a === 0x184 ? 0x1A : 0x1B, (d >> 8) & 255, true); /* na voz 1: canal sem nota some do projeto */ }
-      } else if (a === 0x18C || a === 0x18E) {
-        for (var i = 0; i < 16; i++) if (d & (1 << i)) {
-          var vv = i + (a === 0x18E ? 16 : 0); if (vv >= 24) continue;
-          if (psxs.on[vv]) { psxs.ch[vv].keyOff(); psxs.on[vv] = 0; }
-          // KEY OFF do jogo depois de o sample sem loop já ter acabado: vira um OFF de verdade (como no S-DSP)
-          else if (psxs.ended[vv] && REC) { REC.push({ c: psxs.ch[vv].id, t: t, k: 'off' }); psxs.ended[vv] = 0; }
+        return { data: out, loop: loopOff >= 0 ? (loopOff >> 4) * 28 : -1 };
+      }
+      function psxInit() { psxs = { r: new Uint16Array(256), ch: pcmChanSet(NOME, 24, 'Voz'), on: new Uint8Array(24), until: new Float64Array(24), kt: new Float64Array(24).fill(-1e9), ended: new Uint8Array(24), adsrPend: new Float64Array(24).fill(-1), adsrCur: new Uint16Array(48) }; psxs.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); c.relPitch = true; }); /* RG: percussão com glissando (RE3 MAIN20, voz 2) */ }
+      function psxRate(v) { return HZ * Math.min(0x3FFF, psxs.r[v * 8 + 2]) / 4096; }
+      // volume da voz; 0,8: com o envelope (ADSR) original a nota fica no nível cheio (o padrão do Furnace caía à metade
+      // no decaimento, por isso era 1,4); medido contra o aopsf: volume ~1,0
+      // RG: volume e pan exatos (esquerda/direita de 14 bits, como no S-DSP): o maior lado é o volume e o outro vira o pan
+      // (antes: média dos dois x 0,8 -> a ida e volta saía com 63% do volume e o pan arredondado; teste de ida e volta do PSF)
+      function psxVol(v) {
+        var f = function (x) { return x & 0x8000 ? 0x3FFF : Math.abs((x << 17) >> 17); };
+        var l = f(psxs.r[v * 8]), r = f(psxs.r[v * 8 + 1]);
+        return { lr: [l, r], v: Math.min(1, Math.max(l, r) / 0x3FFF), pan: l + r ? Math.round(64 + 63 * (r - l) / (l + r)) : 64 };
+      }
+      function psxWrite(a, d) {
+        if (!psxs) psxInit();
+        a &= 0x1FE; psxs.r[a >> 1] = d;
+        if (a < 0x180) {
+          var v = a >> 4, k = a & 15;
+          if (v < 24 && psxs.on[v]) {
+            if (k === 4) psxs.ch[v].setRate(psxRate(v));
+            // envelope mudando com a nota tocando (no acervo, sempre 50 ms ou mais depois do KEY ON): conferido no fim do
+            // quadro — se vier KEY ON logo em seguida, era o envelope da próxima nota (vai no instrumento dela)
+            else if (k === 8 || k === 10) { if (psxs.adsrPend[v] < 0) psxs.adsrPend[v] = t; }
+            else if (k < 4) {
+              // muitos drivers ligam a voz e só depois escrevem o volume: logo depois do KEY ON, vale para a própria nota
+              var pv = psxVol(v), le = psxs.ch[v].lastEv;
+              if (t - psxs.kt[v] < 441 && le && le.t === psxs.kt[v]) { le.v = pv.v; le.pan = pv.pan; le.lr = pv.lr; if (psxs.ch[v].on) { psxs.ch[v].on.v = pv.v; psxs.ch[v].on.lr = pv.lr; } }
+              else { psxs.ch[v].setVol(pv.v, 0.5 / 127); psxs.ch[v].setLR(pv.lr, pv.pan); }
+            }
+          } else if (v < 24 && k === 4 && psxs.ch[v].rel) psxs.ch[v].setRate(psxRate(v));   // altura mudando na soltura
+        } else if (a === 0x198 || a === 0x19A) {
+          // voz tocando que entra ou sai do reverb (muitos drivers escrevem o EON logo depois do KEY ON, ou a cada quadro)
+          if (!psxs.eon) psxs.eon = new Uint8Array(24);
+          for (var ei = 0; ei < 16; ei++) {
+            var ev = ei + (a === 0x19A ? 16 : 0); if (ev >= 24 || !psxs.on[ev]) continue;
+            var eb = (d >> ei) & 1;
+            if (eb !== psxs.eon[ev]) {
+              if (eb && !psxRev) { var rr1 = []; for (var rj = 0; rj < 32; rj++) rr1.push(psxs.r[0xE0 + rj]); psxRev = { base: psxs.r[0xD1], regs: rr1, volL: (psxs.r[0xC2] << 16) >> 16, volR: (psxs.r[0xC3] << 16) >> 16, master: !!(psxs.r[0xD5] & 0x80) }; psxs.evl = psxs.r[0xC2]; psxs.evr = psxs.r[0xC3]; }
+              psxFx(ev, 0x12, eb); psxs.eon[ev] = eb;
+            }
+          }
+        } else if (a >= 0x1C0 && a < 0x200 && psxRev) {
+          // configuração do reverb mudou depois da 1ª nota: se bater com um dos tipos prontos, 19xx (conferido no fim do quadro)
+          psxs.rvDirty = t;
+        } else if ((a === 0x184 || a === 0x186) && psxRev) {
+          // volume de saída do reverb mudando no meio da música: 1Axx/1Bxx (8 bits de cima)
+          var key = a === 0x184 ? 'evl' : 'evr';
+          if (d !== psxs[key]) { psxs[key] = d; psxFx(0, a === 0x184 ? 0x1A : 0x1B, (d >> 8) & 255, true); /* na voz 1: canal sem nota some do projeto */ }
+        } else if (a === 0x18C || a === 0x18E) {
+          for (var i = 0; i < 16; i++) if (d & (1 << i)) {
+            var vv = i + (a === 0x18E ? 16 : 0); if (vv >= 24) continue;
+            if (psxs.on[vv]) { psxs.ch[vv].keyOff(); psxs.on[vv] = 0; }
+            // KEY OFF do jogo depois de o sample sem loop já ter acabado: vira um OFF de verdade (como no S-DSP)
+            else if (psxs.ended[vv] && REC) { REC.push({ c: psxs.ch[vv].id, t: t, k: 'off' }); psxs.ended[vv] = 0; }
+          }
         }
       }
-    }
-    // reverb do SPU: configuração (área, 32 registradores, volumes) guardada quando a 1ª nota vai para o reverb;
-    // por voz, o efeito 12xx quando a voz entra ou sai do reverb (EON)
-    var psxRev = null;
-    // os 10 tipos de reverb da Sony (os mesmos do chip no Furnace, efeito 19xx): troca no meio da música vira 19xx
-    var PSX_RV_PRESETS = [
-      [0x007D,0x005B,0x6D80,0x54B8,0xBED0,0x0000,0x0000,0xBA80,0x5800,0x5300,0x04D6,0x0333,0x03F0,0x0227,0x0374,0x01EF,0x0334,0x01B5,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x01B4,0x0136,0x00B8,0x005C,0x8000,0x8000],
-      [0x0033,0x0025,0x70F0,0x4FA8,0xBCE0,0x4410,0xC0F0,0x9C00,0x5280,0x4EC0,0x03E4,0x031B,0x03A4,0x02AF,0x0372,0x0266,0x031C,0x025D,0x025C,0x018E,0x022F,0x0135,0x01D2,0x00B7,0x018F,0x00B5,0x00B4,0x0080,0x004C,0x0026,0x8000,0x8000],
-      [0x00B1,0x007F,0x70F0,0x4FA8,0xBCE0,0x4510,0xBEF0,0xB4C0,0x5280,0x4EC0,0x0904,0x076B,0x0824,0x065F,0x07A2,0x0616,0x076C,0x05ED,0x05EC,0x042E,0x050F,0x0305,0x0462,0x02B7,0x042F,0x0265,0x0264,0x01B2,0x0100,0x0080,0x8000,0x8000],
-      [0x00E3,0x00A9,0x6F60,0x4FA8,0xBCE0,0x4510,0xBEF0,0xA680,0x5680,0x52C0,0x0DFB,0x0B58,0x0D09,0x0A3C,0x0BD9,0x0973,0x0B59,0x08DA,0x08D9,0x05E9,0x07EC,0x04B0,0x06EF,0x03D2,0x05EA,0x031D,0x031C,0x0238,0x0154,0x00AA,0x8000,0x8000],
-      [0x01A5,0x0139,0x6000,0x5000,0x4C00,0xB800,0xBC00,0xC000,0x6000,0x5C00,0x15BA,0x11BB,0x14C2,0x10BD,0x11BC,0x0DC1,0x11C0,0x0DC3,0x0DC0,0x09C1,0x0BC4,0x07C1,0x0A00,0x06CD,0x09C2,0x05C1,0x05C0,0x041A,0x0274,0x013A,0x8000,0x8000],
-      [0x0017,0x0013,0x70F0,0x4FA8,0xBCE0,0x4510,0xBEF0,0x8500,0x5F80,0x54C0,0x0371,0x02AF,0x02E5,0x01DF,0x02B0,0x01D7,0x0358,0x026A,0x01D6,0x011E,0x012D,0x00B1,0x011F,0x0059,0x01A0,0x00E3,0x0058,0x0040,0x0028,0x0014,0x8000,0x8000],
-      [0x033D,0x0231,0x7E00,0x5000,0xB400,0xB000,0x4C00,0xB000,0x6000,0x5400,0x1ED6,0x1A31,0x1D14,0x183B,0x1BC2,0x16B2,0x1A32,0x15EF,0x15EE,0x1055,0x1334,0x0F2D,0x11F6,0x0C5D,0x1056,0x0AE1,0x0AE0,0x07A2,0x0464,0x0232,0x8000,0x8000],
-      [0x0001,0x0001,0x7FFF,0x7FFF,0x0000,0x0000,0x0000,0x8100,0x0000,0x0000,0x1FFF,0x0FFF,0x1005,0x0005,0x0000,0x0000,0x1005,0x0005,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x1004,0x1002,0x0004,0x0002,0x8000,0x8000],
-      [0x0001,0x0001,0x7FFF,0x7FFF,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x1FFF,0x0FFF,0x1005,0x0005,0x0000,0x0000,0x1005,0x0005,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x1004,0x1002,0x0004,0x0002,0x8000,0x8000],
-      [0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0001,0x0001,0x0001,0x0001,0x0001,0x0001,0x0000,0x0000,0x0001,0x0001,0x0001,0x0001,0x0001,0x0001,0x0000,0x0000,0x0001,0x0001,0x0001,0x0001,0x0000,0x0000]];
+      // reverb do SPU: configuração (área, 32 registradores, volumes) guardada quando a 1ª nota vai para o reverb;
+      // por voz, o efeito 12xx quando a voz entra ou sai do reverb (EON)
+      var psxRev = null;
+      // os 10 tipos de reverb da Sony (os mesmos do chip no Furnace, efeito 19xx): troca no meio da música vira 19xx
+      var PSX_RV_PRESETS = [
+        [0x007D,0x005B,0x6D80,0x54B8,0xBED0,0x0000,0x0000,0xBA80,0x5800,0x5300,0x04D6,0x0333,0x03F0,0x0227,0x0374,0x01EF,0x0334,0x01B5,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x01B4,0x0136,0x00B8,0x005C,0x8000,0x8000],
+        [0x0033,0x0025,0x70F0,0x4FA8,0xBCE0,0x4410,0xC0F0,0x9C00,0x5280,0x4EC0,0x03E4,0x031B,0x03A4,0x02AF,0x0372,0x0266,0x031C,0x025D,0x025C,0x018E,0x022F,0x0135,0x01D2,0x00B7,0x018F,0x00B5,0x00B4,0x0080,0x004C,0x0026,0x8000,0x8000],
+        [0x00B1,0x007F,0x70F0,0x4FA8,0xBCE0,0x4510,0xBEF0,0xB4C0,0x5280,0x4EC0,0x0904,0x076B,0x0824,0x065F,0x07A2,0x0616,0x076C,0x05ED,0x05EC,0x042E,0x050F,0x0305,0x0462,0x02B7,0x042F,0x0265,0x0264,0x01B2,0x0100,0x0080,0x8000,0x8000],
+        [0x00E3,0x00A9,0x6F60,0x4FA8,0xBCE0,0x4510,0xBEF0,0xA680,0x5680,0x52C0,0x0DFB,0x0B58,0x0D09,0x0A3C,0x0BD9,0x0973,0x0B59,0x08DA,0x08D9,0x05E9,0x07EC,0x04B0,0x06EF,0x03D2,0x05EA,0x031D,0x031C,0x0238,0x0154,0x00AA,0x8000,0x8000],
+        [0x01A5,0x0139,0x6000,0x5000,0x4C00,0xB800,0xBC00,0xC000,0x6000,0x5C00,0x15BA,0x11BB,0x14C2,0x10BD,0x11BC,0x0DC1,0x11C0,0x0DC3,0x0DC0,0x09C1,0x0BC4,0x07C1,0x0A00,0x06CD,0x09C2,0x05C1,0x05C0,0x041A,0x0274,0x013A,0x8000,0x8000],
+        [0x0017,0x0013,0x70F0,0x4FA8,0xBCE0,0x4510,0xBEF0,0x8500,0x5F80,0x54C0,0x0371,0x02AF,0x02E5,0x01DF,0x02B0,0x01D7,0x0358,0x026A,0x01D6,0x011E,0x012D,0x00B1,0x011F,0x0059,0x01A0,0x00E3,0x0058,0x0040,0x0028,0x0014,0x8000,0x8000],
+        [0x033D,0x0231,0x7E00,0x5000,0xB400,0xB000,0x4C00,0xB000,0x6000,0x5400,0x1ED6,0x1A31,0x1D14,0x183B,0x1BC2,0x16B2,0x1A32,0x15EF,0x15EE,0x1055,0x1334,0x0F2D,0x11F6,0x0C5D,0x1056,0x0AE1,0x0AE0,0x07A2,0x0464,0x0232,0x8000,0x8000],
+        [0x0001,0x0001,0x7FFF,0x7FFF,0x0000,0x0000,0x0000,0x8100,0x0000,0x0000,0x1FFF,0x0FFF,0x1005,0x0005,0x0000,0x0000,0x1005,0x0005,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x1004,0x1002,0x0004,0x0002,0x8000,0x8000],
+        [0x0001,0x0001,0x7FFF,0x7FFF,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x1FFF,0x0FFF,0x1005,0x0005,0x0000,0x0000,0x1005,0x0005,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x1004,0x1002,0x0004,0x0002,0x8000,0x8000],
+        [0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0001,0x0001,0x0001,0x0001,0x0001,0x0001,0x0000,0x0000,0x0001,0x0001,0x0001,0x0001,0x0001,0x0001,0x0000,0x0000,0x0001,0x0001,0x0001,0x0001,0x0000,0x0000]];
 
-    function psxFx(v, code, val, g) {
-      if (!REC) return;
-      var ch = psxs.ch[v]; if (!ch.seen) { ch.seen = true; mchan(ch.id, ch.chip, ch.label, 'pcm'); }
-      REC.push({ c: ch.id, t: t, k: 'fx', fx: code, v: val & 255, g: !!g });
-    }
-    function psxKon(v, idx) {
-      if (!psxs) psxInit();
-      if (!PSXB || !PSXB.smp[idx] || v >= 24) return;
-      var eon = ((psxs.r[0xCC] | (psxs.r[0xCD] << 16)) >> v) & 1;
-      if (eon && !psxRev) {
-        var rr0 = []; for (var ri = 0; ri < 32; ri++) rr0.push(psxs.r[0xE0 + ri]);
-        psxRev = { base: psxs.r[0xD1], regs: rr0, volL: (psxs.r[0xC2] << 16) >> 16, volR: (psxs.r[0xC3] << 16) >> 16, master: !!(psxs.r[0xD5] & 0x80) };
-        psxs.evl = psxs.r[0xC2]; psxs.evr = psxs.r[0xC3];
+      function psxFx(v, code, val, g) {
+        if (!REC) return;
+        var ch = psxs.ch[v]; if (!ch.seen) { ch.seen = true; mchan(ch.id, ch.chip, ch.label, 'pcm'); }
+        REC.push({ c: ch.id, t: t, k: 'fx', fx: code, v: val & 255, g: !!g });
       }
-      if (!psxs.eon) psxs.eon = new Uint8Array(24);
-      if (eon !== psxs.eon[v]) { psxFx(v, 0x12, eon); psxs.eon[v] = eon; }
-      var S = PSXB.smp[idx];
-      var s = pcmSample('SPU', 'adpcm' + idx, function () { return psxAdpcm(PSXB.blob, S.off, S.len, S.loop); }, 44100);
-      if (!s) return;
-      var rate = psxRate(v), vv = psxVol(v); if (rate <= 0) return;
-      if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
-      // ADSR da voz (registradores +8 e +A): ataque, decaimento, sustentação e o tempo que a nota leva para sumir depois de soltar
-      psxs.ch[v].keyOn(s, rate, vv.v, vv.pan, null, [psxs.r[v * 8 + 4], psxs.r[v * 8 + 5]]); psxs.on[v] = 1; psxs.kt[v] = t; psxs.ended[v] = 0;
-      psxs.adsrCur[v * 2] = psxs.r[v * 8 + 4]; psxs.adsrCur[v * 2 + 1] = psxs.r[v * 8 + 5]; psxs.adsrPend[v] = -1;
-      if (psxs.ch[v].lastEv) psxs.ch[v].lastEv.lr = vv.lr;
-      if (psxs.ch[v].on) psxs.ch[v].on.lr = vv.lr;
-      psxs.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
-    }
-    // sample sem loop acabou: a voz cala sozinha (o jogo não mandou KEY OFF); 'auto' para a ida e volta não escrever um OFF
-    function psxFrame() {
-      if (psxs.rvDirty != null && t >= psxs.rvDirty) {
-        var tNow = t; t = psxs.rvDirty; psxs.rvDirty = null;
-        for (var pk = 0; pk < 10; pk++) {
-          var same = true; for (var pj = 0; pj < 32 && same; pj++) if (PSX_RV_PRESETS[pk][pj] !== psxs.r[0xE0 + pj]) same = false;
-          if (same) { if (psxs.rvPreset !== pk) { psxFx(0, 0x19, pk, true); psxs.rvPreset = pk; } break; }
+      function psxKon(v, idx) {
+        if (!psxs) psxInit();
+        if (!PSXB || !PSXB.smp[idx] || v >= 24) return;
+        var eon = ((psxs.r[0xCC] | (psxs.r[0xCD] << 16)) >> v) & 1;
+        if (eon && !psxRev) {
+          var rr0 = []; for (var ri = 0; ri < 32; ri++) rr0.push(psxs.r[0xE0 + ri]);
+          psxRev = { base: psxs.r[0xD1], regs: rr0, volL: (psxs.r[0xC2] << 16) >> 16, volR: (psxs.r[0xC3] << 16) >> 16, master: !!(psxs.r[0xD5] & 0x80) };
+          psxs.evl = psxs.r[0xC2]; psxs.evr = psxs.r[0xC3];
         }
-        t = tNow;
+        if (!psxs.eon) psxs.eon = new Uint8Array(24);
+        if (eon !== psxs.eon[v]) { psxFx(v, 0x12, eon); psxs.eon[v] = eon; }
+        var S = PSXB.smp[idx];
+        var s = pcmSample(NOME, 'adpcm' + idx, function () { return psxAdpcm(PSXB.blob, S.off, S.len, S.loop); }, HZ);
+        if (!s) return;
+        var rate = psxRate(v), vv = psxVol(v); if (rate <= 0) return;
+        if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
+        // ADSR da voz (registradores +8 e +A): ataque, decaimento, sustentação e o tempo que a nota leva para sumir depois de soltar
+        psxs.ch[v].keyOn(s, rate, vv.v, vv.pan, null, [psxs.r[v * 8 + 4], psxs.r[v * 8 + 5]]); psxs.on[v] = 1; psxs.kt[v] = t; psxs.ended[v] = 0;
+        psxs.adsrCur[v * 2] = psxs.r[v * 8 + 4]; psxs.adsrCur[v * 2 + 1] = psxs.r[v * 8 + 5]; psxs.adsrPend[v] = -1;
+        if (psxs.ch[v].lastEv) psxs.ch[v].lastEv.lr = vv.lr;
+        if (psxs.ch[v].on) psxs.ch[v].on.lr = vv.lr;
+        psxs.until[v] = s.loop >= 0 ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
       }
-      for (var av = 0; av < 24; av++) {
-        var ap = psxs.adsrPend[av]; if (ap < 0 || t - ap < 44) continue;
-        psxs.adsrPend[av] = -1;
-        // (a voz pode ter sido solta logo depois: a soltura nova vale para ela — o caso mais comum, trocar a soltura e
-        // mandar KEY OFF no mesmo quadro)
-        if (psxs.kt[av] >= ap) continue;
-        var tSave = t; t = ap; pcmOutOfOrder = true;
-        for (var aw = 0; aw < 2; aw++) {
-          var nv = psxs.r[av * 8 + 4 + aw], ov = psxs.adsrCur[av * 2 + aw];
-          if ((nv ^ ov) & 0xFF00) psxFx(av, 0x20 + aw * 2, nv >> 8);
-          if ((nv ^ ov) & 0xFF) psxFx(av, 0x21 + aw * 2, nv & 0xFF);
-          psxs.adsrCur[av * 2 + aw] = nv;
+      // sample sem loop acabou: a voz cala sozinha (o jogo não mandou KEY OFF); 'auto' para a ida e volta não escrever um OFF
+      function psxFrame() {
+        if (psxs.rvDirty != null && t >= psxs.rvDirty) {
+          var tNow = t; t = psxs.rvDirty; psxs.rvDirty = null;
+          for (var pk = 0; pk < 10; pk++) {
+            var same = true; for (var pj = 0; pj < 32 && same; pj++) if (PSX_RV_PRESETS[pk][pj] !== psxs.r[0xE0 + pj]) same = false;
+            if (same) { if (psxs.rvPreset !== pk) { psxFx(0, 0x19, pk, true); psxs.rvPreset = pk; } break; }
+          }
+          t = tNow;
         }
-        t = tSave;
+        for (var av = 0; av < 24; av++) {
+          var ap = psxs.adsrPend[av]; if (ap < 0 || t - ap < 44) continue;
+          psxs.adsrPend[av] = -1;
+          // (a voz pode ter sido solta logo depois: a soltura nova vale para ela — o caso mais comum, trocar a soltura e
+          // mandar KEY OFF no mesmo quadro)
+          if (psxs.kt[av] >= ap) continue;
+          var tSave = t; t = ap; pcmOutOfOrder = true;
+          for (var aw = 0; aw < 2; aw++) {
+            var nv = psxs.r[av * 8 + 4 + aw], ov = psxs.adsrCur[av * 2 + aw];
+            if ((nv ^ ov) & 0xFF00) psxFx(av, 0x20 + aw * 2, nv >> 8);
+            if ((nv ^ ov) & 0xFF) psxFx(av, 0x21 + aw * 2, nv & 0xFF);
+            psxs.adsrCur[av * 2 + aw] = nv;
+          }
+          t = tSave;
+        }
+        psxFrame0();
       }
-      psxFrame0();
+      function psxFrame0() { for (var v = 0; v < 24; v++) if (psxs.on[v] && t >= psxs.until[v]) { psxs.ch[v].keyOff(psxs.until[v], true); psxs.on[v] = 0; psxs.ended[v] = 1; } }
+      return { write: psxWrite, kon: psxKon, frame: function () { if (psxs) psxFrame(); }, ativo: function () { return !!psxs; }, rev: function () { return psxRev; } };
     }
-    function psxFrame0() { for (var v = 0; v < 24; v++) if (psxs.on[v] && t >= psxs.until[v]) { psxs.ch[v].keyOff(psxs.until[v], true); psxs.on[v] = 0; psxs.ended[v] = 1; } }
+    var PSX1 = mkPsx('SPU', PSXB && PSXB.hz || 44100), PSX2 = PSXB && PSXB.ps2 ? mkPsx('SPU #2', PSXB.hz) : null;
     // ── SCSP do Saturn (vem de SSF): 32 slots de sample PCM (16 ou 8 bits) ──
     // comandos próprios: 0xEC al ah dl dh (escrita no registrador), 0xED ss il ih 00 (slot liga com o sample n), 0xEE ss (slot desliga)
     // altura: OCT/FNS; volume: TL (0,375 dB por passo, vai para a coluna de volume); envelope: registradores +8/+A no
@@ -3244,7 +3250,7 @@ var RGVGM = (function () {
         if (vrc6) vrc6Frame();
         if (sdsp) sdspFrame();
         if (sid) sidFrame();
-        if (psxs) psxFrame();
+        PSX1.frame(); if (PSX2) PSX2.frame();
         if (scsps) satFrame();
         if (ndss) ndsFrame();
         if (n163) n163Frame();
@@ -3308,8 +3314,10 @@ var RGVGM = (function () {
         if (c === 0xEC) { satWrite(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }   // SCSP do Saturn (vindo de SSF)
         if (c === 0xED) { satKon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
         if (c === 0xEE) { satKoff(b[p + 1]); p += 5; continue; }
-        if (c === 0xE2) { psxWrite(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }     // SPU do PlayStation (vindo de PSF)
-        if (c === 0xE3) { psxKon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
+        if (c === 0xE2) { PSX1.write(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }     // SPU do PlayStation (vindo de PSF)
+        if (c === 0xE3) { PSX1.kon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
+        if (c === 0xF2) { if (PSX2) PSX2.write(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }   // PS2: núcleo 1 do SPU2 (vindo de PSF2)
+        if (c === 0xF3) { if (PSX2) PSX2.kon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
         if (c === 0xE4) { ndsWrite(b[p + 1], b[p + 2], b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }        // SPU do Nintendo DS (vindo de 2SF)
         if (c === 0xE6) { NDS_K.p = (b[p + 1] | (b[p + 2] << 8) | (b[p + 3] << 16) | (b[p + 4] << 24)) >>> 0; p += 5; continue; }
         if (c === 0xE7) { NDS_K.ls = b[p + 1] | (b[p + 2] << 8); p += 5; continue; }
@@ -3510,7 +3518,7 @@ var RGVGM = (function () {
     Object.keys(fm).forEach(function (k) { if (fm[k].used) chips.push(fm[k].chip); });
     Object.keys(opl).forEach(function (k) { if (opl[k].used) chips.push(opl[k].chip); });
     if (sn) chips.push('SN76489'); if (sn2) chips.push('SN76489 #2'); if (nes) chips.push('NES APU'); if (fds && col.list.some(function (tt) { return tt.chip === 'NES FDS'; })) chips.push('NES FDS'); if (gb) chips.push('Game Boy');
-    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (psxs) chips.push('SPU'); if (scsps) chips.push('SCSP'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); if (x1) chips.push('X1-010');
+    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); if (x1) chips.push('X1-010');
     [[oki, 'OKIM6295'], [oki58, 'OKIM6258'], [spcm, 'SegaPCM'], [k53, 'K053260'], [rf, 'RF5C68'], [rf2, 'RF5C164'], [c352, 'C352'], [qs, 'QSound'], [ymz, 'YMZ280B'], [opl4, 'YMF278B'], [ga20, 'GA20'], [x1, 'X1-010'], [c140, c140 && c140.type === 2 ? 'C219' : 'C140'], [k539, 'K054539'], [mpcm, 'MultiPCM'], [es6, 'ES5506'], [es5, 'ES5505'], [es3, 'ES5503'], [upd, 'uPD7759'], [scsp, 'SCSP']].forEach(function (x) {
       if (x[0] && x[0].ch.some(function (c) { return c.seen || c.nDrum || c.nTone; })) chips.push(x[1]);
     }); if (ay) chips.push(ayName); if (ay2) chips.push(ayName + ' #2');
@@ -3520,7 +3528,7 @@ var RGVGM = (function () {
     chips = chips.filter(function (x) { return RARE.indexOf(x) < 0 || col.list.some(function (tt) { return tt.chip === x; }); });
     var res = { info: info, chips: chips, unsupported: unsupported, timbres: list, seconds: t / 44100 };
     if (snesEcho) res.snesEcho = snesEcho;
-    if (psxRev) res.psxReverb = psxRev;
+    if (PSX1.rev()) res.psxReverb = PSX1.rev();
     // Saturn: programa do DSP (efeitos) do jogo, se algum slot manda som para ele
     if (scsps && scsps.dspUsed) { var dr = []; for (var di2 = 0x380; di2 < 0x600; di2++) dr.push(scsps.r[di2]); var nz = dr.some(function (x) { return x; }); if (nz) res.scspDsp = { regs: dr, rbl: (scsps.r[0x201] >> 7) & 3 }; }
     if (REC) {

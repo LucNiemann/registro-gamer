@@ -63,7 +63,7 @@
 
   var EXT_CHIP = /\.(vgm|vgz|gym|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
   var EXT_WOTHKE = {
-    psx: /\.(psf|minipsf|psf2|minipsf2)$/i,
+    psx: /\.(psf|minipsf)$/i,
     gsf: /\.(gsf|minigsf)$/i,
     n64: /\.(usf|miniusf)$/i,
     ds:  /\.(2sf|mini2sf)$/i,
@@ -74,6 +74,7 @@
   var EXT_SSF = /\.(ssf|minissf)$/i;   // Sega Saturn (rg-ssf: Highly Theoretical)
   var EXT_QSF = /\.(qsf|miniqsf)$/i;   // Capcom QSound (rg-qsf: Highly Quixotic)
   var EXT_NCSF = /\.(ncsf|minincsf)$/i; // Nintendo DS, Nitro Composer (rg-ncsf: SSEQPlayer do in_xsf)
+  var EXT_PSF2 = /\.(psf2|minipsf2)$/i; // PlayStation 2 (rg-psf2: Highly Experimental, o mesmo motor do programa)
   // projetos de tracker que o Furnace abre (Furnace, DefleMask, FamiTracker/0CC/Dn-FamiTracker, TFM Music Maker, Future Composer)
   var EXT_FUR = /\.(fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
   var EXT_AHX = /\.(ahx|thx)$/i;
@@ -175,6 +176,7 @@
     var AC = window.AudioContext || window.webkitAudioContext;
     try { ctx = new AC({ sampleRate: SR, latencyHint: 'playback' }); }
     catch (e) { ctx = new AC(); }
+    if (sinkId && ctx.setSinkId) ctx.setSinkId(sinkId).catch(function () {});   // a saída de áudio escolhida (MAIS > Saída de áudio)
     SR = ctx.sampleRate;
     AHEAD = Math.round(SR * 1.0);
     window._gPlayerAudioCtx = ctx;            // os players do Wothke usam este mesmo contexto
@@ -1231,10 +1233,15 @@
     if (!ncsfPromise) ncsfPromise = loadScript(BASE + 'rg-ncsf.js?v=1').then(function () { return RGNCSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); });
     return ncsfPromise;
   }
+  var psf2Promise = null;
+  function loadPsf2() {
+    if (!psf2Promise) psf2Promise = loadScript(BASE + 'rg-psf2.js?v=1').then(function () { return RGPSF2({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); });
+    return psf2Promise;
+  }
   function makeSnsfEngine(M, P) {
     P = P || 'snsf';
     var F = { begin: M['_' + P + '_begin'], add: M['_' + P + '_add_psf'], start: M['_' + P + '_start'], render: M['_' + P + '_render'] };
-    var ssf = P === 'ssf', nVoz = ssf ? 32 : P === 'ncsf' ? 16 : 0, mask = [];
+    var ssf = P === 'ssf', ps2 = P === 'psf2', nVoz = ssf ? 32 : P === 'ncsf' ? 16 : ps2 ? 48 : 0, mask = [];
     for (var q = 0; q < nVoz; q++) mask.push(true);
     var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [];
     function fetchBytes(u) {
@@ -1273,7 +1280,10 @@
       if (nVoz) setMask();
       frames = 0;
     }
-    function setMask() { var b = 0; for (var i = 0; i < nVoz; i++) if (!mask[i]) b |= (1 << i); M['_' + P + '_mute'](b >>> 0); }
+    function setMask() {
+      if (ps2) { var c0 = 0, c1 = 0; for (var j = 0; j < 24; j++) { if (!mask[j]) c0 |= (1 << j); if (!mask[24 + j]) c1 |= (1 << j); } M._psf2_mute(c0 >>> 0, c1 >>> 0); return; }   // dois núcleos de 24 vozes
+      var b = 0; for (var i = 0; i < nVoz; i++) if (!mask[i]) b |= (1 << i); M['_' + P + '_mute'](b >>> 0);
+    }
     return {
       kind: 'ring',
       load: function (data, path, url) {
@@ -1305,7 +1315,13 @@
         var alvo = Math.floor(Math.max(0, ms) * SR / 1000);
         while (frames < alvo) { var k = Math.min(CHUNK, alvo - frames); F.render(buf, k); frames += k; }
       },
-      voices: function () { return nVoz ? { names: mask.map(function (v, i) { return (ssf ? 'SCSP ' : 'Canal ') + (i + 1); }), mask: mask.slice(), groups: [] } : { names: [], mask: [], groups: [] }; },
+      voices: function () {
+        if (ps2) {
+          var nm = mask.map(function (v, i) { return 'Voz ' + (i % 24 + 1); }), gs = [0, 1].map(function (c) { return { name: 'PlayStation 2 SPU2 \u00b7 n\u00facleo ' + c, voices: nm.slice(c * 24, c * 24 + 24).map(function (n, k) { return { idx: c * 24 + k, name: n }; }) }; });
+          return { names: nm, mask: mask.slice(), groups: gs };
+        }
+        return nVoz ? { names: mask.map(function (v, i) { return (ssf ? 'SCSP ' : 'Canal ') + (i + 1); }), mask: mask.slice(), groups: [] } : { names: [], mask: [], groups: [] };
+      },
       setVoiceMask: function (m) { if (!nVoz) return; for (var i = 0; i < nVoz; i++) mask[i] = m[i] !== false; setMask(); },
       numSubtunes: function () { return 1; },
       subtune: function () { return 0; },
@@ -2009,6 +2025,8 @@
       enginePromise = Promise.all([ensureRing(), loadQsf()]).then(function (a) { return makeSnsfEngine(a[1], 'qsf'); });
     } else if (EXT_NCSF.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadNcsf()]).then(function (a) { return makeSnsfEngine(a[1], 'ncsf'); });
+    } else if (EXT_PSF2.test(name)) {
+      enginePromise = Promise.all([ensureRing(), loadPsf2()]).then(function (a) { return makeSnsfEngine(a[1], 'psf2'); });
     } else if (EXT_FUR.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadFur()]).then(function (a) { return makeFurEngine(a[1]); });
     } else if (EXT_RGX.test(name)) {
@@ -2152,10 +2170,38 @@
   }
 
   // ───────────────────────── comandos do gadget ─────────────────────────
+  // ── saída de áudio (MAIS > Saída de áudio): setSinkId do Chrome/Edge (o Firefox mostra a própria lista) ──
+  var sinkId = '';
+  function sinksLista() {
+    var md = navigator.mediaDevices;
+    if (!md || !md.enumerateDevices) return Promise.resolve({ lista: [], pode: false });
+    return md.enumerateDevices().then(function (ds) {
+      var outs = ds.filter(function (x) { return x.kind === 'audiooutput' && x.deviceId && x.deviceId !== 'default' && x.deviceId !== 'communications'; });
+      var semNome = outs.some(function (x) { return !x.label; }) || !outs.length;
+      return { lista: outs.map(function (x, i) { return { id: x.deviceId, nome: x.label || ('Saída ' + (i + 1)) }; }), semNome: semNome,
+               pode: !!(window.AudioContext && AudioContext.prototype.setSinkId), escolhe: !!md.selectAudioOutput, atual: sinkId || null };
+    });
+  }
+  function sinkUsa(id) {
+    sinkId = id || '';
+    if (ctx && ctx.setSinkId) return ctx.setSinkId(sinkId);
+    return Promise.resolve();
+  }
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || typeof d !== 'object' || !d.type) return;
     switch (d.type) {
+      case 'sinks':
+        // os nomes das saídas só aparecem depois de a página ter acesso ao microfone (regra do navegador);
+        // "revela" pede uma vez e solta na hora (nada é gravado); o Firefox abre a lista própria
+        var antes = d.revela ? (navigator.mediaDevices && navigator.mediaDevices.selectAudioOutput
+          ? navigator.mediaDevices.selectAudioOutput().then(function (x) { return sinkUsa(x.deviceId); })
+          : navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) { st.getTracks().forEach(function (tr) { tr.stop(); }); })) : Promise.resolve();
+        antes.catch(function () {}).then(sinksLista).then(function (r) { r.type = 'sinks'; send(r); }, function () { send({ type: 'sinks', lista: [], pode: false }); });
+        break;
+      case 'sink':
+        sinkUsa(d.id).then(function () { send({ type: 'sink-ok', id: sinkId }); }, function (x) { send({ type: 'sink-ok', id: sinkId, erro: String(x && x.message || x) }); });
+        break;
       case 'load':
         maskPlanSet([]);
         if (d.files) addLocalFiles(d.files);

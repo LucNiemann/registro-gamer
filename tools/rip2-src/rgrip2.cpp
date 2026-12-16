@@ -4,6 +4,10 @@
 //     (a = registrador, d = valor de 16 bits); o blob é a ROM de samples inteira.
 //   NCSF (Nintendo DS, Nitro Composer): o SSEQPlayer (../ncsf-player); vira o mesmo registro do 2SF (canais do SPU do DS):
 //     42/43/44 escritas de 8/16/32 bits, 45 canal liga (+2 linhas: timer/parâmetros, loop/tamanho), 50 sample (+1 linha).
+//   PSF2 (PlayStation 2): o Highly Experimental no modo PS2 (../psf2-player/rgpsx.c + ../rip-src/he); as escritas no SPU2
+//     viram o mesmo registro do PSF (PS1), com os registradores de voz no lugar dos do SPU: 30 escrita (a = registrador
+//     no formato do PS1 | núcleo << 12), 31 voz liga com o sample n (voz 0-23 no núcleo 0, 24-47 no núcleo 1),
+//     32/33 sample ADPCM (posição no blob; tamanho e loop). O tempo conta a 48 kHz (a taxa do SPU2).
 // Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer · SPDX-License-Identifier: GPL-3.0-or-later
 #include <emscripten.h>
 #include <cstdint>
@@ -95,6 +99,78 @@ EMSCRIPTEN_KEEPALIVE int nrip_run(double seconds) {
       if (r.timer != tm[c]) { lg(t, 43, 0x408 + c * 16, r.timer); tm[c] = r.timer; }
     }
   }
+  return (int)(L.size() / 4);
+}
+
+// ── PSF2 ──
+}
+extern "C" {
+int psx_rg_begin(void); int psx_rg_add_psf(const uint8_t* f, int len); int psx_rg_start(int rate); int psx_rg_render(int16_t* buf, int frames);
+extern double rg_spu_samples;
+}
+struct P2Smp { uint32_t start, len, hash; };
+static std::vector<P2Smp> P2S;
+static uint32_t P2SSA[2][24], P2LSA[2][24];
+static bool P2ON = false;
+// cada escrita no SPU2 (a = registrador do núcleo, já sem o deslocamento do núcleo 1)
+extern "C" void rg_psx_spu2(const unsigned char* ram, uint32_t core, uint32_t a, uint16_t d) {
+  if (!P2ON || core > 1) return;
+  double t = rg_spu_samples / 48000.0;
+  uint32_t C = core << 12;
+  if (a < 0x180) {   // voz: VOLL, VOLR, PITCH, ADSR1, ADSR2 (no PS1: +0, +2, +4, +8, +A)
+    uint32_t v = a >> 4, k = a & 0xE;
+    static const int mapa[8] = { 0, 2, 4, 8, 0xA, -1, -1, -1 };
+    if (v < 24 && mapa[k >> 1] >= 0) lg(t, 30, (double)(C | (v * 16 + mapa[k >> 1])), d);
+    return;
+  }
+  if (a >= 0x1C0 && a < 0x2E0) {   // endereços da voz (em palavras de 16 bits): início do sample e do loop
+    uint32_t v = (a - 0x1C0) / 12, k = (a - 0x1C0) % 12;
+    if (v >= 24) return;
+    if (k == 0) P2SSA[core][v] = (P2SSA[core][v] & 0xFFFF) | ((uint32_t)d << 16);
+    else if (k == 2) P2SSA[core][v] = (P2SSA[core][v] & 0xF0000) | d;
+    else if (k == 4) P2LSA[core][v] = (P2LSA[core][v] & 0xFFFF) | ((uint32_t)d << 16);
+    else if (k == 6) P2LSA[core][v] = (P2LSA[core][v] & 0xF0000) | d;
+    return;
+  }
+  if (a == 0x1A4 || a == 0x1A6) { lg(t, 30, (double)(C | (a == 0x1A4 ? 0x18C : 0x18E)), d); return; }   // KEY OFF
+  if ((a != 0x1A0 && a != 0x1A2) || !d) return;
+  lg(t, 30, (double)(C | (a == 0x1A0 ? 0x188 : 0x18A)), d);   // KEY ON
+  for (int bit = 0; bit < 16; bit++) {
+    if (!(d & (1 << bit))) continue;
+    int v = bit + (a == 0x1A2 ? 16 : 0); if (v >= 24) continue;
+    uint32_t start = (P2SSA[core][v] << 1) & 0x1FFFF0, len = 0, h = 2166136261u; int loop = -1; bool rep = false;
+    while (len < 0x200000) {
+      int fl = ram[(start + len + 1) & 0x1FFFFF];
+      if (fl & 4) loop = (int)len;
+      for (int k = 0; k < 16; k++) h = (h ^ ram[(start + len + k) & 0x1FFFFF]) * 16777619u;
+      len += 16;
+      if (fl & 1) { rep = (fl & 2) != 0; break; }
+    }
+    if (rep && loop < 0) { int lsa = (int)((P2LSA[core][v] << 1) & 0x1FFFF0) - (int)start; if (lsa >= 0 && lsa < (int)len) loop = lsa; }
+    if (!rep) loop = -1;
+    int id = -1;
+    for (int k = (int)P2S.size() - 1; k >= 0; k--) if (P2S[k].start == start && P2S[k].len == len && P2S[k].hash == h) { id = k; break; }
+    if (id < 0) {
+      P2Smp sm = { start, len, h }; size_t off = BLOB.size();
+      for (uint32_t k = 0; k < len; k++) BLOB.push_back(ram[(start + k) & 0x1FFFFF]);
+      P2S.push_back(sm); id = (int)P2S.size() - 1;
+      lg(t, 32, id, (double)off); lg(t, 33, len, loop);
+    }
+    lg(t, 31, v + 24 * (int)core, id);
+  }
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE int p2rip_begin() { L.clear(); BLOB.clear(); P2S.clear(); return psx_rg_begin(); }
+// um PSF2 inteiro (cabeçalho + área reservada): a _lib primeiro, a faixa depois
+EMSCRIPTEN_KEEPALIVE int p2rip_section(const uint8_t* d, int n) { return psx_rg_add_psf(d, n); }
+EMSCRIPTEN_KEEPALIVE int p2rip_run(double seconds) {
+  L.clear(); BLOB.clear(); P2S.clear(); memset(P2SSA, 0, sizeof P2SSA); memset(P2LSA, 0, sizeof P2LSA);
+  if (psx_rg_start(48000)) return -1;
+  rg_spu_samples = 0; P2ON = true;
+  static int16_t buf[2 * 1024];
+  long alvo = (long)(seconds * 48000);
+  for (long feitos = 0; feitos < alvo; ) { int r = psx_rg_render(buf, 1024); if (r <= 0) break; feitos += r; }
+  P2ON = false;
   return (int)(L.size() / 4);
 }
 

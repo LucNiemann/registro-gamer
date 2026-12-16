@@ -24,8 +24,8 @@
   self.addEventListener('pagehide', function () { solta.splice(0).forEach(function (u) { try { u(); } catch (e) {} }); });
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|sap|gsf|minigsf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco)$/i;
-  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|gsf|minigsf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|sap|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco)$/i;
+  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
   // posição e fim, vindos do motor (~4 vezes por segundo)

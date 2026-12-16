@@ -101,6 +101,8 @@ extern "C" void rg_spc_dump(const void* dspv) {
 // ── PSF (PlayStation): registradores do SPU; no KEY ON, guarda o sample ADPCM da voz (do jeito que está na RAM do SPU) ──
 extern "C" { double rg_spu_samples = 0; uint32_t rg_voice_mask = 0xFFFFFF; }
 extern "C" EMSCRIPTEN_KEEPALIVE void rip_voice_mask(unsigned m) { rg_voice_mask = m; }
+// (o he/spu.c também avisa as escritas no SPU2 do PS2: o PSF2 é extraído pelo rg-rip2.js, aqui fica sem uso)
+extern "C" { void rg_psx_spu2(const unsigned char*, uint32_t, uint32_t, uint16_t) {} unsigned rg_voice_mask2[2] = { 0xFFFFFF, 0xFFFFFF }; }
 static uint16_t PSXR[256];
 static unsigned char* PSX = 0; static int PSXREF = 0; static bool PSXFIRST = true; static unsigned char* HEBIOS = 0; static int PSXERR = 0; static int PSXCOMPAT = 0; static std::vector<std::vector<unsigned char> > PSXSEC;
 static std::vector<short> AUD; static int KEEPAUD = 0;

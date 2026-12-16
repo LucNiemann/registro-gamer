@@ -49,6 +49,12 @@ Highly Quixotic — QSF (Capcom QSound: Z80 + QSound)
   https://gitlab.com/kode54/highly_quixotic
   Alteração do Registro Gamer: gancho das escritas no chip (importação para o Tracker).
 
+Highly Experimental — PSF2 (PlayStation 2: IOP + SPU2) — rg-psf2.js e a importação (rg-rip2.js)
+  Neill Corlett (versão de Christopher Snowhill / kode54, a do player Cog) — GPL 3
+  https://gitlab.com/kode54/highly_experimental
+  Alterações do Registro Gamer: sistema de arquivos virtual do PSF2, silenciar vozes dos dois núcleos,
+  gancho das escritas no SPU2 (importação para o Tracker).
+
 SSEQPlayer — NCSF (Nintendo DS, Nitro Composer)
   Naram Qashat (CyberBotX), a partir do FeOS Sound System de fincs — licença BSD de 2 cláusulas (in_xsf)
   https://github.com/CyberBotX/in_xsf

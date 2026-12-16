@@ -94,7 +94,9 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
   Sem arquivo de teste real: PMD e VTX. PMD sem a bateria do YM2608 (os WAV da ROM). ROL/SCI precisam dos bancos de apoio.
 - [ ] FamiStudio (.fms): precisa ler o projeto e reimplementar o motor de som do FamiStudio (envelopes, efeitos, DPCM, expansões).
 - [ ] Recompilar o rg-rip.js: faltam no repositório as fontes do gme/vio2sf/playgsf com os ganchos (obj/, obj2/, obj3/).
-- [ ] PSF2, USF (lazyusf2 trava), OpenMPT.
+- [x] PSF2 e USF no motor nativo (2026-12-15; o lazyusf2 travava por um retorno faltando no HLE). PSF2 também no site (rg-psf2) e na importação do Tracker/Studio (rg-rip2).
+- [ ] Importar USF no Tracker/Studio: o som do N64 sai das listas de áudio do RSP (ADPCM + reamostragem por quadro), sem notas; daria para reconstruir pelas chamadas ADPCM/RESAMPLE/ENVMIXER do HLE, trabalho grande.
+- [ ] OpenMPT.
 
 ### Depois
 - [ ] Luciano testar o Windows e o Android novo. Se estiver tudo certo, criar a versão pública `v0.1.0` (tag).
@@ -115,14 +117,14 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 ## 4. Ideias vindas da comparação com o WACUP (2026-12-15)
 - [x] Biblioteca local (PC): as pastas da aba LOCAL são lidas de novo ao abrir e ao voltar ao foco; a busca avançada acha tudo. Favoritas, mais tocadas e recentes nos três (2026-12-15).
 - [ ] Biblioteca: ler as tags (compositor, sistema) para buscar e ordenar por elas.
-- [ ] Formatos nativos que o WACUP tem e o programa ainda não: USF, PSF2. (2SF, QSF e NCSF feitos em 2026-12-15.)
+- [x] Formatos nativos que o WACUP tem: USF e PSF2 (2026-12-15), além de 2SF, QSF e NCSF.
 - [ ] Opções por formato, estilo in_vgm: núcleo de emulação por chip, pan por canal, número de voltas do loop por formato.
 - [x] Playlists em .m3u (lê também o `arquivo.nsf::NSF,3` do Winamp), organizar e tirar duplicadas (2026-12-15).
 - [ ] Playlists: .pls; fila "tocar em seguida".
 - [x] Janela: modo mini, sempre no topo, fechar para a bandeja (2026-12-15). Site: mini pela janela flutuante do Chrome/Edge.
-- [ ] Barra de tarefas do Windows: botões anterior/tocar/próxima na miniatura.
+- [x] Barra de tarefas do Windows: botões anterior/tocar/próxima na miniatura (2026-12-15).
 - [x] Atalhos de teclado e "pular para" (J) no site e no PC (2026-12-15).
-- [ ] Atalhos globais (com o programa em segundo plano) configuráveis.
-- [ ] Saída de som: escolher o dispositivo (fone, caixa, HDMI) e a taxa de amostragem.
+- [x] Atalhos globais (com o programa em segundo plano) configuráveis (2026-12-15).
+- [x] Saída de som: escolher o dispositivo (2026-12-15; PC/Android pelo motor nativo, site pelo setSinkId). Falta: escolher a taxa de amostragem.
 - [x] Discord: feito no PC (2026-12-15); falta o Luciano criar o aplicativo no Discord e pôr o ID na variável RG_DISCORD_ID do repositório chiptune-player.
 - [x] Também do WACUP (2026-12-15): continuar de onde parou, timer para desligar, barra com forma de onda (PC: faixa inteira; site/celular: enquanto toca, guardada), velocidade e tom, MilkDrop (Butterchurn).

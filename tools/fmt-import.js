@@ -868,6 +868,7 @@ var RGFMT_MAKE = function (api) {
     if (tag(b, 0, 27) === 'SNES-SPC700 Sound File Data') return 'spc';
     if (t4 === 'PSID' || t4 === 'RSID') return 'sid';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x01) return 'psf';
+    if (tag(b, 0, 3) === 'PSF' && b[3] === 0x02) return 'psf2';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x24) return '2sf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x22) return 'gsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x11) return 'ssf';
@@ -909,6 +910,15 @@ var RGFMT_MAKE = function (api) {
         for (var q = 113; q < 0x800 && q < x0.length; q++) x0[q] = q - 113 < reg.length ? reg.charCodeAt(q - 113) : 0;
       }
       return { sections: out, reserved: resv, tags: I.tags, ver: I.ver };
+    });
+  }
+  // PSF2: não há programa; a área reservada de cada arquivo (a _lib antes da faixa) é o sistema de arquivos virtual.
+  // O extrator (rg-rip2.js) recebe cada uma como um PSF2 só com a área reservada
+  function psf2Files(ld) {
+    return ld.reserved.filter(function (r) { return r && r.length; }).map(function (r) {
+      var f = new Uint8Array(16 + r.length); f.set([0x50, 0x53, 0x46, 0x02]);
+      f[4] = r.length & 255; f[5] = (r.length >> 8) & 255; f[6] = (r.length >> 16) & 255; f[7] = (r.length >>> 24) & 255;
+      f.set(r, 16); return f;
     });
   }
   // 2SF: cada seção é [deslocamento u32][tamanho u32][dados] sobre a ROM do DS; a área reservada traz blocos 'SAVE' (zlib) do estado salvo
@@ -1078,17 +1088,19 @@ var RGFMT_MAKE = function (api) {
         info.title = info.title || str(b, 0x2E, 32); info.game = info.game || str(b, 0x4E, 32);
       }
       info.system = info.system || 'Super Nintendo';
-    } else if (kind === 'psf') {
-      var psmp = [];
+    } else if (kind === 'psf' || kind === 'psf2') {
+      // PSF2 (PS2): os dois núcleos do SPU2 com os registradores no formato do PS1 (rg-rip2.js); o núcleo 1 vai em
+      // 0xF2 (escrita) e 0xF3 (voz liga), o SPU nº 2; os samples tocam a 48 kHz
+      var psmp = [], p2 = kind === 'psf2';
       for (i = 0; i < n; i++) {
         var c7 = L[i * 4 + 1];
         if (c7 === 32) { psmp[L[i * 4 + 2]] = { off: L[i * 4 + 3], len: L[i * 4 + 4 + 2], loop: L[i * 4 + 4 + 3] }; i++; continue; }
         V.at(L[i * 4]);
-        if (c7 === 30) { var ra = L[i * 4 + 2], rd = L[i * 4 + 3]; V.put(0xE2, ra & 255, ra >> 8, rd & 255, rd >> 8); }
-        else if (c7 === 31) { var vi = L[i * 4 + 3]; V.put(0xE3, L[i * 4 + 2], vi & 255, vi >> 8, 0); }
+        if (c7 === 30) { var ra = L[i * 4 + 2], rd = L[i * 4 + 3], n1 = p2 && ra >= 0x1000; ra &= 0xFFF; V.put(n1 ? 0xF2 : 0xE2, ra & 255, ra >> 8, rd & 255, rd >> 8); }
+        else if (c7 === 31) { var vi = L[i * 4 + 3], vz = L[i * 4 + 2], v1 = p2 && vz >= 24; V.put(v1 ? 0xF3 : 0xE3, v1 ? vz - 24 : vz, vi & 255, vi >> 8, 0); }
       }
-      var psx = { blob: R.blob, smp: psmp };
-      info.system = info.system || 'PlayStation';
+      var psx = { blob: R.blob, smp: psmp, hz: p2 ? 48000 : 44100, ps2: p2 };
+      info.system = info.system || (p2 ? 'PlayStation 2' : 'PlayStation');
     } else if (kind === 'ssf') {
       // Saturn: escritas no SCSP, "slot liga com o sample n" e "slot desliga"; os samples (copiados da RAM no key on) vão à parte
       var ssmp = [];
@@ -1453,5 +1465,5 @@ var RGFMT_MAKE = function (api) {
     if (f === 'mid') return parseMID(b, opts);
     return null;
   }
-  return { detect: detect, parse: parse, fromRgx: fromRgx, EXT_XMPMOD: EXT_XMPMOD, s98toVGM: s98toVGM, parseSF2: parseSF2, ripKind: ripKind, ripToVGM: ripToVGM, psfInfo: psfInfo, psfLoad: psfLoad, psfSecs: psfSecs, ndsImage: ndsImage, gbaImage: gbaImage };
+  return { detect: detect, parse: parse, fromRgx: fromRgx, EXT_XMPMOD: EXT_XMPMOD, s98toVGM: s98toVGM, parseSF2: parseSF2, ripKind: ripKind, ripToVGM: ripToVGM, psfInfo: psfInfo, psfLoad: psfLoad, psfSecs: psfSecs, psf2Files: psf2Files, ndsImage: ndsImage, gbaImage: gbaImage };
 };
