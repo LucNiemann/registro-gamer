@@ -9,7 +9,9 @@
 //
 // O que grava por página vista: hora, site (blog/studio), página, de onde veio, IP, país/região/cidade e provedor
 // (informados pelo Cloudflare), navegador/aparelho, idioma, tamanho da tela e quanto tempo a página ficou aberta
-// e visível (o navegador avisa a cada 30 s enquanto a aba está à vista). Robôs conhecidos são ignorados.
+// e visível (o navegador avisa a cada 30 s enquanto a aba está à vista). Robôs que se identificam são ignorados;
+// os disfarçados de navegador (rodando em servidores de nuvem: Tencent, Huawei, Alibaba, AWS...) ficam gravados mas
+// separados (coluna robo), e o painel mostra "Pessoas" por padrão.
 // Visitas com mais de 400 dias são apagadas sozinhas.
 //
 // Também serve de ponte (rota /mm) para o acervo do chiptune.app no Chiptune Player (veja ponteMM lá embaixo).
@@ -17,6 +19,25 @@
 const ORIGENS = [/^https:\/\/[a-z0-9-]+\.blogspot\.com$/, /^https:\/\/[a-z0-9-]+\.blogspot\.com\.br$/, /^https:\/\/lucniemann\.github\.io$/, /^https:\/\/niemann333\.github\.io$/];
 const ROBO = /bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|monitor|curl|wget|python|httpclient|facebookexternalhit|embedly|whatsapp|telegram/i;
 const RETER_DIAS = 400;
+// redes de datacenter/nuvem (o Cloudflare informa o número da rede, ASN, e o nome dela): visita dali é robô.
+// Ficam de fora Cloudflare, Akamai e Fastly: a "Retransmissão Privada" do iCloud passa por elas com iPhones de verdade.
+const ASN_NUVEM = new Set([
+  132203, 45090, 133478, 137876,          // Tencent Cloud
+  136907, 55990, 265443, 131444, 206798,  // Huawei Cloud
+  45102, 37963, 134963, 24429,            // Alibaba Cloud
+  16509, 14618, 8987,                     // Amazon AWS
+  15169, 396982, 19527,                   // Google / Google Cloud
+  8075, 8068,                             // Microsoft Azure
+  14061, 16276, 24940, 63949, 20473, 31898, 51167, 12876, 60781, 16265, 9009, 212238, 62240, 46606, 36352, 40021,
+  21859, 135377   // DigitalOcean, OVH, Hetzner, Linode, Vultr, Oracle, Contabo, Scaleway, Leaseweb, M247, Datacamp, Clouvider,
+                  // Hostinger, ColoCrossing, Constant; Zenlayer, UCloud
+]);
+const ORG_NUVEM = /tencent|huawei|alibaba|aliyun|amazon|aws|google cloud|google llc|microsoft|azure|digitalocean|ovh|hetzner|linode|akamai connected cloud|vultr|choopa|oracle|contabo|scaleway|leaseweb|m247|datacamp|colocrossing|hostinger|hostroyale|ionos|kamatera|cherry servers|g-core|gcore|zenlayer|ucloud|baidu|kingsoft|volcengine|bytedance|byteplus|collyer quay|data ?cent|hosting|server|vps|cloud computing|clouds?\b/i;
+function eRobo(cf) {
+  if (ASN_NUVEM.has(Number(cf.asn))) return 1;
+  const org = String(cf.asOrganization || '');
+  return org && !/cloudflare|akamai technologies|fastly|apple/i.test(org) && ORG_NUVEM.test(org) ? 1 : 0;
+}
 
 const SQL_INIT = [
   `CREATE TABLE IF NOT EXISTS visitas (
@@ -37,6 +58,14 @@ let iniciado = false;
 async function init(env) {
   if (iniciado) return;
   for (const q of SQL_INIT) await env.DB.prepare(q).run();
+  // colunas novas (robôs separados); numa tabela que já tem, o ALTER falha e segue
+  for (const q of ['ALTER TABLE visitas ADD COLUMN robo INTEGER DEFAULT 0', 'ALTER TABLE visitas ADD COLUMN asn INTEGER']) { try { await env.DB.prepare(q).run(); } catch (e) {} }
+  // visitas antigas: separa pelo nome do provedor que já estava gravado
+  try {
+    const ps = (await env.DB.prepare("SELECT DISTINCT provedor FROM visitas WHERE robo=0 AND provedor<>''").all()).results;
+    const nuvem = ps.map(x => x.provedor).filter(o => eRobo({ asOrganization: o }));
+    if (nuvem.length) await env.DB.batch(nuvem.map(o => env.DB.prepare('UPDATE visitas SET robo=1 WHERE robo=0 AND provedor=?').bind(o)));
+  } catch (e) {}
   iniciado = true;
 }
 
@@ -88,11 +117,11 @@ export default {
       const cf = req.cf || {};
       const agora = Date.now();
       const tok = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-      const r = await env.DB.prepare(`INSERT INTO visitas (tok,site,pagina,ref,sid,ip,pais,regiao,cidade,provedor,ua,idioma,tela,embutido,inicio,ultimo,dur)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`).bind(
+      const r = await env.DB.prepare(`INSERT INTO visitas (tok,site,pagina,ref,sid,ip,pais,regiao,cidade,provedor,ua,idioma,tela,embutido,inicio,ultimo,dur,robo,asn)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`).bind(
         tok, corta(b.s || 'blog', 16), corta(b.p, 300), corta(b.r, 300), corta(b.sid, 40),
         req.headers.get('CF-Connecting-IP') || '', cf.country || '', cf.region || '', cf.city || '', corta(cf.asOrganization || '', 80),
-        corta(ua, 300), corta(b.l, 20), corta(b.w, 20), b.e ? 1 : 0, agora, agora).run();
+        corta(ua, 300), corta(b.l, 20), corta(b.w, 20), b.e ? 1 : 0, agora, agora, eRobo(cf), Number(cf.asn) || null).run();
       // limpeza ocasional
       if (Math.random() < 0.01) ctx.waitUntil(env.DB.prepare('DELETE FROM visitas WHERE inicio < ?').bind(agora - RETER_DIAS * 864e5).run());
       return json({ ok: true, id: r.meta.last_row_id, k: tok }, h);
@@ -192,26 +221,30 @@ async function dados(env, url) {
   const site = url.searchParams.get('site') || '';
   const tz = Number(url.searchParams.get('tz')) || 0; // minutos a somar ao UTC (Brasília = -180)
   const desde = Date.now() - dias * 864e5;
-  const ws = site ? ' AND site=?' : '';
+  // quem: 'gente' (padrão, sem os robôs), 'robo' (só os robôs) ou 'tudo'
+  const quem = ['robo', 'tudo'].includes(url.searchParams.get('quem')) ? url.searchParams.get('quem') : 'gente';
+  const wr = quem === 'robo' ? ' AND robo=1' : quem === 'tudo' ? '' : ' AND robo=0';
+  const ws = (site ? ' AND site=?' : '') + wr;
   const arg = site ? [desde, site] : [desde];
   const dia = `strftime('%Y-%m-%d', (inicio/1000) + (${tz})*60, 'unixepoch')`;
   const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then(r => r.results);
   const gadget = url.searchParams.get('gadget') || '';
-  const wg = (site ? ' AND site=?' : '') + (gadget ? ' AND gadget=?' : '');
+  const wv = quem === 'tudo' ? '' : ' AND visita IN (SELECT id FROM visitas WHERE robo=' + (quem === 'robo' ? 1 : 0) + ')';
+  const wg = (site ? ' AND site=?' : '') + (gadget ? ' AND gadget=?' : '') + wv;
   const argE = [desde].concat(site ? [site] : [], gadget ? [gadget] : []);
   const diaE = `strftime('%Y-%m-%d', (quando/1000) + (${tz})*60, 'unixepoch')`;
   const [gadgets, acoes, itens, evDia, evRec] = await Promise.all([
     q(`SELECT gadget, COUNT(*) AS n, COUNT(DISTINCT ip) AS pessoas, COUNT(DISTINCT visita) AS visitas FROM eventos
-       WHERE quando>=?${ws} GROUP BY gadget ORDER BY n DESC`, ...arg),
+       WHERE quando>=?${site ? ' AND site=?' : ''}${wv} GROUP BY gadget ORDER BY n DESC`, ...arg),
     q(`SELECT gadget, acao, COUNT(*) AS n, COUNT(DISTINCT ip) AS pessoas FROM eventos WHERE quando>=?${wg}
        GROUP BY gadget, acao ORDER BY n DESC LIMIT 40`, ...argE),
     q(`SELECT gadget, acao, detalhe, COUNT(*) AS n, COUNT(DISTINCT ip) AS pessoas FROM eventos WHERE quando>=?${wg} AND detalhe<>''
        GROUP BY gadget, acao, detalhe ORDER BY n DESC LIMIT 60`, ...argE),
     q(`SELECT ${diaE} AS dia, gadget, COUNT(*) AS n FROM eventos WHERE quando>=?${wg} GROUP BY dia, gadget ORDER BY dia`, ...argE),
     q(`SELECT e.quando, e.site, e.gadget, e.acao, e.detalhe, e.ip, v.cidade, v.pais FROM eventos e LEFT JOIN visitas v ON v.id=e.visita
-       WHERE e.quando>=?${wg.replace(/ AND (site|gadget)=/g, ' AND e.$1=')} ORDER BY e.id DESC LIMIT 300`, ...argE)
+       WHERE e.quando>=?${wg.replace(/ AND (site|gadget|visita)\b/g, ' AND e.$1')} ORDER BY e.id DESC LIMIT 300`, ...argE)
   ]);
-  const [porDia, total, paginas, paises, origens, aparelhos, recentes, online, porHora] = await Promise.all([
+  const [porDia, total, paginas, paises, origens, aparelhos, recentes, online, porHora, robos] = await Promise.all([
     q(`SELECT ${dia} AS dia, COUNT(*) AS vistas, COUNT(DISTINCT ip) AS pessoas, CAST(AVG(dur) AS INTEGER) AS tempo
        FROM visitas WHERE inicio>=?${ws} GROUP BY dia ORDER BY dia`, ...arg),
     q(`SELECT COUNT(*) AS vistas, COUNT(DISTINCT ip) AS pessoas, COUNT(DISTINCT sid) AS sessoes, CAST(AVG(dur) AS INTEGER) AS tempo,
@@ -221,15 +254,16 @@ async function dados(env, url) {
     q(`SELECT pais, COUNT(*) AS n, COUNT(DISTINCT ip) AS pessoas FROM visitas WHERE inicio>=?${ws} GROUP BY pais ORDER BY n DESC LIMIT 20`, ...arg),
     q(`SELECT ref, COUNT(*) AS n FROM visitas WHERE inicio>=?${ws} AND ref<>'' GROUP BY ref ORDER BY n DESC LIMIT 20`, ...arg),
     q(`SELECT ua FROM visitas WHERE inicio>=?${ws} ORDER BY id DESC LIMIT 2000`, ...arg),
-    q(`SELECT id, site, pagina, ref, ip, pais, regiao, cidade, provedor, ua, idioma, tela, embutido, inicio, ultimo, dur
+    q(`SELECT id, site, pagina, ref, ip, pais, regiao, cidade, provedor, ua, idioma, tela, embutido, inicio, ultimo, dur, robo
        FROM visitas WHERE inicio>=?${ws} ORDER BY id DESC LIMIT 300`, ...arg),
     q(`SELECT COUNT(DISTINCT ip) AS n FROM visitas WHERE ultimo>=?${ws}`, ...(site ? [Date.now() - 75e3, site] : [Date.now() - 75e3])),
     q(`SELECT CAST(strftime('%H', (inicio/1000) + (${tz})*60, 'unixepoch') AS INTEGER) AS hora, COUNT(*) AS n
-       FROM visitas WHERE inicio>=?${ws} GROUP BY hora`, ...arg)
+       FROM visitas WHERE inicio>=?${ws} GROUP BY hora`, ...arg),
+    q(`SELECT COUNT(*) AS n, COUNT(DISTINCT ip) AS ips FROM visitas WHERE inicio>=?${site ? ' AND site=?' : ''} AND robo=1`, ...arg)
   ]);
   const ap = {};
   for (const r of aparelhos) { const k = aparelho(r.ua); ap[k] = (ap[k] || 0) + 1; }
-  return { dias, site, gadget, porDia, total: total[0], paginas, paises, origens, aparelhos: ap, recentes, online: online[0].n, porHora,
+  return { dias, site, gadget, quem, robos: robos[0], porDia, total: total[0], paginas, paises, origens, aparelhos: ap, recentes, online: online[0].n, porHora,
     gadgets, acoes, itens, evDia, evRec };
 }
 function aparelho(ua) {
@@ -271,6 +305,7 @@ svg text{fill:var(--mut);font-size:10px}.tip{position:fixed;pointer-events:none;
 </style></head><body>
 <header><h1>📈 Visitas · Registro Gamer</h1>
 <select id="site"><option value="">Blog + Studio</option><option value="blog">Só o blog</option><option value="studio">Só o Chiptune Studio</option></select>
+<select id="quem"><option value="gente" selected>👤 Pessoas</option><option value="robo">🤖 Robôs</option><option value="tudo">Tudo</option></select>
 <select id="dias"><option value="1">Hoje (24 h)</option><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option><option value="365">1 ano</option></select>
 <button id="atu">Atualizar</button><span id="onl" class="on"></span><span style="flex:1"></span><a class="bt" href="/sair">Sair</a></header>
 <main>
@@ -278,6 +313,7 @@ svg text{fill:var(--mut);font-size:10px}.tip{position:fixed;pointer-events:none;
 <div class="card k"><span>Pessoas (IPs diferentes)</span><b id="kp">–</b></div>
 <div class="card k"><span>Visitas (sessões)</span><b id="ks">–</b></div>
 <div class="card k"><span>Tempo médio por página</span><b id="kt">–</b></div>
+<div class="card w" id="cRob" style="padding:10px 14px;color:var(--mut)"></div>
 <div class="card w"><h2>Movimento por dia</h2><div id="gDia"></div>
 <div class="leg"><span><i style="background:var(--a)"></i>páginas vistas</span><span><i style="background:var(--b)"></i>pessoas</span><span><i style="background:var(--c)"></i>tempo médio (min)</span></div></div>
 <div class="card h"><h2>Horário das visitas</h2><div id="gHora"></div></div>
@@ -337,10 +373,11 @@ function grafEv(rows,n){
 }
 function dur(r){return r.dur>0?tempo(r.dur):'<span style="color:var(--mut)">–</span>'}
 async function carregar(){
-  const r=await fetch('/api/dados?dias='+$('dias').value+'&site='+$('site').value+'&gadget='+encodeURIComponent($('gad').value)+'&tz='+TZ,{credentials:'same-origin'});
+  const r=await fetch('/api/dados?dias='+$('dias').value+'&quem='+$('quem').value+'&site='+$('site').value+'&gadget='+encodeURIComponent($('gad').value)+'&tz='+TZ,{credentials:'same-origin'});
   if(r.status===401){location.reload();return}const d=await r.json();
   $('kv').textContent=num(d.total.vistas);$('kp').textContent=num(d.total.pessoas);$('ks').textContent=num(d.total.sessoes);$('kt').textContent=tempo(d.total.tempo);
   $('onl').textContent='● '+d.online+' online agora';
+  $('cRob').innerHTML='🤖 Robôs separados no período (servidores de nuvem: Tencent, Huawei, Alibaba, AWS…): <b style="color:var(--tx)">'+num(d.robos.n)+'</b> páginas, '+num(d.robos.ips)+' IPs'+(d.quem==='gente'?' — fora dos números acima.':d.quem==='robo'?' — os números acima são só deles.':' — incluídos nos números acima.');
   const gsel=$('gad'),gv=gsel.value;gsel.innerHTML='<option value="">todos os gadgets</option>'+d.gadgets.map(x=>'<option value="'+esc(x.gadget)+'">'+esc(gn(x.gadget))+'</option>').join('');gsel.value=gv;
   grafEv(d.evDia,d.dias);
   tabela('tGad',['Gadget','Ações','Pessoas','Visitas'],d.gadgets.map(x=>['<td>'+esc(gn(x.gadget))+'</td>','<td class="n">'+num(x.n)+'</td>','<td class="n">'+num(x.pessoas)+'</td>','<td class="n">'+num(x.visitas)+'</td>']));
@@ -352,10 +389,10 @@ async function carregar(){
   tabela('tPais',['País','Vistas','Pessoas'],d.paises.map(p=>['<td>'+flag(p.pais)+' '+esc(p.pais||'?')+'</td>','<td class="n">'+num(p.n)+'</td>','<td class="n">'+num(p.pessoas)+'</td>']));
   tabela('tRef',['Origem','Vistas'],d.origens.map(p=>['<td>'+esc(p.ref)+'</td>','<td class="n">'+num(p.n)+'</td>']));
   tabela('tRec',['Quando','Site','Página','IP','Local','Provedor','Aparelho','Tempo'],d.recentes.map(v=>{const on=Date.now()-v.ultimo<75e3;
-    return ['<td class="n">'+new Date(v.inicio).toLocaleString('pt-BR')+(on?' <span class="on">●</span>':'')+'</td>','<td>'+(v.site==='studio'?'🎹 Studio':'Blog')+(v.embutido?' (no blog)':'')+'</td>',
+    return ['<td class="n">'+(v.robo?'🤖 ':'')+new Date(v.inicio).toLocaleString('pt-BR')+(on?' <span class="on">●</span>':'')+'</td>','<td>'+(v.site==='studio'?'🎹 Studio':'Blog')+(v.embutido?' (no blog)':'')+'</td>',
     '<td>'+esc(decodeURIComponent(v.pagina||'/'))+(v.ref?'<br><span style="color:var(--mut)">de '+esc(v.ref)+'</span>':'')+'</td>','<td>'+esc(v.ip)+'</td>',
     '<td>'+flag(v.pais)+' '+esc([v.cidade,v.regiao,v.pais].filter(Boolean).join(', '))+'</td>','<td>'+esc(v.provedor)+'</td>',
     '<td title="'+esc(v.ua)+'">'+esc((v.ua||'').match(/Android|iPhone|iPad|Windows|Mac OS|Linux/)?.[0]||'?')+(v.tela?' · '+esc(v.tela):'')+'</td>','<td class="n">'+dur(v)+'</td>']}));
 }
-$('atu').onclick=carregar;$('site').onchange=carregar;$('gad').onchange=carregar;$('dias').onchange=carregar;carregar();setInterval(carregar,60000);
+$('atu').onclick=carregar;$('quem').onchange=carregar;$('site').onchange=carregar;$('gad').onchange=carregar;$('dias').onchange=carregar;carregar();setInterval(carregar,60000);
 </script></body></html>`;
