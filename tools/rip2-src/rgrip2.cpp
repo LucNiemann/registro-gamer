@@ -8,6 +8,8 @@
 //     viram o mesmo registro do PSF (PS1), com os registradores de voz no lugar dos do SPU: 30 escrita (a = registrador
 //     no formato do PS1 | núcleo << 12), 31 voz liga com o sample n (voz 0-23 no núcleo 0, 24-47 no núcleo 1),
 //     32/33 sample ADPCM (posição no blob; tamanho e loop). O tempo conta a 48 kHz (a taxa do SPU2).
+//   MDX (Sharp X68000): o mdxmini (../mdx-rip) — 70 YM2151, 71-74 PCM (veja rgmdxrip.c).
+//   SNSF (Super Nintendo): o Snes9x do ../snsf-player — o mesmo registro do SPC (9 DSP, 10 voz liga, 11/12 sample BRR, 13).
 // Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer · SPDX-License-Identifier: GPL-3.0-or-later
 #include <emscripten.h>
 #include <cstdint>
@@ -33,6 +35,12 @@ static void lg(double t, int c, double a, double d) {
   if (L.size() >= MAXLOG) return;
   L.push_back(t); L.push_back(c); L.push_back(a); L.push_back(d);
 }
+// (os extratores em C de fora deste arquivo: MDX, SNSF)
+extern "C" void rip2_lg(double t, int c, double a, double d) { lg(t, c, a, d); }
+extern "C" void rip2_limpa() { L.clear(); BLOB.clear(); }
+extern "C" void rip2_blob(const uint8_t* p, int n) { BLOB.insert(BLOB.end(), p, p + n); }
+extern "C" int rip2_blob_tam() { return (int)BLOB.size(); }
+extern "C" int rip2_n() { return (int)(L.size() / 4); }
 
 // ── QSF ──
 static void qlog(uint64 odo, uint8 reg, uint16 data) { lg(odo / 8000000.0, 80, reg, data); }

@@ -3729,6 +3729,13 @@ var RGVGM = (function () {
       }
       if (opts && opts.rgx) { var rgr = FMT.fromRgx(opts.rgx, b, opts.name); if (rgr) return rgr; }   // MED/MTM/..., Organya, PxTone, HVL/AHX, klystrack
       var fk = FMT.detect(b, opts && opts.name);
+      if (fk === 'gym' || fk === 'dro') {   // Mega Drive (Gens) e DOSBox (OPL): as escritas viram VGM
+        var cg = fk === 'gym' ? FMT.gymToVGM(b) : FMT.droToVGM(b), rg = parse(cg.vgm, opts);
+        rg.format = fk.toUpperCase();
+        if (cg.info.title) rg.info.title = cg.info.title; if (cg.info.game) rg.info.game = cg.info.game; if (cg.info.system) rg.info.system = cg.info.system;
+        if (fk === 'gym' && !rg.info.system) rg.info.system = 'Mega Drive';
+        return rg;
+      }
       if (fk === 's98') {
         var cv = FMT.s98toVGM(b), rs = parse(cv.vgm, opts);
         rs.format = 'S98';
@@ -3951,6 +3958,11 @@ var RGVGM = (function () {
   }
 
   function inflate(u8) {
+    // GYMX comprimido (zlib a partir do byte 428): abre e devolve o GYMX sem compressão
+    if (u8.length > 428 && u8[0] === 0x47 && u8[1] === 0x59 && u8[2] === 0x4D && u8[3] === 0x58 && (u8[424] | u8[425] | u8[426] | u8[427])) {
+      var gs = new Blob([u8.subarray(428)]).stream().pipeThrough(new DecompressionStream('deflate'));
+      return new Response(gs).arrayBuffer().then(function (ab) { var o = new Uint8Array(428 + ab.byteLength); o.set(u8.subarray(0, 428)); o[424] = o[425] = o[426] = o[427] = 0; o.set(new Uint8Array(ab), 428); return o; });
+    }
     if (u8[0] !== 0x1f || u8[1] !== 0x8b) return Promise.resolve(u8);
     var ds = new DecompressionStream('gzip');
     var stream = new Blob([u8]).stream().pipeThrough(ds);

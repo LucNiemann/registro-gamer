@@ -25,6 +25,9 @@ var RGFMT_MAKE = function (api) {
     if (b.length >= 4 && tag(b, 0, 4) === 'IMPM') return 'it';
     if (b.length >= 0x30 && tag(b, 0x2C, 4) === 'SCRM') return 's3m';
     if (b.length >= 3 && tag(b, 0, 3) === 'S98') return 's98';
+    if (b.length >= 16 && tag(b, 0, 8) === 'DBRAWOPL') return 'dro';
+    if (b.length >= 428 && tag(b, 0, 4) === 'GYMX') return 'gym';
+    if (ext === 'gym' && b.length > 0) return 'gym';
     if (b.length >= 1084) {
       var t = tag(b, 1080, 4);
       if (/^(M\.K\.|M!K!|M&K!|FLT[48]|EXO[48]|OKTA|OCTA|CD81|CD61|N\.T\.|FEST|\d\dCH|\d\dCN|\dCHN|TDZ\d)$/.test(t)) return 'mod';
@@ -852,6 +855,128 @@ var RGFMT_MAKE = function (api) {
     return { vgm: out, info: info };
   }
 
+  // ── VGM montado à mão: cabeçalho 1.71 com os relógios dados ([deslocamento, relógio]) + comandos + fim ──
+  function vgmMonta(clocks, body, total, loopAt) {
+    body.push(0x66);
+    var out = new Uint8Array(0x100 + body.length);
+    out.set(body, 0x100);
+    out[0] = 0x56; out[1] = 0x67; out[2] = 0x6D; out[3] = 0x20;
+    var eof = out.length - 4; out[4] = eof & 255; out[5] = (eof >> 8) & 255; out[6] = (eof >> 16) & 255; out[7] = eof >>> 24;
+    out[8] = 0x71; out[9] = 0x01;
+    clocks.forEach(function (c) { var v = c[1] >>> 0; out[c[0]] = v & 255; out[c[0] + 1] = (v >> 8) & 255; out[c[0] + 2] = (v >> 16) & 255; out[c[0] + 3] = v >>> 24; });
+    out[0x18] = total & 255; out[0x19] = (total >> 8) & 255; out[0x1A] = (total >> 16) & 255; out[0x1B] = total >>> 24;
+    out[0x34] = 0x100 - 0x34;
+    if (loopAt != null && loopAt >= 0) { var lo = 0x100 + loopAt - 0x1C; out[0x1C] = lo & 255; out[0x1D] = (lo >> 8) & 255; out[0x1E] = (lo >> 16) & 255; out[0x1F] = lo >>> 24; }
+    return out;
+  }
+  function vgmEspera(body, w) { while (w > 0) { var k = Math.min(65535, w); body.push(0x61, k & 255, k >> 8); w -= k; } }
+
+  // ── GYM (Mega Drive, Gens): 0x00 espera 1/60 s · 0x01 rr dd YM2612 porta 0 · 0x02 rr dd porta 1 · 0x03 dd PSG ──
+  // (o GYMX traz título, jogo e o quadro do loop num cabeçalho de 428 bytes; comprimido, o RGVGM.inflate abre antes)
+  function gymToVGM(b) {
+    var info = {}, p = 0, loopF = -1;
+    if (tag(b, 0, 4) === 'GYMX') {
+      var st = function (o, n) { var t = ''; for (var i = o; i < o + n && b[i]; i++) t += String.fromCharCode(b[i]); return t.trim(); };
+      info.title = st(4, 32); info.game = st(36, 32); info.copyright = st(68, 32); info.dumper = st(132, 32);
+      loopF = u32(b, 420) ? u32(b, 420) - 1 : -1;
+      if (u32(b, 424)) throw new Error('GYM comprimido');
+      p = 428;
+    }
+    var body = [], total = 0, acc = 0, frame = 0, loopAt = -1, spf = SR / 60;
+    while (p < b.length) {
+      var c = b[p++];
+      if (c === 0x00) { if (frame === loopF) loopAt = body.length; frame++; acc += spf; var w = Math.floor(acc); acc -= w; total += w; vgmEspera(body, w); }
+      else if (c === 0x01) { body.push(0x52, b[p], b[p + 1]); p += 2; }
+      else if (c === 0x02) { body.push(0x53, b[p], b[p + 1]); p += 2; }
+      else if (c === 0x03) { body.push(0x50, b[p]); p += 1; }
+      else break;   // comando desconhecido: o resto não é GYM
+    }
+    return { vgm: vgmMonta([[0x2C, 7670453], [0x0C, 3579545]], body, total, loopAt), info: info };
+  }
+
+  // ── DRO (DOSBox Raw OPL): v0/v1 (bytes de controle 0-4) e v2 (pares código/valor com a tabela de registradores) ──
+  // tipo do hardware: v1 0 OPL2, 1 OPL3, 2 dois OPL2 · v2 0 OPL2, 1 dois OPL2, 2 OPL3
+  function droToVGM(b) {
+    var maj = b[8] | (b[9] << 8), min = b[10] | (b[11] << 8), body = [], total = 0, acc = 0, hw = 0, p;
+    function espera(ms) { acc += ms * SR / 1000; var w = Math.floor(acc); acc -= w; total += w; vgmEspera(body, w); }
+    var ops = [];   // [banco, registrador, valor] ou [-1, ms]
+    if (maj === 2) {
+      var pares = u32(b, 12); hw = b[20]; var sd = b[23], ld = b[24], cml = b[25], cm = b.subarray(26, 26 + cml);
+      p = 26 + cml;
+      for (var i = 0; i < pares && p + 1 < b.length; i++, p += 2) {
+        var c = b[p], v = b[p + 1];
+        if (c === sd) ops.push([-1, v + 1]); else if (c === ld) ops.push([-1, (v + 1) << 8]);
+        else ops.push([c & 0x80 ? 1 : 0, cm[c & 0x7F], v]);
+      }
+      hw = hw === 1 ? 2 : hw === 2 ? 1 : 0;   // para a numeração do v1
+    } else {
+      p = maj === 0 && min === 1 ? 12 : 8;   // v0 não tem o campo da versão
+      var bytes = u32(b, p + 4); hw = b[p + 8]; p += 9;
+      if (b[p] === 0 && b[p + 1] === 0 && b[p + 2] === 0 && hw <= 2) p += 3;   // (alguns v1 guardam o tipo em 32 bits)
+      var fim = Math.min(b.length, p + (bytes || b.length)), banco = 0;
+      while (p < fim) {
+        var x = b[p++];
+        if (x === 0x00) ops.push([-1, b[p++] + 1]);
+        else if (x === 0x01) { ops.push([-1, (b[p] | (b[p + 1] << 8)) + 1]); p += 2; }
+        else if (x === 0x02) banco = 0;
+        else if (x === 0x03) banco = 1;
+        else if (x === 0x04) { ops.push([banco, b[p], b[p + 1]]); p += 2; }
+        else { ops.push([banco, x, b[p++]]); }
+      }
+    }
+    var opl3 = hw === 1, dual = hw === 2;
+    ops.forEach(function (o) {
+      if (o[0] < 0) { espera(o[1]); return; }
+      if (opl3) body.push(o[0] ? 0x5F : 0x5E, o[1], o[2]);
+      else if (o[0] && dual) body.push(0xAA, o[1], o[2]);
+      else if (!o[0]) body.push(0x5A, o[1], o[2]);
+    });
+    var clocks = opl3 ? [[0x5C, 14318180]] : [[0x50, dual ? (3579545 | 0x40000000) : 3579545]];
+    return { vgm: vgmMonta(clocks, body, total, -1), info: { system: opl3 ? 'AdLib (OPL3)' : dual ? 'AdLib (2 × OPL2)' : 'AdLib (OPL2)' } };
+  }
+
+  // ── MUS (Commodore 64, Sidplayer da Compute!): vira um PSID com o player do Sidplayer em $E000 (o mesmo do
+  // libsidplayfp, sidplayer1.a65 de Simon White e colaboradores, GPL 2+) e os dados em $0900; init $EC60, play $EC80 ──
+  var SIDPLAYER1 = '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';
+  function musDetecta(b) {
+    if (!b || b.length < 8) return -1;
+    var v1 = 8 + (b[2] | (b[3] << 8)), v2 = v1 + (b[4] | (b[5] << 8)), v3 = v2 + (b[6] | (b[7] << 8));
+    if (v3 > b.length) return -1;
+    var hlt = function (o) { return o >= 2 && ((b[o - 2] << 8) | b[o - 1]) === 0x14F; };
+    return hlt(v1) && hlt(v2) && hlt(v3) ? v3 : -1;
+  }
+  function musToPSID(b) {
+    var v3 = musDetecta(b); if (v3 < 0) return null;
+    var pl = typeof atob === 'function' ? Uint8Array.from(atob(SIDPLAYER1), function (c) { return c.charCodeAt(0); }) : new Uint8Array(Buffer.from(SIDPLAYER1, 'base64'));
+    var dest = pl[0] | (pl[1] << 8), code = pl.subarray(2);
+    if (0x0900 + b.length > dest) return null;   // (não cabe antes do player)
+    var mem = new Uint8Array(dest + code.length - 0x0900);
+    mem.set(b, 0); mem.set(code, dest - 0x0900);
+    for (var k = 0; k < 12; k++) mem[dest - 0x0900 + 0x424 - 29 + k] = 0xEA;   // leituras inúteis do SID viram NOP (como o libsidplayfp)
+    mem[dest - 0x0900 + 0xC6E] = 0x02; mem[dest - 0x0900 + 0xC70] = 0x09;   // o player aponta para os dados ($0902)
+    // créditos: linhas em PETSCII depois da 3ª voz
+    var linhas = [], q = v3, cur = '';
+    while (q < b.length && b[q]) { var ch = b[q++]; if (ch === 0x0D) { linhas.push(cur.trim()); cur = ''; } else if (ch === 0x9D) cur = cur.slice(0, -1); else if (ch >= 0x20 && ch < 0x60) cur += String.fromCharCode(ch); else if ((ch >= 0xC1 && ch <= 0xDA) || (ch >= 0x61 && ch <= 0x7A)) cur += String.fromCharCode((ch & 0x1F) + 0x40); }   // (como o libsidplayfp: maiúsculas; 0x9D apaga)
+    if (cur.trim()) linhas.push(cur.trim());
+    linhas = linhas.filter(function (x) { return x; });
+    var h = new Uint8Array(0x7C), str = function (o, t) { for (var i = 0; i < 31 && i < t.length; i++) h[o + i] = t.charCodeAt(i) & 0x7F; };
+    h.set([0x50, 0x53, 0x49, 0x44, 0, 2, 0, 0x7C, 0x09, 0x00, 0xEC, 0x60, 0xEC, 0x80, 0, 1, 0, 1, 0, 0, 0, 1]);
+    str(0x16, linhas[0] || ''); str(0x36, linhas[1] || ''); str(0x56, linhas[2] || '');
+    h[0x77] = 0x14;   // PAL, 6581
+    var out = new Uint8Array(0x7C + mem.length); out.set(h); out.set(mem, 0x7C);
+    return out;
+  }
+
+  // MDX: título (Shift-JIS, até 0D 0A 1A) e o nome do PDX (até o 0)
+  function mdxInfo(b) {
+    var i = 0; while (i + 2 < b.length && !(b[i] === 0x0D && b[i + 1] === 0x0A && b[i + 2] === 0x1A)) i++;
+    if (i + 2 >= b.length) return null;
+    var titulo = ''; try { titulo = new TextDecoder('shift_jis').decode(b.subarray(0, i)); } catch (e) { for (var k = 0; k < i; k++) titulo += String.fromCharCode(b[k]); }
+    var j = i + 3, pdx = ''; while (j < b.length && b[j]) pdx += String.fromCharCode(b[j++]);
+    if (pdx && !/\.pdx$/i.test(pdx)) pdx += '.pdx';   // (como o mdxmini: sem .pdx no fim, ganha .pdx em minúsculas)
+    return { title: titulo.trim(), pdx: pdx };
+  }
+
   // ═════════════ formatos com CPU (NSF, GBS, KSS, SAP, HES, AY, SPC) ═════════════
   // O rg-rip.wasm (game-music-emu) roda o programa da música e grava cada escrita nos chips de som.
   // Aqui o registro vira um VGM (chips que o VGM tem) com alguns comandos próprios, no tamanho padrão do VGM:
@@ -869,6 +994,7 @@ var RGFMT_MAKE = function (api) {
     if (t4 === 'PSID' || t4 === 'RSID') return 'sid';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x01) return 'psf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x02) return 'psf2';
+    if (tag(b, 0, 3) === 'PSF' && b[3] === 0x23) return 'snsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x24) return '2sf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x22) return 'gsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x11) return 'ssf';
@@ -911,6 +1037,17 @@ var RGFMT_MAKE = function (api) {
       }
       return { sections: out, reserved: resv, tags: I.tags, ver: I.ver };
     });
+  }
+  // arquivos PSF inteiros na ordem de carga (_lib, a faixa, _lib2...): para os tocadores que leem o arquivo todo (SNSF)
+  function psfCadeia(b, getFile, depth) {
+    depth = depth || 0; if (depth > 8) return Promise.reject(new Error('_lib demais'));
+    var I = psfInfo(b); if (!I) return Promise.reject(new Error('PSF inválido'));
+    var out = [], chain = Promise.resolve();
+    function lib(n) { chain = chain.then(function () { return getFile(n); }).then(function (lb) { return psfCadeia(lb, getFile, depth + 1); }).then(function (l) { out = out.concat(l); }); }
+    if (I.tags._lib) lib(I.tags._lib);
+    chain = chain.then(function () { out.push(b); });
+    for (var k = 2; k < 10 && I.tags['_lib' + k]; k++) lib(I.tags['_lib' + k]);
+    return chain.then(function () { return out; });
   }
   // PSF2: não há programa; a área reservada de cada arquivo (a _lib antes da faixa) é o sistema de arquivos virtual.
   // O extrator (rg-rip2.js) recebe cada uma como um PSF2 só com a área reservada
@@ -1072,8 +1209,8 @@ var RGFMT_MAKE = function (api) {
       V.clock(0xA4, 3579545);
       for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 7) continue; var a5 = L[i * 4 + 2] & 0x1FFF; if (a5 < 0x800 || a5 > 0x809) continue; V.at(L[i * 4]); V.put(0xB9, a5 - 0x800, L[i * 4 + 3]); }
       info.system = info.system || 'PC Engine';
-    } else if (kind === 'spc') {
-      // SNES: registradores do DSP e "voz liga com o sample n"; os samples BRR (copiados da RAM na hora do KEY ON) vão à parte
+    } else if (kind === 'spc' || kind === 'snsf') {
+      // SNES (SPC, e o SNSF pelo rg-rip2.js, com o mesmo registro): registradores do DSP e "voz liga com o sample n"; os samples BRR (copiados da RAM na hora do KEY ON) vão à parte
       var smp = [];
       for (i = 0; i < n; i++) {
         var c6 = L[i * 4 + 1];
@@ -1084,10 +1221,45 @@ var RGFMT_MAKE = function (api) {
         else if (c6 === 13) V.put(0xF1, L[i * 4 + 2], L[i * 4 + 3] & 255, L[i * 4 + 3] >> 8, 0);   // S-DSP: troca de sample sem KEY ON
       }
       var spc = { blob: R.blob, smp: smp };
-      if (b.length >= 0x2E && b[0x23] === 0x1A) {   // ID666: título, jogo, autor
+      if (kind === 'spc' && b.length >= 0x2E && b[0x23] === 0x1A) {   // ID666: título, jogo, autor
         info.title = info.title || str(b, 0x2E, 32); info.game = info.game || str(b, 0x4E, 32);
       }
       info.system = info.system || 'Super Nintendo';
+    } else if (kind === 'mdx') {
+      // Sharp X68000 (mdxmini no rg-rip2.js): 70 escrita no YM2151 · 71 PCM liga (canal, sample do PDX) · 72 desliga
+      // · 73 taxa (índice) · 74 pan. O ADPCM vem da tabela do PDX (R.pdx) e vai num bloco só para o OKIM6258, tocado
+      // em fluxo (0x93: deslocamento e tamanho), como nos VGM do X68000
+      V.clock(0x30, 4000000);
+      var pdx = R.pdx, usaT = {}, onde = {}, adp = [], TX = [3900, 5200, 7800, 10400, 15600], txC = [];
+      for (i = 0; i < 16; i++) txC.push(4);
+      var be = function (o) { return ((pdx[o] << 24) | (pdx[o + 1] << 16) | (pdx[o + 2] << 8) | pdx[o + 3]) >>> 0; };
+      for (i = 0; i < n; i++) if (L[i * 4 + 1] === 71) usaT[L[i * 4 + 3]] = 1;
+      if (pdx) Object.keys(usaT).forEach(function (k) {
+        var o = (+k) * 8; if (o + 8 > pdx.length) return;
+        var of = be(o), ln = be(o + 4); if (!ln || of + ln > pdx.length || ln >= 2 * 1024 * 1024) return;   // (PCM de 16 bits cru: fica de fora)
+        onde[k] = { off: adp.length, len: ln }; for (var q = 0; q < ln; q++) adp.push(pdx[of + q]);
+      });
+      if (adp.length) {
+        V.clock(0x90, 8000000);
+        var sz = adp.length; V.b.push(0x67, 0x66, 0x04, sz & 255, (sz >> 8) & 255, (sz >> 16) & 255, (sz >>> 24) & 0x7F);
+        for (i = 0; i < sz; i++) V.b.push(adp[i]);
+        V.put(0x90, 0, 0x17, 0, 0); V.put(0x91, 0, 0x04, 1, 0);
+      }
+      var panO = -1;
+      for (i = 0; i < n; i++) {
+        var cm = L[i * 4 + 1], ma = L[i * 4 + 2], md = L[i * 4 + 3];
+        if (cm < 70 || cm > 74) continue;
+        V.at(L[i * 4]);
+        if (cm === 70) V.put(0x54, ma, md);
+        else if (cm === 73) txC[ma & 15] = md;
+        else if (cm === 74 && adp.length) { var pv = md === 1 ? 1 : md === 2 ? 2 : md === 3 ? 0 : 3; if (pv !== panO) { panO = pv; V.put(0xB7, 0x02, pv); } }
+        else if (cm === 71 && onde[md] && txC[ma & 15] < 5) {
+          var tx = TX[txC[ma & 15]], w = onde[md], f2 = Math.round(tx / 2);
+          V.put(0x92, 0, f2 & 255, (f2 >> 8) & 255, (f2 >> 16) & 255, f2 >>> 24);
+          V.put(0x93, 0, w.off & 255, (w.off >> 8) & 255, (w.off >> 16) & 255, w.off >>> 24, 1, w.len & 255, (w.len >> 8) & 255, (w.len >> 16) & 255, w.len >>> 24);
+        }
+      }
+      info.system = info.system || 'Sharp X68000';
     } else if (kind === 'psf' || kind === 'psf2') {
       // PSF2 (PS2): os dois núcleos do SPU2 com os registradores no formato do PS1 (rg-rip2.js); o núcleo 1 vai em
       // 0xF2 (escrita) e 0xF3 (voz liga), o SPU nº 2; os samples tocam a 48 kHz
@@ -1465,5 +1637,5 @@ var RGFMT_MAKE = function (api) {
     if (f === 'mid') return parseMID(b, opts);
     return null;
   }
-  return { detect: detect, parse: parse, fromRgx: fromRgx, EXT_XMPMOD: EXT_XMPMOD, s98toVGM: s98toVGM, parseSF2: parseSF2, ripKind: ripKind, ripToVGM: ripToVGM, psfInfo: psfInfo, psfLoad: psfLoad, psfSecs: psfSecs, psf2Files: psf2Files, ndsImage: ndsImage, gbaImage: gbaImage };
+  return { detect: detect, parse: parse, fromRgx: fromRgx, EXT_XMPMOD: EXT_XMPMOD, s98toVGM: s98toVGM, gymToVGM: gymToVGM, droToVGM: droToVGM, parseSF2: parseSF2, ripKind: ripKind, ripToVGM: ripToVGM, psfInfo: psfInfo, psfLoad: psfLoad, psfSecs: psfSecs, psf2Files: psf2Files, psfCadeia: psfCadeia, mdxInfo: mdxInfo, musToPSID: musToPSID, musDetecta: musDetecta, ndsImage: ndsImage, gbaImage: gbaImage };
 };

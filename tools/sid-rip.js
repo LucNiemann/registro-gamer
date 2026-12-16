@@ -199,7 +199,9 @@ var RGSID = (function () {
     });
     mem.ram.set(b.subarray(p, Math.min(b.length, p + 0x10000 - load)), load);
     // ROM do KERNAL não existe: rotinas de saída de interrupção viram "PLA TAY PLA TAX PLA RTI"
-    [0xEA31, 0xEA81, 0xEA7E, 0xFEBC].forEach(function (a) { mem.ram.set([0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40], a); });
+    // (só onde a música não tem código: o player do Sidplayer, no MUS, fica em $E000-$EC95)
+    var fimCarga = load + Math.min(b.length - p, 0x10000 - load);
+    [0xEA31, 0xEA81, 0xEA7E, 0xFEBC].forEach(function (a) { if (a + 6 <= load || a >= fimCarga) mem.ram.set([0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40], a); });
     mem.ram[0x0314] = 0x31; mem.ram[0x0315] = 0xEA; mem.ram[0xFFFE] = 0x48; mem.ram[0xFFFF] = 0xFF;
     mem.ram.set([0x48, 0x8A, 0x48, 0x98, 0x48, 0x6C, 0x14, 0x03], 0xFF48);   // entrada da IRQ do KERNAL
     mem.ram[1] = magic === 'PSID' && play && (init < 0xA000 || init >= 0xE000) ? 0x37 : 0x37;

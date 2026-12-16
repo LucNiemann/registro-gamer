@@ -20,6 +20,13 @@ YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000)
 
 Ainda não foi escolhida a próxima família. É por ela que a gente volta.
 
+### Formatos novos na importação (2026-12-16)
+- [x] GYM (Mega Drive, também GYMX e GYMX comprimido) e DRO (DOSBox, v0/v1/v2): viram VGM. Testados (DRO do AdPlug; GYM feito de um VGM do acervo).
+- [x] MDX (X68000): mdxmini no rg-rip2.js (ganchos em tools/mdx-rip), YM2151 + ADPCM do PDX no OKIM6258. Testado com Xevious, Dracula, Sonic (mdxtools).
+- [x] MO3: rg-mo3.js (libopenmpt 0.7.22 com o SaveIT ligado) → IT. Testado com dannyelf_ll.mo3 (unmo3).
+- [ ] SNSF: extrator pronto (Snes9x com gancho no S-DSP, mesmo registro do SPC); falta testar com um SNSF de verdade.
+- [ ] MUS (Sidplayer do C64): vira PSID com o player do Sidplayer; o player roda e escreve no SID, falta testar com uma música de verdade (CGSC).
+
 ### Famílias já checadas na ida e volta (sem diferença)
 
 | Família | Chips | Sintético | Músicas reais |

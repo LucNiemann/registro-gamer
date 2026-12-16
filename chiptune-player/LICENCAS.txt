@@ -25,11 +25,14 @@ libsidplayfp e reSIDfp — SID e MUS (Commodore 64)
   https://github.com/libsidplayfp/libsidplayfp
   Alteração do Registro Gamer: as tabelas do filtro do SID são calculadas em sequência
   (o navegador não tem as threads que a versão original usa).
+  A importação de MUS no Tracker usa o player do Sidplayer montado pelo libsidplayfp (sidplayer1.a65, a partir
+  do "Enhanced Sidplayer" de Craig Chamberlain, COMPUTE! 1986).
 
 mdxmini — MDX (Sharp X68000)
   Daisuke Nagano (mdxplay), BouKiCHi, Misty De Meo e colaboradores — GPL 2
   https://github.com/mistydemeo/mdxmini
-  Alteração do Registro Gamer: silenciar vozes.
+  Alteração do Registro Gamer: silenciar vozes. Na importação do Tracker (rg-rip2.js), ganchos nas
+  escritas do YM2151 e no PCM8 (tools/mdx-rip).
 
 V2 — V2M (Farbrausch)
   Tammo "kb" Hinrichs e a Farbrausch; porta de Jakob Gilje e colaboradores — Artistic License 2.0
@@ -77,6 +80,9 @@ Motor rgx (rg-extra.js / rg-extra.wasm; fontes em tools/rgx) — formatos extras
   canais calados, leitura sem o SDL (klystron) e pequenos ajustes de compilação.
 
 libopenmpt — também toca MED/OctaMED, MTM, 669, OKT, STM, ULT, FAR, DBM, PSM, UMX e outros módulos.
+  Na importação do Tracker, o rg-mo3.js usa o carregador do OpenMPT (libopenmpt 0.7.22, Olivier Lapicque e
+  OpenMPT Devs, licença BSD, https://github.com/OpenMPT/openmpt) para abrir MO3 e gravar como IT, com
+  minimp3 (lieff, CC0) e stb_vorbis (Sean Barrett, domínio público) para os samples em MP3/OGG.
 
 zlib — leitura de arquivos compactados (.vgz)
   Jean-loup Gailly e Mark Adler — licença zlib

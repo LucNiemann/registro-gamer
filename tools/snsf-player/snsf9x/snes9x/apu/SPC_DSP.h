@@ -256,11 +256,17 @@ inline int SPC_DSP::read( int addr ) const
 	return m.regs [addr];
 }
 
+#ifdef RG_SNSF_RIP   // RG: importação do Tracker (rg-rip2): cada escrita no DSP, com a RAM para guardar os samples
+extern "C" void rg_snsf_dsp(const unsigned char* ram, const void* dsp, int addr, int data);
+#endif
 inline void SPC_DSP::write( int addr, int data )
 {
 	assert( (unsigned) addr < register_count );
 	
 	m.regs [addr] = (uint8_t) data;
+#ifdef RG_SNSF_RIP
+	rg_snsf_dsp( m.ram, this, addr, data );
+#endif
 	switch ( addr & 0x0F )
 	{
 	case v_envx:
