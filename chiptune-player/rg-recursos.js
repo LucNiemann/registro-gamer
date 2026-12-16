@@ -92,6 +92,72 @@
     (doc.head || doc.documentElement).appendChild(st);
   }
 
+
+  // ═════════════ skins (só as cores; botões, fontes e o jeito de cada tela continuam os do player) ═════════════
+  // "Chiptune Player" é o original; "Chiptune Studio" usa a paleta do Chiptune Studio. As cores do player estão
+  // escritas direto no CSS, no HTML e nos desenhos: cada uma é trocada pela equivalente da paleta.
+  var SKINS = { player: 'Chiptune Player', studio: 'Chiptune Studio' };
+  function rgbHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+    if (mx !== mn) {
+      var d = mx - mn; s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60;
+    }
+    return [h, s, l];
+  }
+  function hslRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360 / 360;
+    if (!s) { var v = Math.round(l * 255); return [v, v, v]; }
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    function f(t) { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; }
+    return [Math.round(f(h + 1 / 3) * 255), Math.round(f(h) * 255), Math.round(f(h - 1 / 3) * 255)];
+  }
+  // cores-âncora do Studio (as mais usadas no player caem exatamente nelas)
+  var ANCORA_STUDIO = { '57,255,20': [168, 85, 247], '0,204,68': [192, 132, 252], '7,13,7': [12, 10, 20], '11,19,11': [19, 16, 31],
+    '21,37,21': [44, 37, 71], '26,58,26': [44, 37, 71], '184,232,184': [233, 228, 255], '42,90,42': [111, 102, 153], '42,106,42': [111, 102, 153] };
+  function corStudio(r, g, b) {
+    var k = ANCORA_STUDIO[r + ',' + g + ',' + b]; if (k) return k;
+    var h = rgbHsl(r, g, b), H = h[0], S = h[1], L = h[2];
+    // só mexe no que é verde (o vermelho do medidor, o branco e o preto ficam)
+    if (S < 0.08 || H < 60 || H > 190) return null;
+    if (L < 0.16) return hslRgb(252, 0.33, Math.min(0.2, L * 1.1 + 0.01));               // fundos
+    if (L > 0.7) return hslRgb(250, 0.9, Math.min(0.96, L + 0.04));                       // texto claro
+    if (L < 0.45 && S < 0.6) return hslRgb(256, 0.32, Math.min(0.55, L * 1.15));          // linhas e texto apagado
+    return hslRgb(271, Math.min(0.92, Math.max(0.55, S)), Math.min(0.82, L * 1.05 + 0.08)); // destaque
+  }
+  var COR_RE = /#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g;
+  function trocaCores(txt) {
+    return String(txt).replace(COR_RE, function (m, hex, r, g, b, a) {
+      var c;
+      if (hex) { if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]; c = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)]; }
+      else c = [+r, +g, +b];
+      var n = corStudio(c[0], c[1], c[2]); if (!n) return m;
+      if (hex) return '#' + n.map(function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      return a != null ? 'rgba(' + n[0] + ',' + n[1] + ',' + n[2] + ',' + a + ')' : 'rgb(' + n[0] + ',' + n[1] + ',' + n[2] + ')';
+    });
+  }
+  // :where() não pesa na especificidade: cada regra recolorida vale igual à original (e, vindo depois, ganha dela),
+  // sem passar por cima das regras de estado do player (.on, :hover...)
+  var SK = ':where(html[data-rgskin=studio])';
+  function prefixa(sel) {
+    return sel.split(',').map(function (x) { x = x.trim(); if (/^:root\b/.test(x)) return x.replace(/^:root/, ':root:where([data-rgskin=studio])'); if (/^html\b/.test(x)) return x.replace(/^html/, 'html:where([data-rgskin=studio])'); return SK + ' ' + x; }).join(',');
+  }
+  function regrasStudio(lista) {
+    var out = [];
+    for (var i = 0; i < lista.length; i++) {
+      var r = lista[i];
+      if (r.cssRules && r.media) { var dentro = regrasStudio(r.cssRules); if (dentro) out.push('@media ' + r.media.mediaText + '{' + dentro + '}'); continue; }
+      if (!r.style || !r.selectorText) continue;
+      var dec = [];
+      for (var j = 0; j < r.style.length; j++) {
+        var pn = r.style[j], v = r.style.getPropertyValue(pn), nv = trocaCores(v);
+        if (nv !== v) dec.push(pn + ':' + nv + (r.style.getPropertyPriority(pn) ? '!important' : ''));
+      }
+      if (dec.length) out.push(prefixa(r.selectorText) + '{' + dec.join(';') + '}');
+    }
+    return out.join('\n');
+  }
   window.RGRecursos = function (host) {
     var R = {}, t = function (pt, en) { return host.t ? host.t(pt, en) : pt; };
     estilo(document);
@@ -657,6 +723,90 @@
       if (fez) { e.preventDefault(); e.stopPropagation(); }
     });
 
+
+    // ═════════════ skins ═════════════
+    var skinAtual = 'player', skinObs = null, skinFolha = null;
+    function raizes() { return host.raizes ? host.raizes() : []; }
+    function dentro(el) { var rs = raizes(); for (var i = 0; i < rs.length; i++) if (rs[i] && rs[i].contains(el)) return true; return !!(el && el.closest && el.closest('.rgr-pop,.rgr-mini,.rgr-ov,.rgr-retoma,.rgr-toast')); }
+    // estilos escritos no HTML (style="..." e fill/stroke dos SVG): a cor original fica guardada para voltar
+    function mapeiaEl(el) {
+      if (!el || el.nodeType !== 1) return;
+      var st = el.getAttribute('style');
+      if (st && (st.indexOf('#') >= 0 || st.indexOf('rgb') >= 0)) {
+        // data-rgsk0 = estilo original (do player); data-rgsk1 = o que a skin pôs (se o player mudar o estilo, vale o novo)
+        if (st !== el.getAttribute('data-rgsk1')) {
+          var nv = trocaCores(st);
+          if (nv !== st) { el.setAttribute('data-rgsk0', st); el.setAttribute('data-rgsk1', nv); el.setAttribute('style', nv); }
+          else { el.removeAttribute('data-rgsk0'); el.removeAttribute('data-rgsk1'); }
+        }
+      }
+      ['fill', 'stroke'].forEach(function (a) { var v = el.getAttribute(a); if (v && !el.hasAttribute('data-rgsk-' + a)) { var n = trocaCores(v); if (n !== v) { el.setAttribute('data-rgsk-' + a, v); el.setAttribute(a, n); } } });
+    }
+    function mapeiaTudo(r) { mapeiaEl(r); var a = r.querySelectorAll('[style],[fill],[stroke]'); for (var i = 0; i < a.length; i++) mapeiaEl(a[i]); }
+    function desfazTudo() {
+      document.querySelectorAll('[data-rgsk0]').forEach(function (el) { el.setAttribute('style', el.getAttribute('data-rgsk0')); el.removeAttribute('data-rgsk0'); el.removeAttribute('data-rgsk1'); });
+      ['fill', 'stroke'].forEach(function (a) { document.querySelectorAll('[data-rgsk-' + a + ']').forEach(function (el) { el.setAttribute(a, el.getAttribute('data-rgsk-' + a)); el.removeAttribute('data-rgsk-' + a); }); });
+    }
+    // desenhos (canvas 2D) dentro do player: a cor passa pela paleta na hora de desenhar
+    var CP = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+    if (CP && !CP._rgSkin) {
+      CP._rgSkin = true;
+      ['fillStyle', 'strokeStyle', 'shadowColor'].forEach(function (pr) {
+        var d = Object.getOwnPropertyDescriptor(CP, pr); if (!d || !d.set) return;
+        Object.defineProperty(CP, pr, { configurable: true, enumerable: d.enumerable, get: d.get,
+          set: function (v) { if (window.__rgSkinMap && typeof v === 'string' && this.canvas && window.__rgSkinMap.dentro(this.canvas)) v = window.__rgSkinMap.troca(v); d.set.call(this, v); } });
+      });
+      var GP = window.CanvasGradient && CanvasGradient.prototype;
+      if (GP) { var ac = GP.addColorStop; GP.addColorStop = function (o, c) { if (window.__rgSkinMap && typeof c === 'string') c = window.__rgSkinMap.troca(c); return ac.call(this, o, c); }; }
+    }
+    R.skin = {
+      lista: function () { return SKINS; },
+      atual: function () { return skinAtual; },
+      usa: function (nome, quieto) {
+        nome = SKINS[nome] ? nome : 'player';
+        skinAtual = nome; LS.set('rgSkin1', nome);
+        if (skinObs) { skinObs.disconnect(); skinObs = null; }
+        if (skinFolha) { skinFolha.remove(); skinFolha = null; }
+        desfazTudo();
+        if (nome === 'player') { document.documentElement.removeAttribute('data-rgskin'); window.__rgSkinMap = null; if (host.skinMudou) host.skinMudou(nome); return; }
+        // folha com as regras do player trocadas (as próprias folhas do gadget e a do rg-recursos)
+        var txt = [], fs = host.estilos ? host.estilos() : [];
+        fs = fs.concat([document.getElementById('rgr-css')]).filter(Boolean);
+        fs.forEach(function (st) { try { if (st.sheet) txt.push(regrasStudio(st.sheet.cssRules)); } catch (e) {} });
+        skinFolha = document.createElement('style'); skinFolha.id = 'rgr-skin'; skinFolha.textContent = txt.join('\n');
+        // no fim da página: depois dos estilos do gadget (que ficam no corpo, no Blogger), para ganhar deles
+        document.body.appendChild(skinFolha);
+        document.documentElement.setAttribute('data-rgskin', nome);
+        window.__rgSkinMap = { troca: trocaCores, dentro: dentro };
+        raizes().forEach(function (r) { if (r) mapeiaTudo(r); });
+        // o que o player cria ou recolore depois (listas, barras, botões)
+        skinObs = new MutationObserver(function (ms) {
+          for (var i = 0; i < ms.length; i++) {
+            var m = ms[i];
+            if (m.type === 'attributes') { if (m.attributeName === 'style') mapeiaEl(m.target); }
+            else for (var j = 0; j < m.addedNodes.length; j++) { var n = m.addedNodes[j]; if (n.nodeType === 1) mapeiaTudo(n); }
+          }
+        });
+        raizes().forEach(function (r) { if (r) skinObs.observe(r, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] }); });
+        skinObs.observe(document.body, { childList: true });
+        if (host.skinMudou) host.skinMudou(nome);
+        if (!quieto) toast('Skin: ' + SKINS[nome]);
+      },
+      abre: function (anc) {
+        pop(anc, function (p) {
+          p.innerHTML = '<div class="rgr-tit">Skin</div>';
+          Object.keys(SKINS).forEach(function (k) {
+            var b = document.createElement('button'); b.type = 'button'; b.className = 'rgr-it';
+            b.innerHTML = '<span></span><span class="rgr-ck">' + (k === skinAtual ? '✓' : '') + '</span>'; b.firstChild.textContent = SKINS[k];
+            b.addEventListener('click', function () { fechaPop(); R.skin.usa(k); });
+            p.appendChild(b);
+          });
+          var nt = document.createElement('div'); nt.className = 'rgr-nota';
+          nt.textContent = t('Só o visual muda; as funções continuam as mesmas. Fica guardada neste aparelho.', 'Only the look changes; everything else stays the same. Saved on this device.');
+          p.appendChild(nt);
+        });
+      }
+    };
     // ═════════════ menu MAIS ═════════════
     // extras: [{t, f, on (booleano ou função), sep}] que só o host conhece (programa de PC: bandeja, Discord…)
     R.menu = function (anc, extras) {
@@ -678,6 +828,7 @@
         if (it) item(R.fav.e(it) ? t('★ Tirar das favoritas', '★ Remove from favorites') : t('☆ Favoritar esta música', '☆ Favorite this track'), function () { R.fav.alterna(it); });
         if (host.fila().length > 1) item(t('⌕ Pular para… (J)', '⌕ Jump to… (J)'), function () { pular(); });
         if (extras && extras.length) { sep(); extras.forEach(function (x) { if (x.sep) sep(); else item(x.t, x.f, typeof x.on === 'function' ? x.on() : x.on); }); }
+        if (host.skins) { sep(); item('\ud83c\udfa8 Skin: ' + SKINS[skinAtual], function () { R.skin.abre(anc); }); }
         if (host.teclado) { sep(); item(t('⌨ Atalhos de teclado (?)', '⌨ Keyboard shortcuts (?)'), function () { R.ajuda(); }); }
       });
     };
@@ -729,6 +880,7 @@
     };
     // desenho da barra também entre as mensagens de posição (fica liso)
     (function anima() { requestAnimationFrame(anima); var st = host.estado(); if (st.item && st.playing && !st.paused && onda.barras.length) { if (!anima.t || performance.now() - anima.t > 120) { anima.t = performance.now(); R.onda.desenha(st.posMs || 0, st.durMs || 0); } } })();
+    if (host.skins) { var sk0 = LS.get('rgSkin1', 'player'); if (sk0 !== 'player') setTimeout(function () { R.skin.usa(sk0, true); }, 0); }
     return R;
   };
 })();
