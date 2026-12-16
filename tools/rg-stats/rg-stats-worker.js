@@ -52,20 +52,28 @@ const SQL_INIT = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     visita INTEGER, site TEXT, ip TEXT, gadget TEXT, acao TEXT, detalhe TEXT, quando INTEGER)`,
   `CREATE INDEX IF NOT EXISTS eventos_quando ON eventos(quando)`,
-  `CREATE INDEX IF NOT EXISTS eventos_gadget ON eventos(gadget, quando)`
+  `CREATE INDEX IF NOT EXISTS eventos_gadget ON eventos(gadget, quando)`,
+  // "online agora" lê só as últimas visitas (sem este índice ele lia a tabela inteira a cada minuto)
+  `CREATE INDEX IF NOT EXISTS visitas_ultimo ON visitas(ultimo)`,
+  `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)`
 ];
 let iniciado = false;
 async function init(env) {
   if (iniciado) return;
   for (const q of SQL_INIT) await env.DB.prepare(q).run();
-  // colunas novas (robôs separados); numa tabela que já tem, o ALTER falha e segue
-  for (const q of ['ALTER TABLE visitas ADD COLUMN robo INTEGER DEFAULT 0', 'ALTER TABLE visitas ADD COLUMN asn INTEGER']) { try { await env.DB.prepare(q).run(); } catch (e) {} }
-  // visitas antigas: separa pelo nome do provedor que já estava gravado
-  try {
-    const ps = (await env.DB.prepare("SELECT DISTINCT provedor FROM visitas WHERE robo=0 AND provedor<>''").all()).results;
-    const nuvem = ps.map(x => x.provedor).filter(o => eRobo({ asOrganization: o }));
-    if (nuvem.length) await env.DB.batch(nuvem.map(o => env.DB.prepare('UPDATE visitas SET robo=1 WHERE robo=0 AND provedor=?').bind(o)));
-  } catch (e) {}
+  // robôs separados: colunas novas e a reclassificação das visitas antigas — UMA vez só (marcada na tabela meta;
+  // o Worker reinicia várias vezes por dia e cada releitura da tabela inteira conta no limite diário do D1)
+  const feito = await env.DB.prepare("SELECT v FROM meta WHERE k='robos1'").first().catch(() => null);
+  if (!feito) {
+    for (const q of ['ALTER TABLE visitas ADD COLUMN robo INTEGER DEFAULT 0', 'ALTER TABLE visitas ADD COLUMN asn INTEGER', 'ALTER TABLE eventos ADD COLUMN robo INTEGER DEFAULT 0']) { try { await env.DB.prepare(q).run(); } catch (e) {} }
+    try {
+      const ps = (await env.DB.prepare("SELECT DISTINCT provedor FROM visitas WHERE provedor<>''").all()).results;
+      const nuvem = ps.map(x => x.provedor).filter(o => eRobo({ asOrganization: o }));
+      if (nuvem.length) await env.DB.batch(nuvem.map(o => env.DB.prepare('UPDATE visitas SET robo=1 WHERE provedor=?').bind(o)));
+      await env.DB.prepare('UPDATE eventos SET robo=1 WHERE visita IN (SELECT id FROM visitas WHERE robo=1)').run();
+    } catch (e) {}
+    await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('robos1', ?)").bind(String(Date.now())).run();
+  }
   iniciado = true;
 }
 
@@ -131,13 +139,13 @@ export default {
       let b = {};
       try { b = JSON.parse(await req.text()); } catch (e) {}
       if (!b.id || !b.k || !Array.isArray(b.ev)) return json({ ok: false }, h);
-      const v = await env.DB.prepare('SELECT id, site, ip FROM visitas WHERE id=? AND tok=? AND inicio > ?')
+      const v = await env.DB.prepare('SELECT id, site, ip, robo FROM visitas WHERE id=? AND tok=? AND inicio > ?')
         .bind(Number(b.id), String(b.k), Date.now() - 12 * 3600e3).first();
       if (!v) return json({ ok: false }, h);
       const agora = Date.now();
-      const st = env.DB.prepare('INSERT INTO eventos (visita,site,ip,gadget,acao,detalhe,quando) VALUES (?,?,?,?,?,?,?)');
+      const st = env.DB.prepare('INSERT INTO eventos (visita,site,ip,gadget,acao,detalhe,quando,robo) VALUES (?,?,?,?,?,?,?,?)');
       const lote = b.ev.slice(0, 40).map(e => st.bind(v.id, v.site, v.ip, corta(e[0], 24), corta(e[1], 40), corta(e[2], 200),
-        agora - Math.max(0, Math.min(600000, Number(e[3]) || 0))));
+        agora - Math.max(0, Math.min(600000, Number(e[3]) || 0)), v.robo ? 1 : 0));
       if (lote.length) await env.DB.batch(lote);
       if (Math.random() < 0.01) ctx.waitUntil(env.DB.prepare('DELETE FROM eventos WHERE quando < ?').bind(agora - RETER_DIAS * 864e5).run());
       return json({ ok: true }, h);
@@ -173,6 +181,12 @@ export default {
     if (url.pathname === '/api/dados') {
       if (!(await logado(req, env))) return json({ erro: 'login' }, {}, 401);
       return json(await dados(env, url));
+    }
+    // só o "online agora" (o painel pergunta a cada minuto; lê só as visitas do último minuto e pouco, pelo índice)
+    if (url.pathname === '/api/online') {
+      if (!(await logado(req, env))) return json({ erro: 'login' }, {}, 401);
+      const r = await env.DB.prepare('SELECT COUNT(DISTINCT ip) AS n FROM visitas WHERE ultimo>=? AND robo=0').bind(Date.now() - 75e3).first();
+      return json({ online: r ? r.n : 0 });
     }
     return new Response('rg-stats', { headers: { 'Content-Type': 'text/plain' } });
   }
@@ -227,9 +241,10 @@ async function dados(env, url) {
   const ws = (site ? ' AND site=?' : '') + wr;
   const arg = site ? [desde, site] : [desde];
   const dia = `strftime('%Y-%m-%d', (inicio/1000) + (${tz})*60, 'unixepoch')`;
-  const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then(r => r.results);
+  let lidas = 0;   // linhas lidas nesta atualização (o que conta no limite diário do D1)
+  const q = (sql, ...a) => env.DB.prepare(sql).bind(...a).all().then(r => { lidas += (r.meta && r.meta.rows_read) || 0; return r.results; });
   const gadget = url.searchParams.get('gadget') || '';
-  const wv = quem === 'tudo' ? '' : ' AND visita IN (SELECT id FROM visitas WHERE robo=' + (quem === 'robo' ? 1 : 0) + ')';
+  const wv = quem === 'robo' ? ' AND robo=1' : quem === 'tudo' ? '' : ' AND robo=0';
   const wg = (site ? ' AND site=?' : '') + (gadget ? ' AND gadget=?' : '') + wv;
   const argE = [desde].concat(site ? [site] : [], gadget ? [gadget] : []);
   const diaE = `strftime('%Y-%m-%d', (quando/1000) + (${tz})*60, 'unixepoch')`;
@@ -242,7 +257,7 @@ async function dados(env, url) {
        GROUP BY gadget, acao, detalhe ORDER BY n DESC LIMIT 60`, ...argE),
     q(`SELECT ${diaE} AS dia, gadget, COUNT(*) AS n FROM eventos WHERE quando>=?${wg} GROUP BY dia, gadget ORDER BY dia`, ...argE),
     q(`SELECT e.quando, e.site, e.gadget, e.acao, e.detalhe, e.ip, v.cidade, v.pais FROM eventos e LEFT JOIN visitas v ON v.id=e.visita
-       WHERE e.quando>=?${wg.replace(/ AND (site|gadget|visita)\b/g, ' AND e.$1')} ORDER BY e.id DESC LIMIT 300`, ...argE)
+       WHERE e.quando>=?${wg.replace(/ AND (site|gadget|robo)\b/g, ' AND e.$1')} ORDER BY e.id DESC LIMIT 300`, ...argE)
   ]);
   const [porDia, total, paginas, paises, origens, aparelhos, recentes, online, porHora, robos] = await Promise.all([
     q(`SELECT ${dia} AS dia, COUNT(*) AS vistas, COUNT(DISTINCT ip) AS pessoas, CAST(AVG(dur) AS INTEGER) AS tempo
@@ -263,7 +278,7 @@ async function dados(env, url) {
   ]);
   const ap = {};
   for (const r of aparelhos) { const k = aparelho(r.ua); ap[k] = (ap[k] || 0) + 1; }
-  return { dias, site, gadget, quem, robos: robos[0], porDia, total: total[0], paginas, paises, origens, aparelhos: ap, recentes, online: online[0].n, porHora,
+  return { lidas, dias, site, gadget, quem, robos: robos[0], porDia, total: total[0], paginas, paises, origens, aparelhos: ap, recentes, online: online[0].n, porHora,
     gadgets, acoes, itens, evDia, evRec };
 }
 function aparelho(ua) {
@@ -307,7 +322,7 @@ svg text{fill:var(--mut);font-size:10px}.tip{position:fixed;pointer-events:none;
 <select id="site"><option value="">Blog + Studio</option><option value="blog">Só o blog</option><option value="studio">Só o Chiptune Studio</option></select>
 <select id="quem"><option value="gente" selected>👤 Pessoas</option><option value="robo">🤖 Robôs</option><option value="tudo">Tudo</option></select>
 <select id="dias"><option value="1">Hoje (24 h)</option><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option><option value="365">1 ano</option></select>
-<button id="atu">Atualizar</button><span id="onl" class="on"></span><span style="flex:1"></span><a class="bt" href="/sair">Sair</a></header>
+<button id="atu">Atualizar</button><span id="onl" class="on"></span><span id="lid" style="color:var(--mut);font-size:12px"></span><span style="flex:1"></span><a class="bt" href="/sair">Sair</a></header>
 <main>
 <div class="card k"><span>Páginas vistas</span><b id="kv">–</b></div>
 <div class="card k"><span>Pessoas (IPs diferentes)</span><b id="kp">–</b></div>
@@ -376,7 +391,7 @@ async function carregar(){
   const r=await fetch('/api/dados?dias='+$('dias').value+'&quem='+$('quem').value+'&site='+$('site').value+'&gadget='+encodeURIComponent($('gad').value)+'&tz='+TZ,{credentials:'same-origin'});
   if(r.status===401){location.reload();return}const d=await r.json();
   $('kv').textContent=num(d.total.vistas);$('kp').textContent=num(d.total.pessoas);$('ks').textContent=num(d.total.sessoes);$('kt').textContent=tempo(d.total.tempo);
-  $('onl').textContent='● '+d.online+' online agora';
+  $('onl').textContent='● '+d.online+' online agora';$('lid').textContent='esta atualização leu '+num(d.lidas)+' linhas (limite grátis: 5 milhões por dia)';
   $('cRob').innerHTML='🤖 Robôs separados no período (servidores de nuvem: Tencent, Huawei, Alibaba, AWS…): <b style="color:var(--tx)">'+num(d.robos.n)+'</b> páginas, '+num(d.robos.ips)+' IPs'+(d.quem==='gente'?' — fora dos números acima.':d.quem==='robo'?' — os números acima são só deles.':' — incluídos nos números acima.');
   const gsel=$('gad'),gv=gsel.value;gsel.innerHTML='<option value="">todos os gadgets</option>'+d.gadgets.map(x=>'<option value="'+esc(x.gadget)+'">'+esc(gn(x.gadget))+'</option>').join('');gsel.value=gv;
   grafEv(d.evDia,d.dias);
@@ -394,5 +409,8 @@ async function carregar(){
     '<td>'+flag(v.pais)+' '+esc([v.cidade,v.regiao,v.pais].filter(Boolean).join(', '))+'</td>','<td>'+esc(v.provedor)+'</td>',
     '<td title="'+esc(v.ua)+'">'+esc((v.ua||'').match(/Android|iPhone|iPad|Windows|Mac OS|Linux/)?.[0]||'?')+(v.tela?' · '+esc(v.tela):'')+'</td>','<td class="n">'+dur(v)+'</td>']}));
 }
-$('atu').onclick=carregar;$('quem').onchange=carregar;$('site').onchange=carregar;$('gad').onchange=carregar;$('dias').onchange=carregar;carregar();setInterval(carregar,60000);
+$('atu').onclick=carregar;$('quem').onchange=carregar;$('site').onchange=carregar;$('gad').onchange=carregar;$('dias').onchange=carregar;carregar();
+// a cada minuto (com a aba à vista) só o "online agora": recarregar tudo sozinho estourava o limite diário do D1
+async function online(){if(document.hidden)return;try{const r=await fetch('/api/online',{credentials:'same-origin'});if(r.ok){const d=await r.json();$('onl').textContent='● '+d.online+' online agora'}}catch(e){}}
+setInterval(online,60000);
 </script></body></html>`;
