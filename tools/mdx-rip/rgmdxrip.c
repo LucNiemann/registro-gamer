@@ -38,7 +38,7 @@ EMSCRIPTEN_KEEPALIVE int mrip_open(const char* nome) {
   if (aberto) { mdx_close(&song); aberto = 0; }
   mdx_set_rate(44100);
   memset(&song, 0, sizeof song);
-  mdx_set_dir(&song, (char*)"/");
+  // (sem mdx_set_dir: antes do mdx_open o song.mdx ainda é NULL; o mdx_open já recebe a pasta)
   rip2_limpa(); agora = 0; ligado = 1;   // (as escritas da abertura também contam: o estado inicial do chip)
   int r = mdx_open(&song, cam, (char*)"/");
   ligado = 0;

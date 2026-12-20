@@ -7,6 +7,7 @@
 #include <vector>
 #include <zlib.h>
 #include "SNESSystem.h"
+void S9xSetSoundControl(uint8 voice_switch);   // snes9x/apu/apu.cpp
 
 static std::vector<uint8_t> rom, sram;
 static bool baseSet=false;
@@ -14,6 +15,7 @@ static uint32_t base=0;
 static SNESSystem* sys=NULL;
 static std::vector<int16_t> fifo;
 static size_t fifoPos=0;
+static uint8_t mudas=0;   // vozes do S-DSP caladas (bit 0 = voz 1)
 
 static uint32_t le32(const uint8_t* p) { return p[0]|(p[1]<<8)|(p[2]<<16)|((uint32_t)p[3]<<24); }
 
@@ -88,9 +90,13 @@ int snsf_start(int rate) {
   sys->SoundReset();
   sys->Init();
   sys->Reset();
+  S9xSetSoundControl((uint8_t)~mudas);   // já começa com as vozes caladas (o SNESSystem só aplica quando o valor muda)
   fifo.clear(); fifoPos=0;
   return 0;
 }
+
+// calar vozes do S-DSP: bit n = voz n+1 calada (as 8 vozes do Super Nintendo); vale também depois de recomeçar
+void snsf_mute(uint32_t m) { mudas=(uint8_t)(m&0xff); if (sys) S9xSetSoundControl((uint8_t)~mudas); }
 
 // quadros estéreo (2 x int16 cada)
 int snsf_render(int16_t* buf, int frames) {
@@ -99,7 +105,7 @@ int snsf_render(int16_t* buf, int frames) {
   int guard=0;
   while (fifo.size()-fifoPos<need && guard<100000) {
     if (fifoPos>0) { fifo.erase(fifo.begin(),fifo.begin()+fifoPos); fifoPos=0; }
-    sys->soundEnableFlag=0xff;
+    sys->soundEnableFlag=(uint8_t)(~mudas);
     sys->CPULoop();
     guard++;
   }

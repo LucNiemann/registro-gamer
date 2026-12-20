@@ -31,7 +31,7 @@ EMSCRIPTEN_KEEPALIVE int rgm_mdx_open(char* path, char* pcmdir, int sampleRate) 
   rate = sampleRate > 0 ? sampleRate : 44100;
   mdx_set_rate(rate);
   memset(&song, 0, sizeof(song));
-  mdx_set_dir(&song, pcmdir && pcmdir[0] ? pcmdir : (char*)"/");
+  // (sem mdx_set_dir aqui: antes do mdx_open o song.mdx ainda é NULL; quem grava a pasta do .pdx é o próprio mdx_open)
   if (mdx_open(&song, path, pcmdir && pcmdir[0] ? pcmdir : NULL)) return 1;
   isOpen = 1;
   rgm_mdx_mute_mask = 0;

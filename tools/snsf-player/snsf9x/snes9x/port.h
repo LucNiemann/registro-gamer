@@ -343,11 +343,18 @@ void WinDisplayStringFromBottom(const char *string, int linesFromBottom, int pix
 #define TITLE "Snes9x"
 #endif
 
-#if defined(__i386__) || defined(__i486__) || defined(__i586__) || defined(__i686__) || defined(__x86_64__) || defined(__alpha__) || defined(__MIPSEL__) || defined(_M_IX86) || defined(__EMSCRIPTEN__) || defined(__wasm__)
+// Registro Gamer: o original só reconhecia x86 do GCC e x86 32 bits do MSVC; Windows x64 (_M_X64), ARM64 (celular,
+// Linux ARM, Mac, Windows ARM) e ARM 32 caíam no MSB_FIRST (big endian) e o SNSF ficava mudo
+#if defined(__i386__) || defined(__i486__) || defined(__i586__) || defined(__i686__) || defined(__x86_64__) || defined(__alpha__) || defined(__MIPSEL__) || defined(_M_IX86) || defined(__EMSCRIPTEN__) || defined(__wasm__) \
+ || defined(_M_X64) || defined(_M_AMD64) || defined(_M_ARM64) || defined(__aarch64__)
 #ifndef LSB_FIRST
 #define LSB_FIRST
 #endif
 #define FAST_LSB_WORD_ACCESS
+#elif defined(__ARMEL__) || defined(_M_ARM) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#ifndef LSB_FIRST
+#define LSB_FIRST   // little endian sem leitura desalinhada (ARM 32 bits)
+#endif
 #else
 #define MSB_FIRST
 #endif

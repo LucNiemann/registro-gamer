@@ -754,8 +754,8 @@
   var motorPromise = null, M = null, motorAtivo = null;
   function loadChipCore() {
     if (motorPromise) return motorPromise;
-    motorPromise = loadScript(BASE + 'rg-motor.js?v=2').then(function () {
-      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=2'; }, print: function () {}, printErr: function () {} });
+    motorPromise = loadScript(BASE + 'rg-motor.js?v=3').then(function () {
+      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=3'; }, print: function () {}, printErr: function () {} });
     }).then(function (m) { M = m; return m; });
     return motorPromise;
   }
@@ -1181,7 +1181,7 @@
   // (_lib, _lib2...): carregadas na ordem do psflib (_lib, depois o próprio arquivo, depois _lib2...).
   var snsfPromise = null;
   function loadSnsf() {
-    if (!snsfPromise) snsfPromise = loadScript(BASE + 'rg-snsf.js?v=1').then(function () { return RGSNSF({ print: function () {}, printErr: function () {} }); });
+    if (!snsfPromise) snsfPromise = loadScript(BASE + 'rg-snsf.js?v=2').then(function () { return RGSNSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
     return snsfPromise;
   }
   // PSF e família (SSF, SNSF, PSF...): todos os arquivos na ordem de carga do psflib (_lib, o próprio, _lib2...).
@@ -1241,7 +1241,7 @@
   function makeSnsfEngine(M, P) {
     P = P || 'snsf';
     var F = { begin: M['_' + P + '_begin'], add: M['_' + P + '_add_psf'], start: M['_' + P + '_start'], render: M['_' + P + '_render'] };
-    var ssf = P === 'ssf', ps2 = P === 'psf2', nVoz = ssf ? 32 : P === 'ncsf' ? 16 : ps2 ? 48 : 0, mask = [];
+    var ssf = P === 'ssf', ps2 = P === 'psf2', snes = P === 'snsf', nVoz = ssf ? 32 : P === 'ncsf' ? 16 : ps2 ? 48 : snes ? 8 : 0, mask = [];
     for (var q = 0; q < nVoz; q++) mask.push(true);
     var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [];
     function fetchBytes(u) {
@@ -1319,6 +1319,10 @@
         if (ps2) {
           var nm = mask.map(function (v, i) { return 'Voz ' + (i % 24 + 1); }), gs = [0, 1].map(function (c) { return { name: 'PlayStation 2 SPU2 \u00b7 n\u00facleo ' + c, voices: nm.slice(c * 24, c * 24 + 24).map(function (n, k) { return { idx: c * 24 + k, name: n }; }) }; });
           return { names: nm, mask: mask.slice(), groups: gs };
+        }
+        if (snes) {   // Super Nintendo: as 8 vozes do S-DSP
+          var sn = mask.map(function (v, i) { return 'Voz ' + (i + 1); });
+          return { names: sn, mask: mask.slice(), groups: [{ name: 'Super Nintendo S-DSP', voices: sn.map(function (n, k) { return { idx: k, name: n }; }) }] };
         }
         return nVoz ? { names: mask.map(function (v, i) { return (ssf ? 'SCSP ' : 'Canal ') + (i + 1); }), mask: mask.slice(), groups: [] } : { names: [], mask: [], groups: [] };
       },

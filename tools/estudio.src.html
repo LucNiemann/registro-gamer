@@ -655,7 +655,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
   var rip2P = null;
   function loadRip2() {
     if (!rip2P) rip2P = new Promise(function (ok, no) {
-      var sc = document.createElement('script'); sc.src = 'rg-rip2.js?v=3';
+      var sc = document.createElement('script'); sc.src = 'rg-rip2.js?v=4';
       sc.onload = function () { RGRIP2().then(ok, no); }; sc.onerror = function () { rip2P = null; no(new Error(T('não consegui carregar o leitor','could not load the reader'))); };
       document.head.appendChild(sc);
     });
