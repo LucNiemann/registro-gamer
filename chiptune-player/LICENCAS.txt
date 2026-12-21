@@ -110,3 +110,13 @@ in_wsr — tocador de WSR (WonderSwan e WonderSwan Color), na versão do audiode
 Highly Theoretical (Neill Corlett, GPL 3) — além do SSF do Saturn, agora também o DSF do Dreamcast (AICA + ARM7:
   dcsound.c e arm.c, da versão de Christopher Snowhill, https://github.com/kode54/Highly_Theoretical).
 
+
+Formatos que o Tracker exporta, no motor rgx (site, programa e importação do Tracker/Studio):
+  - som do VIC-20 e do TED: VICE (GPL 2 ou posterior, https://vice-emu.sourceforge.io), as cópias do Furnace;
+    6502 próprio do Registro Gamer (PRG do VIC-20, PET e Plus/4);
+  - KMZ80 (Mamiya, domínio público; cópia do libkss/NEZplug), D65010G031 (Furnace, licença zlib) e DAVE (ep128emu,
+    Istvan Varga, GPL 2 ou posterior, https://github.com/istvan-v/ep128emu): ROM do Casio PV-1000 e programa do Enterprise;
+  - som do Watara Supervision: núcleo do Potator modificado por AArt1256 (do Furnace, GPL 2 ou posterior).
+
+yamaha-smaf-player — tocador de SMAF (.mmf, os toques de celular dos chips Yamaha MA): Licença Apache 2.0 (texto em
+  programa/motor/fontes/rgx/smaf/LICENSE). Alteração do Registro Gamer: bases de tempo 10h-13h valem 10, 20, 40 e 50 ms.
