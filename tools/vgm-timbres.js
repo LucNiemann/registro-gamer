@@ -1259,6 +1259,88 @@ var RGVGM = (function () {
       }
     }
 
+    // ── RG: chips dos formatos que o Tracker exporta (PRG do VIC-20/PET/Plus4, ROM do PV-1000, programa do Enterprise,
+    // ROM do Supervision), tocados pelo motor rgx: comando 0xFA cc aa dd 00 (cc = chip, aa = registrador, dd = valor).
+    // a frequência sai como o Furnace a calcula (relógio / (divisor × período)), para a nota voltar a mesma
+    var RGC_DEF = {
+      1: { nome: 'VIC-20', n: 4, nz: 3 }, 2: { nome: 'TED', n: 2, nz: -1 }, 3: { nome: 'PET', n: 1, nz: -1 },
+      4: { nome: 'PV-1000', n: 3, nz: -1 }, 5: { nome: 'DAVE', n: 4, nz: 3 }, 6: { nome: 'Supervision', n: 3, nz: 2 }
+    };
+    var rgc = {}, rgcLista = [];
+    function rgcChip(k) {
+      if (rgc[k]) return rgc[k];
+      var d = RGC_DEF[k]; if (!d) return null;
+      var o = { k: k, d: d, r: new Uint8Array(256), ch: [] };
+      for (var i = 0; i < d.n; i++) { var c = new PSGChan(col, 'Canal ' + (i + 1), d.nome, REC); mchan(c.id, c.chip, c.label, i === d.nz ? 'noise' : 'psg'); o.ch.push(c); chans.push(c); }
+      rgc[k] = o; rgcLista.push(o); return o;
+    }
+    function rgcWrite(k, a, v) {
+      var o = rgcChip(k); if (!o) return;
+      var old = o.r[a]; o.r[a] = v;
+      if (k === 6 && (a === 0x13 || a === 0x17)) o.ch[(a - 0x13) >> 2].trig = true;          // Supervision: duração da nota
+      if (k === 6 && a === 0x29) o.ch[2].trig = true;
+      if (k === 6 && a === 0x1C && (v & 0x80) && opts && opts.rgrom) {
+        // Supervision: o DMA toca 4 bits (o de cima primeiro) da ROM: banco (1B bits 4-6) e endereço de 14 bits (18/19);
+        // 1A × 16 bytes; taxa = 4 MHz / (256 << (1B bits 0-1))
+        var R6 = o.r, rom = opts.rgrom, off = ((R6[0x18] | (R6[0x19] << 8)) & 0x3FFF) | (((R6[0x1B] >> 4) & 7) << 14);
+        var nb = (R6[0x1A] || 256) * 16, hz = 4000000 / (256 << (R6[0x1B] & 3));
+        if (!o.pcm) o.pcm = pcmChanSet('Supervision', 1, 'PCM')[0];
+        var smp = pcmSample('Supervision', off + ':' + nb, function () {
+          var n2 = Math.max(0, Math.min(nb, rom.length - off)), out = new Float32Array(n2 * 2);
+          for (var q = 0; q < n2; q++) { var by = rom[off + q]; out[q * 2] = ((by >> 4) - 7.5) / 7.5; out[q * 2 + 1] = ((by & 15) - 7.5) / 7.5; }
+          return { data: out, loop: -1 };
+        }, hz);
+        if (smp) o.pcm.keyOn(smp, hz, 1);
+      }
+      if (k === 1 && a >= 0x0A && a <= 0x0D && (v & 0x80) && !(old & 0x80)) o.ch[a - 0x0A].trig = true;
+    }
+    function rgcFrame(o) {
+      var R = o.r, k = o.k, i, pc;
+      if (k === 1) {   // VIC-20: 900A-900D = 255 - período (bit 7 liga), 900E = volume geral
+        for (i = 0; i < 4; i++) {
+          pc = o.ch[i]; var rv = R[0x0A + i], per = (255 - rv) << (i < 3 ? 2 - i : 1);
+          pc.vol = (rv & 0x80) && per > 0 ? (R[0x0E] & 15) / 15 : 0;
+          if (i === 3) { pc.wave = { k: 'noise', ck: 'vic', nmode: 'white', nrate: rv & 0x7F }; pc.freq = 0; }
+          else { pc.freq = per > 0 ? 1108405 / (32 * per) : 0; pc.wave = { k: 'pulse', ck: 'vic', duty: 2 }; }
+        }
+      } else if (k === 2) {   // TED: período 10 bits (FF0E/FF12 e FF0F/FF10), FF11 = volume e canais ligados
+        var c11 = R[0x11];
+        for (i = 0; i < 2; i++) {
+          pc = o.ch[i]; var tv = i ? (R[0x0F] | ((R[0x10] & 3) << 8)) : (R[0x0E] | ((R[0x12] & 3) << 8));
+          var on = i ? (c11 & 0x60) : (c11 & 0x10), nz = i && (c11 & 0x40) && !(c11 & 0x20);
+          pc.vol = on ? Math.min(8, c11 & 15) / 8 : 0;
+          pc.freq = 1773447.5 / (8 * Math.max(1, 1023 - tv));
+          pc.wave = nz ? { k: 'noise', ck: 'ted', nmode: 'white', nrate: tv >> 4 } : { k: 'pulse', ck: 'ted', duty: 2 };
+          if (nz) pc.freq = 0;
+        }
+      } else if (k === 3) {   // PET: período (8, 9) + 2, padrão do registrador de deslocamento (10), ACR (11), modo do programa (20h)
+        pc = o.ch[0]; pc.vol = ((R[11] & 0x1C) === 0x10 || R[0x20]) && R[10] ? 1 : 0;   // 20h: modo do programa (CB2)
+        pc.freq = 1000000 / (16 * ((R[8] | (R[9] << 8)) + 2)); pc.wave = { k: 'pulse', ck: 'pet', duty: 2 };
+      } else if (k === 4) {   // PV-1000: 3Fh - período (3Fh desliga)
+        for (i = 0; i < 3; i++) {
+          pc = o.ch[i]; var pp = 0x3F - (R[i] & 0x3F);
+          pc.vol = pp > 0 ? 1 : 0; pc.freq = pp > 0 ? 17897725 / (1024 * pp) : 0; pc.wave = { k: 'pulse', ck: 'pv1000', duty: 2 };
+        }
+      } else if (k === 5) {   // DAVE: período 12 bits (0-5), volumes 6 bits à esquerda (8-11) e à direita (12-15)
+        for (i = 0; i < 4; i++) {
+          pc = o.ch[i]; pc.vol = Math.max(R[8 + i] & 63, R[12 + i] & 63) / 63;
+          if (i === 3) { pc.wave = { k: 'noise', ck: 'dave', nmode: 'white', nrate: R[6] & 3 }; pc.freq = 0; continue; }
+          var df = R[i * 2] | ((R[i * 2 + 1] & 15) << 8);
+          pc.freq = df > 0 ? 8000000 / (32 * df) : 0; pc.wave = { k: 'pulse', ck: 'dave', duty: 2 };
+          if (!df) pc.vol = 0;
+        }
+      } else if (k === 6) {   // Supervision: período 11 bits, controle (4-5 largura, 0-3 volume); ruído 28-2A
+        for (i = 0; i < 2; i++) {
+          pc = o.ch[i]; var sf = R[0x10 + i * 4] | ((R[0x11 + i * 4] & 7) << 8), sc = R[0x12 + i * 4];
+          pc.vol = sf ? (sc & 15) / 15 : 0; pc.freq = sf ? 4000000 / (16 * sf) : 0;   // toca enquanto o contador de duração (13/17) corre, com ou sem o bit 6
+          pc.wave = { k: 'pulse', ck: 'sv', duty: [1, 2, 4, 6][(sc >> 4) & 3] };
+        }
+        pc = o.ch[2]; var nc = R[0x2A];
+        pc.vol = (nc & 0x10) && (nc & 0x0C) ? (R[0x28] & 15) / 15 : 0;
+        pc.wave = { k: 'noise', ck: 'sv', nmode: (nc & 1) ? 'white' : 'periodic', nrate: R[0x28] >> 4 }; pc.freq = 0;
+      }
+    }
+
     // ── Pokey (Atari 8 bits e arcades da Atari): 4 canais de onda quadrada ou ruído ──
     var pokey = null;
     if (hclk(0xB0)) {
@@ -3336,6 +3418,7 @@ var RGVGM = (function () {
         if (ws) wsFrame();
         if (saa) saaFrame();
         if (pokey) pokeyFrame();
+        for (var rgi = 0; rgi < rgcLista.length; rgi++) rgcFrame(rgcLista[rgi]);
         if (x1) x1Frame();
         if (vsu) vsuFrame();
         if (vrc6) vrc6Frame();
@@ -3389,6 +3472,7 @@ var RGVGM = (function () {
         if (c === 0xBC) { if (ws && !(b[p + 1] & 0x80)) wsWrite(b[p + 1], b[p + 2]); p += 3; continue; }
         if (c === 0xC6) { if (ws && !(b[p + 1] & 0x80)) ws.ram[((b[p + 1] << 8) | b[p + 2]) & 0x3FFF] = b[p + 3]; p += 4; continue; }
         if (c === 0xBD) { if (saa) saaWrite(b[p + 1], b[p + 2]); p += 3; continue; }
+        if (c === 0xFA) { rgcWrite(b[p + 1], b[p + 2], b[p + 3]); p += 5; continue; }   // RG: chips dos formatos do Tracker
         if (c === 0xBB) { if (pokey) pokeyWrite(b[p + 1], b[p + 2]); p += 3; continue; }
         if (c === 0xBF) { if (ga20 && !(b[p + 1] & 0x80)) ga20Write(b[p + 1], b[p + 2]); p += 3; continue; }
         if (c === 0xC8) { if (x1 && !(b[p + 1] & 0x80)) x1Write((b[p + 1] << 8) | b[p + 2], b[p + 3]); p += 4; continue; }
@@ -3613,13 +3697,13 @@ var RGVGM = (function () {
     Object.keys(fm).forEach(function (k) { if (fm[k].used) chips.push(fm[k].chip); });
     Object.keys(opl).forEach(function (k) { if (opl[k].used) chips.push(opl[k].chip); });
     if (sn) chips.push('SN76489'); if (sn2) chips.push('SN76489 #2'); if (nes) chips.push('NES APU'); if (fds && col.list.some(function (tt) { return tt.chip === 'NES FDS'; })) chips.push('NES FDS'); if (gb) chips.push('Game Boy');
-    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (aicas) chips.push('AICA'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); if (x1) chips.push('X1-010');
+    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (aicas) chips.push('AICA'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); rgcLista.forEach(function (o) { chips.push(o.d.nome); }); if (x1) chips.push('X1-010');
     [[oki, 'OKIM6295'], [oki58, 'OKIM6258'], [spcm, 'SegaPCM'], [k53, 'K053260'], [rf, 'RF5C68'], [rf2, 'RF5C164'], [c352, 'C352'], [qs, 'QSound'], [ymz, 'YMZ280B'], [opl4, 'YMF278B'], [ga20, 'GA20'], [x1, 'X1-010'], [c140, c140 && c140.type === 2 ? 'C219' : 'C140'], [k539, 'K054539'], [mpcm, 'MultiPCM'], [es6, 'ES5506'], [es5, 'ES5505'], [es3, 'ES5503'], [upd, 'uPD7759'], [scsp, 'SCSP']].forEach(function (x) {
       if (x[0] && x[0].ch.some(function (c) { return c.seen || c.nDrum || c.nTone; })) chips.push(x[1]);
     }); if (ay) chips.push(ayName); if (ay2) chips.push(ayName + ' #2');
     chips = chips.filter(function (x, i) { return chips.indexOf(x) === i; });
     // chips "raros" só entram se tocaram de fato (cabeçalhos antigos às vezes trazem lixo nesses campos)
-    var RARE = ['WonderSwan', 'SAA1099', 'Pokey', 'Mikey', 'K051649', 'K052539', 'VSU', 'X1-010'];
+    var RARE = ['WonderSwan', 'SAA1099', 'Pokey', 'Mikey', 'K051649', 'K052539', 'VSU', 'X1-010', 'VIC-20', 'TED', 'PET', 'PV-1000', 'DAVE', 'Supervision'];
     chips = chips.filter(function (x) { return RARE.indexOf(x) < 0 || col.list.some(function (tt) { return tt.chip === x; }); });
     var res = { info: info, chips: chips, unsupported: unsupported, timbres: list, seconds: t / 44100 };
     if (snesEcho) res.snesEcho = snesEcho;
@@ -3797,7 +3881,7 @@ var RGVGM = (function () {
         // NSF/GBS/KSS/SAP/HES/AY/SPC: o registro das escritas (feito pelo rg-rip.wasm) vira VGM
         if (!opts || !opts.rip) throw new Error('rip');
         var cr = FMT.ripToVGM(rk, b, opts.rip), o2 = {}; for (var ok in opts) if (ok !== 'rip') o2[ok] = opts[ok];
-        o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.aica = cr.aica || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
+        o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.aica = cr.aica || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; o2.rgrom = cr.rgrom || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
         var rr = parse(cr.vgm, o2);
         rr.format = (opts.rip.formato || rk).toUpperCase();
         // SPC feito pelo exportador do Tracker (rótulo "Registro Gamer"): a velocidade do tique é a do timer do driver

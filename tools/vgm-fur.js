@@ -72,6 +72,13 @@
     ws:    { ins: 'psg', it: 22, nOff: 36, vmax: 15, vol: linV(15) },
     saa:   { ins: 'psg', it: 9, nOff: 48, vmax: 15, vol: linV(15) },
     pokey: { ins: 'psg', it: 20, nOff: 48, vmax: 15, vol: linV(15) },
+    // RG: chips dos formatos que o Tracker exporta (PRG, PV-1000, Enterprise, Supervision)
+    vic:   { ins: 'psg', it: 10, nOff: 48, vmax: 15, vol: linV(15) },
+    ted:   { ins: 'psg', it: 52, nOff: 48, vmax: 8, vol: linV(8) },
+    pet:   { ins: 'psg', it: 11, nOff: 48, vmax: 1, vol: linV(1) },
+    pv1000:{ ins: 'psg', it: 49, nOff: 48, vmax: 1, vol: linV(1) },
+    dave:  { ins: 'psg', it: 58, nOff: 48, vmax: 63, vol: linV(63) },
+    sv:    { ins: 'psg', it: 64, nOff: 48, vmax: 15, vol: linV(15) },
     x1:    { ins: 'psg', it: 25, nOff: 36, vmax: 15, vol: linV(15) },
     fds:   { ins: 'psg', it: 15, nOff: 36, vmax: 32, vol: linV(32) },
     mikey: { ins: 'psg', it: 23, nOff: 12, vmax: 127, vol: linV(127), lynx: 1 },
@@ -231,6 +238,13 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       // o SAA1099 atual do Furnace (o do SAM Coupé): 3 PSG + timer, 3 PSG + timer (os timers são do Furnace, não vêm do arquivo)
       case 'SAA1099': return { id: 0xe9, name: 'SAA1099', ch: chans(seq(3, 'PSG', 'S', 'saa').concat([['Timer 1', 'T1', 'saa'], ['PSG 4', 'S4', 'saa'], ['PSG 5', 'S5', 'saa'], ['PSG 6', 'S6', 'saa'], ['Timer 2', 'T2', 'saa']])), at: function (l) { var tm = /Timer\s*(\d)/.exec(l); if (tm) return tm[1] === '1' ? 3 : 7; var n = numOf(l) - 1; return n < 3 ? n : n + 1; } };
       case 'Pokey': return { id: 0x94, name: 'POKEY', ch: chans(seq(4, 'Channel', 'C', 'pokey')), at: function (l) { return numOf(l) - 1; } };
+      // RG: os chips dos formatos que o Tracker exporta (voltam para o mesmo sistema do Furnace)
+      case 'VIC-20': return { id: 0x85, name: 'Commodore VIC-20', ch: chans([['Low', 'LO', 'vic'], ['Mid', 'MID', 'vic'], ['High', 'HI', 'vic'], ['Noise', 'NO', 'vic']]), at: function (l) { return numOf(l) - 1; } };
+      case 'TED': return { id: 0xcd, name: 'MOS Technology TED', ch: chans(seq(2, 'Channel', 'C', 'ted')), at: function (l) { return numOf(l) - 1; } };
+      case 'PET': return { id: 0x86, name: 'Commodore PET', ch: chans([['Wave', 'PET', 'pet']]), at: function () { return 0; } };
+      case 'PV-1000': return { id: 0xcb, name: 'Casio PV-1000', ch: chans(seq(3, 'Square', 'S', 'pv1000')), at: function (l) { return numOf(l) - 1; } };
+      case 'DAVE': return { id: 0xd5, name: 'Dave', ch: chans(seq(3, 'Channel', 'CH', 'dave').concat([['Noise', 'NO', 'dave'], ['DAC Left', 'L', pcmFam(4, 63)], ['DAC Right', 'R', pcmFam(4, 63)]])), at: function (l) { return numOf(l) - 1; } };
+      case 'Supervision': return { id: 0xe3, name: 'Watara Supervision', ch: chans([['Pulse 1', 'S1', 'sv'], ['Pulse 2', 'S2', 'sv'], ['PCM', 'PCM', pcmFam(64, 15)], ['Noise', 'NO', 'sv']]), at: function (l) { if (/PCM/.test(l)) return 2; var k = numOf(l); return k === 3 ? 3 : k - 1; } };
       case 'X1-010': return { id: 0xb0, name: 'X1-010', ch: chans(seq(16, 'Channel', 'C', 'x1')), at: function (l) { return numOf(l) - 1; } };
       // RG: relógio do SegaPCM (Hang-On usa 8 MHz; o Furnace parte de 4 MHz e o delta cru tocava uma oitava abaixo)
       case 'SegaPCM': return { id: 0x9b, name: 'SegaPCM', flags: res && res.spcmClock && Math.abs(res.spcmClock - 4000000) > 2 ? (Math.abs(res.spcmClock - 32215900 / 8) < 3 ? 'clockSel=1' : 'customClock=' + Math.round(res.spcmClock)) : '', ch: chans(seq(16, 'PCM', 'P', pcmFam(39, 127, { pan: 'lr', raw20: true }))), at: function (l) { return numOf(l) - 1; } };

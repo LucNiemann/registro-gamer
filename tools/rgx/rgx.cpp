@@ -21,8 +21,11 @@
 //     GPL 2 ou posterior) ......................... ROM do Casio PV-1000 (.pv) e programa do Enterprise (.com) do Tracker
 //   6502 próprio + som do Supervision (núcleo do Potator modificado por AArt1256, do Furnace) ... ROM do Watara
 //     Supervision (.sv) do Tracker
+//   yamaha-smaf-player (Apache 2.0) ............................................... SMAF (.mmf) do MA-1/MA-2/MA-3/MA-5
 // Importação (Tracker/Studio): rgx_set_log() recebe cada escrita no chip de som — 90 = OPL3 (a = banco<<8 | reg),
-// 91 = AY/YM (a = chip<<8 | reg), 92 = OPNA (a = porta<<8 | reg) — com o tempo em segundos.
+// 91 = AY/YM (a = chip<<8 | reg), 92 = OPNA (a = porta<<8 | reg), 93/94 = WonderSwan; os formatos que o Tracker exporta:
+// 95 = VIC-20 (900Ah-900Eh), 96 = TED (FF0Eh-FF12h), 97 = PET (8-9 período, 10-11 VIA, 20h modo do programa), 98 = PV-1000 (0-3), 99 = DAVE (0-15),
+// 100 = Supervision (10h-2Fh) — com o tempo em segundos.
 // Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer · SPDX-License-Identifier: GPL-3.0-or-later
 #include <cstdint>
 #include <cstring>
@@ -50,6 +53,9 @@ extern "C" {
 #include "z80/dave/dave.hpp"
 // ── ROM do Supervision: 6502 próprio + som do Supervision ──
 #include "sv/supervision.h"
+// ── SMAF: yamaha-smaf-player (Apache 2.0) ──
+#include "smaf/smaf_file.h"
+#include "smaf/ma_player.h"
 // ── AdPlug ──
 #include "adplug/adplug.h"
 #include "adplug/fprovide.h"
@@ -869,7 +875,12 @@ struct CbmEng : Eng {
     return mem[a];
   }
   void esc(uint16_t a, uint8_t v) {
+    // PET (o driver do Tracker, cbmdrv.asm): o período fica em NL/NH ($EA/$EB) e o modo do programa em SWON ($E8); no
+    // modo do programa o T2 é recarregado a cada bit, então a importação usa estas variáveis em vez das escritas no T2
+    if (mach == 1 && (a == 0xEA || a == 0xEB)) rlog(97, a == 0xEA ? 8 : 9, v);
+    else if (mach == 1 && a == 0xE8) rlog(97, 0x20, v);
     if (mach < 2 && (a & 0xFFF0) == viaBase()) {
+      if (mach == 1 && ((a & 15) == 10 || (a & 15) == 11)) rlog(97, a & 15, v);   // padrão e ACR (o período vem do driver, abaixo)
       switch (a & 15) {
         case 4: case 6: t1l = (t1l & 0xFF00) | v; break;
         case 5: t1l = (t1l & 0xFF) | (v << 8); t1 = t1l + 2; t1on = true; ifr &= ~0x40; break;
@@ -885,12 +896,12 @@ struct CbmEng : Eng {
       mem[a] = v;
       return;
     }
-    if (mach == 0 && a >= 0x900A && a <= 0x900E) vic_sound_machine_store(&vic, (uint16_t)(a - 0x9000), v);
+    if (mach == 0 && a >= 0x900A && a <= 0x900E) { vic_sound_machine_store(&vic, (uint16_t)(a - 0x9000), v); rlog(95, a - 0x9000, v); }
     if (mach == 2 && a >= 0xFF00 && a < 0xFF20) {
       if (a == 0xFF00) { ttr = (ttr & 0xFF00) | v; tton = false; }
       else if (a == 0xFF01) { ttr = (ttr & 0xFF) | (v << 8); tt = ttr ? ttr : 0x10000; tton = true; }
       else if (a == 0xFF09) { tflag &= ~v; }
-      else if (a >= 0xFF0E && a <= 0xFF12) ted_sound_machine_store(&ted, (uint16_t)(a - 0xFF00), v);
+      else if (a >= 0xFF0E && a <= 0xFF12) { ted_sound_machine_store(&ted, (uint16_t)(a - 0xFF00), v); rlog(96, a - 0xFF00, v); }
     }
     mem[a] = v;
   }
@@ -924,7 +935,7 @@ struct CbmEng : Eng {
         sub = 0; int16_t s = 0;
         if (mach == 0) vic_sound_machine_calculate_samples(&vic, &s, 1, 1, 0, 4);
         else if (mach == 2) ted_sound_machine_calculate_samples(&ted, &s, 1, 1);
-        else s = petOut ? 12000 : -12000;
+        else s = petOut ? 13000 : -13000;   // PET: a saída vai de 0 ao máximo, como no Furnace (aqui sem o nível médio)
         mix += s; mixN++;
       }
     }
@@ -940,10 +951,10 @@ struct CbmEng : Eng {
         ciclos(c); acc -= c;
       }
       int16_t v = mixN ? (int16_t)(mix / mixN) : lastS;
-      if (mach == 1) v = (int16_t)(v / 2);
       lastS = v; mix = 0; mixN = 0;
       st[i * 2] = st[i * 2 + 1] = v;
     }
+    TEMPO += (double)n / RATE;
   }
   bool ended() override { return fim; }
   std::string system() override { return mach == 0 ? "Commodore VIC-20" : mach == 1 ? "Commodore PET" : "Commodore Plus/4"; }
@@ -980,8 +991,8 @@ struct Z80RomEng : Eng {
   static Uint32 ior(void*, Uint32) { return 0xFF; }
   static void iow(void* u, Uint32 a, Uint32 v) {
     Z80RomEng* e = (Z80RomEng*)u; a &= 0xFF;
-    if (e->mach == 0) { if (a >= 0xF8 && a <= 0xFB) d65010g031_write(&e->pv, (unsigned char)(a - 0xF8), (unsigned char)v); }
-    else if (a >= 0xA0 && a <= 0xAF) e->dave->writePort((uint16_t)(a & 0x1F), (uint8_t)v);
+    if (e->mach == 0) { if (a >= 0xF8 && a <= 0xFB) { d65010g031_write(&e->pv, (unsigned char)(a - 0xF8), (unsigned char)v); rlog(98, (int)a - 0xF8, (int)v); } }
+    else if (a >= 0xA0 && a <= 0xAF) { e->dave->writePort((uint16_t)(a & 0x1F), (uint8_t)v); rlog(99, (int)(a & 0x1F), (int)v); }
   }
   bool start(int) override {
     memset(mem, 0, sizeof mem);
@@ -1023,6 +1034,7 @@ struct Z80RomEng : Eng {
       lastL = l; lastR = r; mixL = mixR = 0; mixN = 0;
       st[i * 2] = l; st[i * 2 + 1] = r;
     }
+    TEMPO += (double)n / RATE;
   }
   bool ended() override { return fim; }
   std::string system() override { return mach == 0 ? "Casio PV-1000" : "Enterprise 64/128"; }
@@ -1054,7 +1066,7 @@ struct SvEng : Eng {
     if (a < 0x2000) { ram[a] = v; return; }
     if (a < 0x4000) {
       if ((a & 0xFF) == 0x26) bank = v >> 5;
-      else if ((a & 0xFF) >= 0x10 && (a & 0xFF) < 0x30) supervision_memorymap_registers_write(sv, a, v);
+      else if ((a & 0xFF) >= 0x10 && (a & 0xFF) < 0x30) { supervision_memorymap_registers_write(sv, a, v); rlog(100, a & 0xFF, v); }
     }
   }
   static uint8_t rd(void* u, uint16_t a) { return ((SvEng*)u)->ler(a); }
@@ -1093,9 +1105,32 @@ struct SvEng : Eng {
       st[i * 2] = (int16_t)std::max(-32768.0, std::min(32767.0, yL));
       st[i * 2 + 1] = (int16_t)std::max(-32768.0, std::min(32767.0, yR));
     }
+    TEMPO += (double)n / RATE;
   }
   bool ended() override { return fim; }
   std::string system() override { return "Watara Supervision"; }
+};
+
+// ───────────────────────── SMAF (.mmf) ─────────────────────────
+struct SmafEng : Eng {
+  fxchain::smaf::SmafFile f; fxchain::smaf::MaPlayer pl; std::vector<float> buf; bool fim = false;
+  bool abrir(const uint8_t* d, int n) { return n > 16 && !memcmp(d, "MMMD", 4) && f.parse(d, (size_t)n); }
+  bool start(int) override { fim = false; return pl.init(f, (uint32_t)RATE); }
+  void render(int16_t* st, int n) override {
+    buf.assign((size_t)n * 2, 0.0f);
+    int got = fim ? 0 : pl.render(buf.data(), n);
+    if (got < n) fim = true;
+    for (int i = 0; i < n * 2; i++) st[i] = (int16_t)std::max(-32768.0f, std::min(32767.0f, buf[i] * 32767.0f));
+    TEMPO += (double)n / RATE;
+  }
+  Info info(int) override {
+    Info r; uint64_t t = pl.totalSamples();
+    if (t) r.dur = (double)t * 1000.0 / RATE;
+    return r;
+  }
+  bool ended() override { return fim; }
+  std::string title() override { return f.title; }
+  std::string system() override { return "SMAF (Yamaha MA)"; }
 };
 
 // 0 = não é deste motor; 1 = AdLib, 2 = Atari (YM/SNDH), 3 = AY (PT3/VTX/PSG), 4 = PMD, 5 = HVL/AHX, 6 = PxTone, 7 = Organya, 8 = klystrack,
@@ -1119,6 +1154,7 @@ RGX_API int rgx_kind(const char* ext) {
   if (e == "pv") return 13;
   if (e == "com") return 14;
   if (e == "sv") return 15;
+  if (e == "mmf") return 16;
   return 0;
 }
 
@@ -1153,6 +1189,7 @@ RGX_API int rgx_open(const char* nome, const uint8_t* d, int n, int rate) {
   if (!E && k == 12) { auto p = std::make_unique<CbmEng>(); if (p->abrir(d, n)) E = std::move(p); }
   if (!E && (k == 13 || k == 14)) { auto p = std::make_unique<Z80RomEng>(); if (p->abrir(d, n, k - 13)) E = std::move(p); }
   if (!E && k == 15) { auto p = std::make_unique<SvEng>(); if (p->abrir(d, n)) E = std::move(p); }
+  if (!E && k == 16) { auto p = std::make_unique<SmafEng>(); if (p->abrir(d, n)) E = std::move(p); }
   if (!E) { ERRO = k ? "arquivo inválido" : "formato não suportado"; return -1; }
   if (!E->start(0)) { E.reset(); ERRO = "não iniciou"; return -2; }
   return 0;

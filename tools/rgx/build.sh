@@ -8,7 +8,7 @@ O=/tmp/rgx-wasm; mkdir -p $O; rm -f $O/*.o
 D="-O2 -w -Wno-c++11-narrowing -DNDEBUG -Dstricmp=strcasecmp -DpxINCLUDE_OGGVORBIS -DpxINCLUDE_OGGVORBIS_STB -DNOSDL_MIXER"
 I="-I. -Iadplug -Ibinio -Iatari -Iatari/external -Iatari/external/Musashi -Ipxtone -Ipxtone/stb_vorbis -Ipmd -Ipmd/pmdwin -Ipmd/fmgen -Iklys/sdl -Iklys/snd -Iklys"
 n=0
-for f in $(ls adplug/*.cpp | grep -v "realopl\|analopl") binio/*.cpp atari/*.cpp atari/external/*.cpp atari/external/Musashi/*.cpp pxtone/*.cpp pmd/fmgen/*.cpp pmd/pmdwin/*.cpp; do
+for f in $(ls adplug/*.cpp | grep -v "realopl\|analopl") binio/*.cpp smaf/*.cpp atari/*.cpp atari/external/*.cpp atari/external/Musashi/*.cpp pxtone/*.cpp pmd/fmgen/*.cpp pmd/pmdwin/*.cpp; do
   n=$((n+1)); em++ $D -std=c++17 $I -c $f -o $O/$n.o &
   [ $((n % 4)) -eq 0 ] && wait
 done

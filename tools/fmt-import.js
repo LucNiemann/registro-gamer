@@ -1321,6 +1321,13 @@ var RGFMT_MAKE = function (api) {
         else { var wm = L[i * 4 + 2] & 0x3FFF; V.put(0xC6, wm >> 8, wm & 255, L[i * 4 + 3]); }
       }
       info.system = info.system || 'WonderSwan';
+    } else if (kind === 'rgxrg') {
+      // RG: os formatos que o Tracker exporta (PRG do VIC-20/PET/Plus4, ROM do PV-1000, programa do Enterprise, ROM do
+      // Supervision), tocados pelo motor rgx: 95-100 = escrita no chip → comando 0xFA chip reg valor do leitor
+      var RGCK = { 95: 1, 96: 2, 97: 3, 98: 4, 99: 5, 100: 6 };
+      for (i = 0; i < n; i++) { var rk = RGCK[L[i * 4 + 1]]; if (!rk) continue; V.at(L[i * 4]); V.put(0xFA, rk, L[i * 4 + 2] & 255, L[i * 4 + 3] & 255, 0); }
+      var rgrom = b;   // a ROM do Supervision: as amostras que o DMA toca
+      info.system = info.system || 'Registro Gamer';
     } else if (kind === 'rgxopna') {
       // PC-98 (PMD): escritas no YM2608; a = porta<<8 | registrador
       V.clock(0x48, R.chipClock || 7987200);
@@ -1400,7 +1407,7 @@ var RGFMT_MAKE = function (api) {
       info.system = info.system || 'ZX Spectrum';
     }
     V.at(R.seconds || (n ? L[(n - 1) * 4] : 0));
-    return { vgm: V.out(), info: info, rename: typeof rename !== 'undefined' ? rename : null, spc: typeof spc !== 'undefined' ? spc : null, psx: typeof psx !== 'undefined' ? psx : null, scsp: typeof scsp !== 'undefined' ? scsp : null, aica: typeof aica !== 'undefined' ? aica : null, nds: typeof nds !== 'undefined' ? nds : null, gba: typeof gba !== 'undefined' ? gba : null };
+    return { vgm: V.out(), info: info, rename: typeof rename !== 'undefined' ? rename : null, spc: typeof spc !== 'undefined' ? spc : null, psx: typeof psx !== 'undefined' ? psx : null, scsp: typeof scsp !== 'undefined' ? scsp : null, aica: typeof aica !== 'undefined' ? aica : null, nds: typeof nds !== 'undefined' ? nds : null, gba: typeof gba !== 'undefined' ? gba : null, rgrom: typeof rgrom !== 'undefined' ? rgrom : null };
   }
 
   // ═════════════ formatos que vêm pelo rg-extra.wasm (motor rgx; só na versão do site) ═════════════
