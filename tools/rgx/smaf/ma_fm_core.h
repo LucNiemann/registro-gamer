@@ -22,6 +22,7 @@
 // register descriptions, the yamaha ymf825 (sd-1) application notes for a
 // modern same-family part, and umjammer/vavi-sound for behaviour.
 
+#include <cstddef>   // Registro Gamer: size_t (GCC 11)
 #include <cstdint>
 #include <array>
 #include <vector>

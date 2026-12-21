@@ -12,6 +12,7 @@
 //
 // byte layouts per the go-smaf voice/{vm35fm,vmafm}.go reference (read as spec).
 
+#include <cstddef>   // Registro Gamer: size_t (GCC 11)
 #include "ma_fm_core.h"
 #include <cstdint>
 #include <vector>

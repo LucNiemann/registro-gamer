@@ -18,6 +18,7 @@
 // milliseconds and then to samples at the output rate. the fm core runs at the
 // output rate directly, so there is no resampling on the synth path.
 
+#include <cstddef>   // Registro Gamer: size_t (GCC 11)
 #include "smaf_file.h"
 #include "ma_fm_core.h"
 #include "smaf_voice.h"
