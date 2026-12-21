@@ -1532,6 +1532,15 @@ var RGFMT_MAKE = function (api) {
       V.clock(0x74, R.chipClock || 1773400, dois ? 0x40000000 : 0); V.h[0x78] = R.chipType ? 0x10 : 0x00;
       for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 91) continue; var ya = L[i * 4 + 2]; V.at(L[i * 4]); V.put(0xA0, (ya & 15) | (ya >= 256 ? 0x80 : 0), L[i * 4 + 3]); }
       info.system = info.system || (R.chipType ? 'YM2149' : 'AY-3-8910');
+    } else if (kind === 'rgxws') {
+      // WonderSwan (WSR, in_wsr no rg-extra.wasm): 93 = porta do som (0x80-0x9F), 94 = byte da RAM das ondas
+      V.clock(0xC0, 3072000);
+      for (i = 0; i < n; i++) {
+        var wc = L[i * 4 + 1]; if (wc !== 93 && wc !== 94) continue; V.at(L[i * 4]);
+        if (wc === 93) { var wp = L[i * 4 + 2]; if (wp >= 0x80 && wp < 0xA0) V.put(0xBC, wp - 0x80, L[i * 4 + 3]); }
+        else { var wm = L[i * 4 + 2] & 0x3FFF; V.put(0xC6, wm >> 8, wm & 255, L[i * 4 + 3]); }
+      }
+      info.system = info.system || 'WonderSwan';
     } else if (kind === 'rgxopna') {
       // PC-98 (PMD): escritas no YM2608; a = porta<<8 | registrador
       V.clock(0x48, R.chipClock || 7987200);

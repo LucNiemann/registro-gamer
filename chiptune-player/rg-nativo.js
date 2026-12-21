@@ -24,8 +24,8 @@
   self.addEventListener('pagehide', function () { solta.splice(0).forEach(function (u) { try { u(); } catch (e) {} }); });
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
-  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|sap|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco|kss|mo3|ams|c67|m15|mms|nst|plm|sfx|stp)$/i;
-  var familiaPsf = /^(ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf)$/i;
+  var suportados = /^(vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|sap|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco|kss|mo3|ams|c67|m15|mms|nst|plm|sfx|stp|wsr|dsf|minidsf)$/i;
+  var familiaPsf = /^(ssf|minissf|dsf|minidsf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
   // posição e fim, vindos do motor (~4 vezes por segundo)
@@ -77,6 +77,30 @@
     var info = null, base = null, dados = null, ext0 = String(ext).toLowerCase(), psf = familiaPsf.test(ext0), tags = {};
     var eng = {
       kind: 'native', cls: '', _h: h, _pos: 0, _at: 0, _dur: 0, _fim: false, _pausado: false,
+      // normalização de volume (análise prévia): manda os arquivos ao motor e mede sem tocar; o load vem depois
+      medir: function (data, path, url, sub, maxMs) {
+        return eng._prepara(data, url).then(function (d) {
+          return invoke('nativo_dados', d, { headers: { 'rg-slot': 'musica' } });
+        }).then(function () {
+          return invoke('nativo_medir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), ms: maxMs || 45000 });
+        });
+      },
+      // os bytes que o motor recebe: a música (PSF e família: todos os arquivos num bloco só) e o .pdx do MDX
+      _prepara: function (data, url) {
+        var pdxP = Promise.resolve(null);
+        if (ext0 === 'mdx' && h.mdxNomePdx) {
+          var pn = h.mdxNomePdx(data);
+          pdxP = h.baixarPdx(url, pn).then(function (b) { return b ? invoke('nativo_dados', b, { headers: { 'rg-slot': 'pdx', 'rg-nome': encodeURIComponent(pn.split('/').pop()) } }) : null; });
+        }
+        if (psf) pdxP = h.psfCadeia(data, url).then(function (l) {
+          tags = h.psfTags(data) || {};
+          var tot = 0; l.forEach(function (b) { tot += 4 + b.length; });
+          var out = new Uint8Array(tot), dv = new DataView(out.buffer), o = 0;
+          l.forEach(function (b) { dv.setUint32(o, b.length, true); out.set(b, o + 4); o += 4 + b.length; });
+          return out;
+        });
+        return pdxP.then(function (x) { return x instanceof Uint8Array ? x : data; });
+      },
       load: function (data, path, url, sub) {
         N.ativo = eng; dados = data;
         var pdxP = Promise.resolve(null);

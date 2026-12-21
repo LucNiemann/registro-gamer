@@ -90,5 +90,5 @@ int ssf_render(int16_t* buf, int frames) {
 }
 
 // canais calados (bit por canal do SCSP)
-extern uint32 yam_rg_mute;
+extern uint64 yam_rg_mute;
 void ssf_mute(uint32_t mask) { yam_rg_mute=mask; }

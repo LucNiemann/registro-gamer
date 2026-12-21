@@ -424,7 +424,7 @@
     var PLAYER='https://lucniemann.github.io/registro-gamer/chiptune-player/';
     var RAW='https://raw.githubusercontent.com/LucNiemann/registro-gamer/main/';
     var INDEX=PLAYER+'chiptunes-index.json';
-    var AUDIO=/\.(qsf|miniqsf|ncsf|minincsf|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|bytebeat|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst|vgm|vgz|nsf|nsfe|spc|gym|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ssf|minissf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
+    var AUDIO=/\.(qsf|miniqsf|minidsf|wsr|ncsf|minincsf|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|bytebeat|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst|vgm|vgz|nsf|nsfe|spc|gym|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ssf|minissf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
     var SAP_RE=/\.sap$/i;
     var ctIndex=null,ctStack=[],ctPlaylist=[],ctPos=-1;
     var ctPaused=false,ctPlaying=false,ctVol=1.0,ctDurMs=0,ctPosMs=0;
@@ -834,6 +834,9 @@
     var GAINS=null, key='', path='', sub=null, acc=0,cnt=0,blocks=[],loudMax=-200,peak=0,frames=0,want=0,saved=null,cap=null,dirty=true;
     function lsGet(k){try{var v=localStorage.getItem('rgAgc2:'+k);return v===null?null:parseFloat(v);}catch(e){return null;}}
     function lsSet(k,v){try{localStorage.setItem('rgAgc2:'+k,v.toFixed(1));}catch(e){}}
+      // ganho da an\u00e1lise pr\u00e9via (medido antes de tocar, na escala do ganhos.json): guardado \u00e0 parte do aprendido ao vivo
+      function psGet(k){try{var v=localStorage.getItem('rgAgcP:'+k);return v===null?null:parseFloat(v);}catch(e){return null;}}
+      function psSet(k,v){try{localStorage.setItem('rgAgcP:'+k,v.toFixed(1));}catch(e){}}
     function toPath(k){
       k=String(k||'').split('#')[0];
       var m=/[?&]url=([^&]+)/.exec(k); if(m){try{k=decodeURIComponent(m[1]);}catch(e){}}
@@ -871,16 +874,31 @@
       acc=cnt=frames=0; blocks=[]; loudMax=-200; peak=0;
       // arquivo aberto do aparelho: toca no volume original (o auto volume ao vivo demora a nivelar)
       A.local=/^https:\/\/rg-local\.invalid\//.test(key);
-      A.gravado=REC.test(p.split('?')[0])||A.local;
+      A.gravado=REC.test(p.split('?')[0]); A.medindo=false;
       if(A.gravado){ want=0; saved=null; cap=null; A.db=0; dirty=false; onGain(); return; }
       if(applyFixed()) return;
+      var pm=key?psGet(key):null;
+      if(pm!==null&&isFinite(pm)){ A.fixed=true; want=pm; A.db=A.on?pm:0; dirty=false; onGain(); return; }
       var c=key?lsGet(key):null;
       want=(c!==null&&isFinite(c))?c:0; saved=c; cap=(c!==null&&isFinite(c))?c:null; // j\u00e1 tocou: nunca passa do ganho aprendido
       A.db=A.on?want:0; dirty=true;
     };
+    // normaliza\u00e7\u00e3o de volume (an\u00e1lise pr\u00e9via): faixa de chiptune sem ganho medido (arquivo do aparelho, m\u00fasica nova
+    // do acervo, link direto) \u2192 o player mede antes de tocar; devolve a chave para o pedido de tocar (ou null)
+    A.chaveMedir=function(){
+      if(!A.on||A.gravado||A.fixed||!key) return null;
+      if(path.indexOf('Chiptunes/')===0&&!GAINS) return null;   // (acervo antes de o ganhos.json chegar: fica o ao vivo)
+      return key;
+    };
+    A.medindoOn=function(){ if(!A.medindo){ A.medindo=true; onGain(); } };
+    A.medido=function(ch,db){
+      A.medindo=false;
+      if(db!=null&&isFinite(db)){ psSet(ch,db); if(ch===key){ A.fixed=true; want=db; A.db=A.on?db:0; dirty=false; } }
+      onGain();
+    };
     A.factor=function(){return (A.on&&!A.gravado)?Math.pow(10,A.db/20):1;};
     A.label=function(){
-      if(A.local) return rgT('Auto volume em espera: arquivo do aparelho toca no volume original (volta sozinho nas m\u00fasicas do acervo)','Auto volume on hold: files from your device play at their original volume (comes back on its own for the collection)');
+      if(A.medindo) return rgT('AUTO: medindo o volume\u2026','AUTO: measuring the volume\u2026');
       if(A.gravado) return rgT('Auto volume em espera: \u00e1udio gravado j\u00e1 vem com o volume certo (volta sozinho nos chiptunes)','Auto volume on hold: recorded audio already has the right volume (comes back on its own for chiptunes)');
       if(!A.on) return rgT('Auto volume desligado','Auto volume off');
       return 'AUTO'+(A.fixed?rgT(' (faixa analisada)',' (analyzed track)'):rgT(' (ao vivo)',' (live)'))+': '+(A.db>=0?'+':'')+A.db.toFixed(1)+' dB';
@@ -1989,7 +2007,7 @@
       var f=ctEnsurePlayer();if(!f)return;ctLoadedRaw=raw;
       var m={type:'load',url:raw,loops:Math.max(1,ctLoopCount||1),sub:sub||0,durMs:durMs||0};
       if(String(raw).indexOf(CT_LURL)===0)m.files=ctLocal.filesForUrl(raw);   // arquivo do aparelho: os bytes v\u00e3o junto
-      if(ctAgc)ctAgc.reset(raw+(sub?'#'+sub:''));
+      if(ctAgc){ctAgc.reset(raw+(sub?'#'+sub:''));var ch=ctAgc.chaveMedir();if(ch)m.medir=ch;}   // normaliza\u00e7\u00e3o: o player mede antes de tocar
       rgDbgLog('carregar no player novo: '+raw);
       if(ctNewReady&&f.contentWindow){f.contentWindow.postMessage({type:'volume',level:ctEffVol()},'*');f.contentWindow.postMessage(m,'*');ctPendingLoad=null;}
       else ctPendingLoad=m;
@@ -2019,6 +2037,8 @@
         case 'ended':return [{type:'songEnded'}];
         case 'error':rgDbgLog('ERRO do player: '+d.msg);if(d.known==='opl4')cg('ct-track').textContent=rgT('\u26a0 OPL4 (YMF278B): este chip precisa dos sons da Yamaha, que t\u00eam direitos autorais e n\u00e3o podem ser distribu\u00eddos \u2014 pulando...','\u26a0 OPL4 (YMF278B): this chip needs Yamaha\u0027s sound ROM, which is copyrighted and can\u0027t be distributed \u2014 skipping...');setTimeout(function(){ctDoNav(1);},d.known?4000:1500);return [];
         case 'visdata':if(ctAgc)ctAgc.frame(d.osc||[]);return [d];
+        case 'medindo':if(ctAgc)ctAgc.medindoOn();return [];   // an\u00e1lise pr\u00e9via do volume
+        case 'medido':if(ctAgc)ctAgc.medido(d.chave,d.db);return [];
         default:return [d];
       }
     }

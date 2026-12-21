@@ -101,3 +101,12 @@ Butterchurn — visualização MilkDrop (milkdrop/butterchurn.min.js)
   Jordan Berg — Licença MIT — https://github.com/jberg/butterchurn
   Presets (milkdrop/butterchurnPresets.min.js): pacote butterchurn-presets, Jordan Berg — Licença MIT
   (os presets são dos autores da comunidade MilkDrop; nomes preservados) — https://github.com/jberg/butterchurn-presets
+
+in_wsr — tocador de WSR (WonderSwan e WonderSwan Color), na versão do audiodecoder.wsr do Team Kodi (GPL 2 ou
+  posterior, https://github.com/xbmc/audiodecoder.wsr): núcleo do Oswan e o NEC V30MZ de Bryan McPhail (a partir do
+  MAME). No motor rgx (site, programa e importação do Tracker/Studio); alterações do Registro Gamer marcadas no código
+  (registro das escritas no chip de som para a importação).
+
+Highly Theoretical (Neill Corlett, GPL 3) — além do SSF do Saturn, agora também o DSF do Dreamcast (AICA + ARM7:
+  dcsound.c e arm.c, da versão de Christopher Snowhill, https://github.com/kode54/Highly_Theoretical).
+

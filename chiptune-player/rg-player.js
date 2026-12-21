@@ -72,6 +72,7 @@
   var EXT_SAP = /\.sap$/i;
   var EXT_SNSF = /\.(snsf|minisnsf)$/i;
   var EXT_SSF = /\.(ssf|minissf)$/i;   // Sega Saturn (rg-ssf: Highly Theoretical)
+  var EXT_DSF = /\.(dsf|minidsf)$/i;   // Dreamcast (o mesmo rg-ssf); o .dsf que não começa com PSF é áudio DSD (vai para o tocador de áudio)
   var EXT_QSF = /\.(qsf|miniqsf)$/i;   // Capcom QSound (rg-qsf: Highly Quixotic)
   var EXT_NCSF = /\.(ncsf|minincsf)$/i; // Nintendo DS, Nitro Composer (rg-ncsf: SSEQPlayer do in_xsf)
   var EXT_PSF2 = /\.(psf2|minipsf2)$/i; // PlayStation 2 (rg-psf2: Highly Experimental, o mesmo motor do programa)
@@ -81,7 +82,7 @@
   // OpenMPT: só o libopenmpt toca certo (tempo moderno, swing...); e os outros módulos que só ele abre (MED, MTM, 669, OKT...)
   var EXT_OMPT = /\.(mptm|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst)$/i;
   // motor rgx (rg-extra.wasm): AdLib (AdPlug), Atari ST (YM, SNDH), AY (PT3, VTX, PSG), PC-98 (PMD), HivelyTracker, PxTone, Organya, klystrack
-  var EXT_RGX = /\.(hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt)$/i;
+  var EXT_RGX = /\.(hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|wsr)$/i;
   var EXT_BYTEBEAT = /\.bytebeat$/i;   // fórmula de bytebeat (texto) — avaliada numa página isolada
   var EXT_MOD_FALLBACK = /\.(mod|s3m|xm|it)$/i; // se o libxmp não abrir, tenta o libopenmpt
   // Áudio gravado: quem decodifica é o próprio navegador (nada a mais para baixar). O que cada navegador
@@ -1220,7 +1221,7 @@
   // RG: o SSF do Saturn usa o mesmo caminho (psflib) com as funções ssf_* do rg-ssf.wasm e 32 canais do SCSP para calar
   var ssfPromise = null;
   function loadSsf() {
-    if (!ssfPromise) ssfPromise = loadScript(BASE + 'rg-ssf.js?v=1').then(function () { return RGSSF({ print: function () {}, printErr: function () {} }); });
+    if (!ssfPromise) ssfPromise = loadScript(BASE + 'rg-ssf.js?v=2').then(function () { return RGSSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
     return ssfPromise;
   }
   // RG: QSF (rg-qsf.wasm) e NCSF (rg-ncsf.wasm) também: as mesmas funções <formato>_begin/_add_psf/_start/_render
@@ -1241,7 +1242,7 @@
   function makeSnsfEngine(M, P) {
     P = P || 'snsf';
     var F = { begin: M['_' + P + '_begin'], add: M['_' + P + '_add_psf'], start: M['_' + P + '_start'], render: M['_' + P + '_render'] };
-    var ssf = P === 'ssf', ps2 = P === 'psf2', snes = P === 'snsf', nVoz = ssf ? 32 : P === 'ncsf' ? 16 : ps2 ? 48 : snes ? 8 : 0, mask = [];
+    var ssf = P === 'ssf', dc = P === 'dsf', ps2 = P === 'psf2', snes = P === 'snsf', nVoz = ssf ? 32 : dc ? 64 : P === 'ncsf' ? 16 : ps2 ? 48 : snes ? 8 : 0, mask = [];
     for (var q = 0; q < nVoz; q++) mask.push(true);
     var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [];
     function fetchBytes(u) {
@@ -1282,11 +1283,15 @@
     }
     function setMask() {
       if (ps2) { var c0 = 0, c1 = 0; for (var j = 0; j < 24; j++) { if (!mask[j]) c0 |= (1 << j); if (!mask[24 + j]) c1 |= (1 << j); } M._psf2_mute(c0 >>> 0, c1 >>> 0); return; }   // dois núcleos de 24 vozes
+      if (dc) { var d0 = 0, d1 = 0; for (var q2 = 0; q2 < 32; q2++) { if (!mask[q2]) d0 |= (1 << q2); if (!mask[32 + q2]) d1 |= (1 << q2); } M._dsf_mute(d0 >>> 0, d1 >>> 0); return; }   // AICA: 64 canais
       var b = 0; for (var i = 0; i < nVoz; i++) if (!mask[i]) b |= (1 << i); M['_' + P + '_mute'](b >>> 0);
     }
     return {
       kind: 'ring',
       load: function (data, path, url) {
+        if (dc && !(data && data.length > 4 && data[0] === 0x50 && data[1] === 0x53 && data[2] === 0x46 && data[3] === 0x12)) {   // 'PSF' 0x12
+          var e0 = new Error('não é DSF do Dreamcast'); e0.rgNaoPsf = true; return Promise.reject(e0);
+        }
         tags = psfTags(data);
         return chain(data, url, 0).then(function (l) {
           files = l;
@@ -1319,6 +1324,10 @@
         if (ps2) {
           var nm = mask.map(function (v, i) { return 'Voz ' + (i % 24 + 1); }), gs = [0, 1].map(function (c) { return { name: 'PlayStation 2 SPU2 \u00b7 n\u00facleo ' + c, voices: nm.slice(c * 24, c * 24 + 24).map(function (n, k) { return { idx: c * 24 + k, name: n }; }) }; });
           return { names: nm, mask: mask.slice(), groups: gs };
+        }
+        if (dc) {   // Dreamcast: os 64 canais do AICA
+          var dn = mask.map(function (v, i) { return 'Canal ' + (i + 1); });
+          return { names: dn, mask: mask.slice(), groups: [{ name: 'Dreamcast AICA', voices: dn.map(function (n, k) { return { idx: k, name: n }; }) }] };
         }
         if (snes) {   // Super Nintendo: as 8 vozes do S-DSP
           var sn = mask.map(function (v, i) { return 'Voz ' + (i + 1); });
@@ -1432,8 +1441,8 @@
   // vêm pelos "files" do gadget, com o nome.
   var rgxPromise = null;
   function loadRgx() {
-    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=2').then(function () {
-      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } });
+    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=3').then(function () {
+      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=3'; } });
     });
     return rgxPromise;
   }
@@ -2002,6 +2011,16 @@
     ringFlush();
   }
 
+  // o que o motor nativo do programa (rg-nativo.js) precisa do player
+  function nativoH() {
+    return {
+      pos: function () { if (cur && cur.engine.kind === 'native') { reportPosition(); } },
+      fim: function () { var t = cur; if (t && t.engine.kind === 'native' && !t.endedSent) { t.endedSent = true; status('Fim', ''); send({ type: 'ended' }); } },
+      mdxNomePdx: mdxNomePdx, baixarPdx: baixarPdx, psgPorUltimo: psgPorUltimo,
+      psfTags: psfTags, psfCadeia: psfCadeia, parseTime: parseTime, DEFAULT_LEN_MS: DEFAULT_LEN_MS, FADE_MS: FADE_MS
+    };
+  }
+
   // Cria o motor certo para o formato e carrega o arquivo (usado para tocar e para medir o volume)
   function openEngine(url, sub, stale, nativo) {
     var name = fileName(url), ext = (name.split('.').pop() || '').toLowerCase();
@@ -2011,12 +2030,7 @@
     var enginePromise;
     if (nativo && self.RGNativo && RGNativo.suporta(ext)) {
       // programa: o motor nativo toca (o som sai direto pela placa de som)
-      enginePromise = Promise.resolve(RGNativo.engine(ext, {
-        pos: function () { if (cur && cur.engine.kind === 'native') { reportPosition(); } },
-        fim: function () { var t = cur; if (t && t.engine.kind === 'native' && !t.endedSent) { t.endedSent = true; status('Fim', ''); send({ type: 'ended' }); } },
-        mdxNomePdx: mdxNomePdx, baixarPdx: baixarPdx, psgPorUltimo: psgPorUltimo,
-        psfTags: psfTags, psfCadeia: psfCadeia, parseTime: parseTime, DEFAULT_LEN_MS: DEFAULT_LEN_MS, FADE_MS: FADE_MS
-      }));
+      enginePromise = Promise.resolve(RGNativo.engine(ext, nativoH()));
     } else if (wtype) {
       enginePromise = ensureRing().then(function () { return makeWothkeEngine(wtype); });
     } else if (EXT_SAP.test(name)) {
@@ -2025,6 +2039,8 @@
       enginePromise = Promise.all([ensureRing(), loadSnsf()]).then(function (a) { return makeSnsfEngine(a[1]); });
     } else if (EXT_SSF.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadSsf()]).then(function (a) { return makeSnsfEngine(a[1], 'ssf'); });
+    } else if (EXT_DSF.test(name)) {
+      enginePromise = Promise.all([ensureRing(), loadSsf()]).then(function (a) { return makeSnsfEngine(a[1], 'dsf'); });
     } else if (EXT_QSF.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadQsf()]).then(function (a) { return makeSnsfEngine(a[1], 'qsf'); });
     } else if (EXT_NCSF.test(name)) {
@@ -2072,6 +2088,15 @@
         try { engine.stop(); } catch (x) {}
         console.warn('motor nativo: ' + (err && err.message || err) + ' — tocando pelo motor do site');
         return openEngine(url, sub, stale, false).then(function (e2) { engine = e2; });
+      }
+      // .dsf que não é do Dreamcast (não começa com PSF): é áudio DSD, toca pelo tocador de áudio
+      if (err && err.rgNaoPsf && bytes) {
+        try { if (engine && engine.stop) engine.stop(); } catch (x) {}
+        return ensureRing().then(function () {
+          if (stale()) throw 'stale';
+          engine = makeAudioEngine();
+          return engine.load(bytes, name, url, sub);
+        });
       }
       // Módulo que o libxmp não abre (ex.: variantes do StarTrekker): tenta o libopenmpt
       if (err === 'stale' || !bytes || !EXT_MOD_FALLBACK.test(name)) throw err;
@@ -2209,7 +2234,14 @@
       case 'load':
         maskPlanSet([]);
         if (d.files) addLocalFiles(d.files);
-        if (d.url) loadTrack(d.url, Math.max(1, d.loops || 1), d.sub || 0, d.durMs || 0);
+        if (d.url && d.medir) {   // normalização de volume: mede antes de tocar (o gadget guarda o ganho; da próxima vez já vem pronto)
+          var dm = d;
+          medirAntes(dm.url, dm.sub || 0, 30000).then(function (res) {
+            if (res === null) return;   // outro pedido de tocar chegou no meio
+            send({ type: 'medido', chave: dm.medir, db: ganhoMedido(res), p90: res && res.p90, peakDb: res && res.peakDb });
+            loadTrack(dm.url, Math.max(1, dm.loops || 1), dm.sub || 0, dm.durMs || 0);
+          });
+        } else if (d.url) loadTrack(d.url, Math.max(1, d.loops || 1), d.sub || 0, d.durMs || 0);
         break;
       case 'pause':
         if (cur && cur.engine.pausar) cur.engine.pausar(true);
@@ -2334,6 +2366,33 @@
     var a = sh(), b = hp();
     return function (x) { return b(a(x)); };
   }
+  // ───────────── normalização de volume (análise prévia, como no Audio Overload) ─────────────
+  // Faixas sem ganho medido (arquivos do aparelho, músicas novas): mede os primeiros segundos sem som, o mais rápido
+  // possível, com a mesma conta do medir_volume.py (mesmo alvo e mesmos limites do ganhos.json), e só então toca.
+  // No programa, quem mede é o motor nativo (nativo_medir), bem mais rápido.
+  var ALVO_DB = -13.5, TETO_PICO_DB = 1.5, MAX_GANHO_DB = 15;
+  function ganhoMedido(r) {
+    if (!r || r.p90 == null || r.peakDb == null) return null;
+    var g = Math.min(ALVO_DB - r.p90, TETO_PICO_DB - r.peakDb);
+    return Math.round(Math.max(-MAX_GANHO_DB, Math.min(MAX_GANHO_DB, g)) * 10) / 10;
+  }
+  function medirAntes(url, sub, maxMs) {
+    var name = fileName(url), ext = (name.split('.').pop() || '').toLowerCase();
+    status('Medindo o volume…', 'loading');
+    var vivo = setInterval(function () { send({ type: 'medindo' }); }, 1000);   // (para o gadget não achar que travou)
+    function fim(x) { clearInterval(vivo); return x; }
+    if (self.RGNativo && RGNativo.suporta(ext)) {
+      var token = ++loadToken;
+      stopCurrent();
+      return fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
+        if (token !== loadToken) return null;
+        return RGNativo.engine(ext, nativoH()).medir(new Uint8Array(buf), name, url, sub, maxMs);
+      }).then(function (r) { return token !== loadToken ? null : r; })
+        .catch(function (e) { return token !== loadToken ? null : { erro: String(e && e.message || e) }; }).then(fim);
+    }
+    return measureTrack(url, sub, maxMs).then(fim);
+  }
+
   function measureTrack(url, sub, maxMs) {
     var token = ++loadToken;
     stopCurrent();
