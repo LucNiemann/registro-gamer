@@ -760,6 +760,13 @@
     }).then(function (m) { M = m; return m; });
     return motorPromise;
   }
+  function musC64(b) {
+    if (!b || b.length < 8) return false;
+    var v1 = 8 + (b[2] | (b[3] << 8)), v2 = v1 + (b[4] | (b[5] << 8)), v3 = v2 + (b[6] | (b[7] << 8));
+    if (v3 > b.length) return false;
+    var hlt = function (o) { return o >= 2 && ((b[o - 2] << 8) | b[o - 1]) === 0x14F; };
+    return hlt(v1) && hlt(v2) && hlt(v3);
+  }
   function chipClassFor(ext) {
     if (ext === 'mdx') return 'mdx';
     if (ext === 'v2m') return 'v2m';
@@ -937,6 +944,9 @@
           return Promise.resolve();
         }
         if (cls === 'sid') {
+          // .mus que não é do Sidplayer do C64 (as 3 vozes terminam no HLT, 01 4F): é o MUS do AdLib (Visual Composer),
+          // tocado pelo AdPlug (motor rgx)
+          if (ext === 'mus' && !musC64(data)) { var em = new Error('MUS do AdLib'); em.rgMusAdlib = true; return Promise.reject(em); }
           sidSong = Math.max(0, sub || 0);
           try { abrirSid(sidSong + 1); } catch (x) { return Promise.reject(x); }
           contarVozes();
@@ -1441,8 +1451,8 @@
   // vêm pelos "files" do gadget, com o nome.
   var rgxPromise = null;
   function loadRgx() {
-    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=8').then(function () {
-      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=8'; } });
+    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=9').then(function () {
+      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=9'; } });
     });
     return rgxPromise;
   }
@@ -1459,9 +1469,23 @@
     function aplica() { var b = 0; for (var i = 0; i < mask.length && i < 32; i++) if (!mask[i]) b |= (1 << i); M._rgx_mute(b >>> 0); }
     return {
       kind: 'ring',
-      load: function (data, path) {
-        // arquivos de apoio já abertos (mesma pasta): bancos de instrumentos, amostras
+      load: function (data, path, url) {
+        // arquivos de apoio da mesma pasta (bancos de instrumentos): o MUS/IMS do AdLib usa o .snd/.tim/.tbr de mesmo nome
+        // ou timbres.snd (e os .bnk no IMS); o ROL, standard.bnk. os que não existem ficam de fora
         M._rgx_clear_files();
+        var nome = fileName(path || 'musica'), base = nome.replace(/\.[^.]*$/, ''), ex = (nome.split('.').pop() || '').toLowerCase();
+        var apoio = /^(mus|mdy|ims)$/.test(ex) ? [base + '.snd', base + '.tim', base + '.tbr', 'timbres.snd', 'TIMBRES.SND', 'timbres.tim', 'implay.bnk', 'standard.bnk']
+          : ex === 'rol' ? ['standard.bnk', 'STANDARD.BNK'] : [];
+        var pasta = String(url || '').replace(/[?#].*$/, '').replace(/[^\/]*$/, '');
+        if (!apoio.length || !pasta) return abre();
+        return Promise.all(apoio.map(function (n) {
+          return fetch(pasta + encodeURIComponent(n)).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (b) {
+            if (!b || !b.byteLength) return;
+            var pn = rgxStr(M, n), pd = M._malloc(b.byteLength); M.HEAPU8.set(new Uint8Array(b), pd);
+            M._rgx_add_file(pn, pd, b.byteLength); M._free(pn); M._free(pd);
+          }, function () {});
+        })).then(abre);
+        function abre() {
         var nm = rgxStr(M, fileName(path || 'musica').slice(-200)), p = M._malloc(data.length);
         M.HEAPU8.set(data, p);
         var r = M._rgx_open(nm, p, data.length, SR);
@@ -1470,6 +1494,7 @@
         if (!buf) buf = M._malloc(CHUNK * 4);
         nsub = Math.max(1, M._rgx_tracks()); sub = 0;
         prepara();
+        }
       },
       render: function (l, r, n) {
         var done = 0;
@@ -2088,6 +2113,15 @@
         try { engine.stop(); } catch (x) {}
         console.warn('motor nativo: ' + (err && err.message || err) + ' — tocando pelo motor do site');
         return openEngine(url, sub, stale, false).then(function (e2) { engine = e2; });
+      }
+      // .mus do AdLib: AdPlug (motor rgx)
+      if (err && err.rgMusAdlib && bytes) {
+        try { if (engine && engine.stop) engine.stop(); } catch (x) {}
+        return Promise.all([ensureRing(), loadRgx()]).then(function (a) {
+          if (stale()) throw 'stale';
+          engine = makeRgxEngine(a[1]);
+          return engine.load(bytes, name, url, sub);
+        });
       }
       // .dsf que não é do Dreamcast (não começa com PSF): é áudio DSD, toca pelo tocador de áudio
       if (err && err.rgNaoPsf && bytes) {

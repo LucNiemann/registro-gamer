@@ -817,7 +817,7 @@ public:
 // ───────────────────────── escolha pela extensão ─────────────────────────
 static const char* EXT_ADLIB[] = { "hsc", "sng", "imf", "wlf", "adlib", "a2m", "a2t", "amd", "xms", "bam", "cmf", "adl", "d00", "dfm", "hsp", "ksm", "mad",
   "mdy", "ims", "mdi", "sci", "laa", "mkj", "cff", "dmo", "dtm", "mtk", "mtr", "rad", "rac", "raw", "sat", "sa2", "xad", "bmf", "lds", "plx", "rol", "xmi", "xsm",
-  "pis", "msc", "rix", "mkf", "jbm", "got", "sop", "hsq", "sqx", "sdb", "agd", "ha2", "wm", "fmk", nullptr };
+  "pis", "msc", "rix", "mkf", "jbm", "got", "sop", "hsq", "sqx", "sdb", "agd", "ha2", "wm", "fmk", "mus", nullptr };   // mus: o do AdLib (o do C64 vai ao SID)
 static bool naLista(const char** l, const std::string& e) { for (int i = 0; l[i]; i++) if (e == l[i]) return true; return false; }
 
 static std::unique_ptr<Eng> E;
