@@ -1,0 +1,510 @@
+From cb6fe5517afba40ef603a4a097bde6cf98575b67 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 06:02:18 -0300
+Subject: [PATCH 098/104] Export: DSF do Dreamcast (driver ARM7 do registro de
+ escritas no AICA, tique pelo timer A)
+
+---
+ CMakeLists.txt               |   1 +
+ src/engine/export.cpp        |   4 +
+ src/engine/export.h          |   1 +
+ src/engine/export/dsf.cpp    | 196 +++++++++++++++++++++++++++++++++++
+ src/engine/export/dsf.h      |  26 +++++
+ src/engine/export/dsfdrv.inc |  32 ++++++
+ src/engine/export/dsfdrv.s   | 138 ++++++++++++++++++++++++
+ src/engine/exportDef.cpp     |  13 +++
+ 8 files changed, 411 insertions(+)
+ create mode 100644 src/engine/export/dsf.cpp
+ create mode 100644 src/engine/export/dsf.h
+ create mode 100644 src/engine/export/dsfdrv.inc
+ create mode 100644 src/engine/export/dsfdrv.s
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 88d7a83..0c5cd3d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -971,6 +971,7 @@ src/engine/export/nsf.cpp
+ src/engine/export/spc.cpp
+ src/engine/export/psf.cpp
+ src/engine/export/ssf.cpp
++src/engine/export/dsf.cpp
+ src/engine/export/gsf.cpp
+ src/engine/export/nds2sf.cpp
+ src/engine/export/gbs.cpp
+diff --git a/src/engine/export.cpp b/src/engine/export.cpp
+index 87602a6..94445bf 100644
+--- a/src/engine/export.cpp
++++ b/src/engine/export.cpp
+@@ -29,6 +29,7 @@
+ #include "export/spc.h"
+ #include "export/psf.h"
+ #include "export/ssf.h"
++#include "export/dsf.h"
+ #include "export/gsf.h"
+ #include "export/nds2sf.h"
+ #include "export/gbs.h"
+@@ -79,6 +80,9 @@ DivROMExport* DivEngine::buildROM(DivROMExportOptions sys) {
+     case DIV_ROM_SSF:
+       exporter=new DivExportSSF;
+       break;
++    case DIV_ROM_DSF:
++      exporter=new DivExportDSF;
++      break;
+     case DIV_ROM_GBS:
+       exporter=new DivExportGBS;
+       break;
+diff --git a/src/engine/export.h b/src/engine/export.h
+index 6c4d910..a305635 100644
+--- a/src/engine/export.h
++++ b/src/engine/export.h
+@@ -53,6 +53,7 @@ enum DivROMExportOptions {
+   DIV_ROM_2SF,
+   DIV_ROM_MIDI, // RG: arquivo MIDI (qualquer música)
+   DIV_ROM_SSF, // RG: Sega Saturn
++  DIV_ROM_DSF, // RG: Sega Dreamcast
+ 
+   DIV_ROM_MAX
+ };
+diff --git a/src/engine/export/dsf.cpp b/src/engine/export/dsf.cpp
+new file mode 100644
+index 0000000..704b0f5
+--- /dev/null
++++ b/src/engine/export/dsf.cpp
+@@ -0,0 +1,196 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++// Registro Gamer: DSF export (Sega Dreamcast AICA).
++// the DSF holds the ARM7's view of the 2MB of sound RAM: the player (dsfdrv.s) from 0, the samples from 10000h
++// (little endian, as the ARM sees them) and the command log right after them. a tick is counted in 44100Hz
++// samples by the AICA's timer A (the ARM polls it, no interrupts).
++//
++// log format (the same as the SSF's, with the AICA's registers every 4 bytes):
++// - $00-$0B ii hh ll: write hh:ll to AICA register 800000h+((cmd<<8)|ii)*4
++// - $E0 a0 a1 a2 nl nh: play nh:nl bytes of log found at a2:a1:a0, then come back
++// - $F0-$FD: end of tick, then wait cmd-$F0 more ticks
++// - $FE nn: end of tick, then wait nn more ticks
++// - $FF: jump to the loop point (or stop if the song ends)
++
++#include "dsf.h"
++#include "../engine.h"
++#include "../ta-log.h"
++#include "../platform/aica.h"
++#include <fmt/printf.h>
++#include <zlib.h>
++#include <map>
++#include <math.h>
++
++#include "dsfdrv.inc"
++
++typedef std::vector<unsigned char> Tok;
++
++static void dsfPutWait(std::vector<Tok>& s, int frames) {
++  while (frames>0) {
++    int k=frames-1;
++    if (k>255) k=255;
++    if (k<=13) {
++      s.push_back(Tok(1,(unsigned char)(0xf0+k)));
++    } else {
++      Tok t;
++      t.push_back(0xfe);
++      t.push_back(k);
++      s.push_back(t);
++    }
++    frames-=k+1;
++  }
++}
++
++static void dsfPut32LE(std::vector<unsigned char>& v, size_t at, unsigned int x) {
++  v[at]=x&0xff;
++  v[at+1]=(x>>8)&0xff;
++  v[at+2]=(x>>16)&0xff;
++  v[at+3]=(x>>24)&0xff;
++}
++
++static String dsfTimeStr(double secs) {
++  int s=(int)(secs+0.999);
++  return fmt::sprintf("%d:%02d",s/60,s%60);
++}
++
++void DivExportDSF::run() {
++  int sysA=-1;
++  for (int i=0; i<e->song.systemLen; i++) {
++    if (e->song.system[i]==DIV_SYSTEM_AICA && sysA<0) {
++      sysA=i;
++    } else {
++      logAppendf("WARNING: chip %d (%s) is not part of the Dreamcast sound; ignored",i,e->getSystemName(e->song.system[i]));
++    }
++  }
++  if (sysA<0) {
++    fail(_("no Sega Dreamcast AICA in this song"));
++    return;
++  }
++  std::vector<int> sys;
++  sys.push_back(sysA);
++  if (!capture(sys)) {
++    fail("aborted");
++    return;
++  }
++  progress[0].amount=0.5f;
++  logAppend("packing the register log...");
++
++  // commands
++  std::vector<Tok> tok;
++  int loopTok=-1, pending=0;
++  std::map<unsigned int,unsigned int> last;
++  for (size_t t=0; t<ticks.size(); t++) {
++    if ((int)t==loopTick) {
++      dsfPutWait(tok,pending);
++      pending=0;
++      loopTok=(int)tok.size();
++      last.clear();
++    }
++    std::vector<Tok> f;
++    for (RGWrite& w: ticks[t]) {
++      if (w.addr>=0x3000) continue;
++      unsigned int idx=w.addr>>2;
++      // key on/off (KYONEX) always goes: writing the same value again is an action
++      bool always=(w.addr<0x2000 && (w.addr&0x7c)==0 && (w.val&0x8000));
++      std::map<unsigned int,unsigned int>::iterator it=last.find(idx);
++      if (!always && it!=last.end() && it->second==(w.val&0xffff)) continue;
++      last[idx]=w.val&0xffff;
++      Tok c;
++      c.push_back(idx>>8);
++      c.push_back(idx&0xff);
++      c.push_back((w.val>>8)&0xff);
++      c.push_back(w.val&0xff);
++      f.push_back(c);
++    }
++    if (!f.empty()) {
++      dsfPutWait(tok,pending);
++      pending=0;
++      tok.insert(tok.end(),f.begin(),f.end());
++    }
++    pending++;
++  }
++  dsfPutWait(tok,pending);
++  tok.push_back(Tok(1,0xff));
++
++  // sound RAM: the player, then the samples from 10000h (as the Tracker's AICA placed them)
++  size_t smpLen=0;
++  const unsigned char* smpMem=sampleMem(sysA,0,smpLen);
++  std::vector<unsigned char> ram(AICA_SAMPLES,0);
++  memcpy(ram.data(),dsfDriver,sizeof(dsfDriver));
++  if (smpMem!=NULL && smpLen>AICA_SAMPLES) {
++    ram.insert(ram.end(),smpMem+AICA_SAMPLES,smpMem+smpLen);
++  }
++  while (ram.size()&3) ram.push_back(0);
++  unsigned int logAddr=ram.size();
++
++  progress[0].amount=0.6f;
++  int loopOut=-1;
++  std::vector<unsigned char> log=pack(tok,loopTok,logAddr,8,loopOut,3);
++  ram.insert(ram.end(),log.begin(),log.end());
++  logAppendf("samples: %d bytes; log: %d commands -> %d bytes",(int)(logAddr-AICA_SAMPLES),(int)tok.size(),(int)log.size());
++
++  if (ram.size()>AICA_RAM) {
++    fail(fmt::sprintf(_("the song does not fit in the Dreamcast's 2MB of sound RAM (%d KB)"),(int)(ram.size()/1024)));
++    return;
++  }
++  dsfPut32LE(ram,0x40,logAddr);
++  dsfPut32LE(ram,0x44,(loopOut>=0)?(logAddr+loopOut):0);
++  dsfPut32LE(ram,0x48,(unsigned int)(44100.0*65536.0/tickRate+0.5));
++
++  // program: load address (little-endian), then the RAM image
++  std::vector<unsigned char> exe(4,0);
++  exe.insert(exe.end(),ram.begin(),ram.end());
++
++  // PSF (version 12h: Dreamcast)
++  progress[0].amount=0.8f;
++  uLongf zLen=compressBound(exe.size());
++  std::vector<unsigned char> z(zLen);
++  if (compress2(z.data(),&zLen,exe.data(),exe.size(),9)!=Z_OK) {
++    fail("could not compress the program");
++    return;
++  }
++  z.resize(zLen);
++  unsigned int crc=crc32(0L,z.data(),z.size());
++
++  double secs=(double)ticks.size()/tickRate;
++  if (loopOut>=0 && loopTick>=0) secs+=(double)(ticks.size()-loopTick)/tickRate;
++
++  SafeWriter* w=new SafeWriter;
++  w->init();
++  w->write("PSF\x12",4);
++  w->writeI(0);
++  w->writeI(z.size());
++  w->writeI(crc);
++  w->write(z.data(),z.size());
++  String tags="[TAG]";
++  if (!e->song.name.empty()) tags+="title="+e->song.name+"\n";
++  if (!e->song.author.empty()) tags+="artist="+e->song.author+"\n";
++  if (!e->song.category.empty()) tags+="game="+e->song.category+"\n";
++  tags+="length="+dsfTimeStr(secs)+"\n";
++  tags+=(loopOut>=0)?"fade=10\n":"fade=0\n";
++  tags+="utf8=1\n";
++  tags+="dsfby=Registro Gamer Tracker (Furnace)\n";
++  tags+=fmt::sprintf("rgtick=%.4f\n",tickRate);
++  w->writeText(tags);
++
++  output.push_back(DivROMExportOutput("export.dsf",w));
++  progress[0].amount=1.0f;
++  logAppend("finished!");
++  running=false;
++}
+diff --git a/src/engine/export/dsf.h b/src/engine/export/dsf.h
+new file mode 100644
+index 0000000..92b9988
+--- /dev/null
++++ b/src/engine/export/dsf.h
+@@ -0,0 +1,26 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++
++#include "rgexport.h"
++
++class DivExportDSF: public DivExportRG {
++  void run();
++  public:
++    ~DivExportDSF() {}
++};
+diff --git a/src/engine/export/dsfdrv.inc b/src/engine/export/dsfdrv.inc
+new file mode 100644
+index 0000000..9f84283
+--- /dev/null
++++ b/src/engine/export/dsfdrv.inc
+@@ -0,0 +1,32 @@
++// gerado por dsfdrv.s (scripts/rg-mkdrv-arm.sh dsfdrv.s 0 ...); ARM7 do Dreamcast em 0; cabeçalho em +40h: registro, repetição, amostras por tique (16.16); não editar à mão
++static const unsigned char dsfDriver[456]={
++  0x16, 0x00, 0x00, 0xea, 0x6d, 0x00, 0x00, 0xea, 0x6c, 0x00, 0x00, 0xea, 0x6b, 0x00, 0x00, 0xea,
++  0x6a, 0x00, 0x00, 0xea, 0x69, 0x00, 0x00, 0xea, 0x68, 0x00, 0x00, 0xea, 0x67, 0x00, 0x00, 0xea,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xdf, 0x02, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x0f, 0xda, 0xa0, 0xe3, 0x02, 0x45, 0xa0, 0xe3, 0x0a, 0x9b, 0x84, 0xe2, 0x00, 0x00, 0xa0, 0xe3,
++  0x9c, 0x00, 0x89, 0xe5, 0x90, 0x00, 0x89, 0xe5, 0x44, 0x01, 0x9f, 0xe5, 0xa4, 0x00, 0x89, 0xe5,
++  0x00, 0x70, 0xa0, 0xe3, 0x44, 0x80, 0x1f, 0xe5, 0x50, 0x50, 0x1f, 0xe5, 0x00, 0x60, 0xe0, 0xe3,
++  0x06, 0x00, 0x55, 0xe1, 0x01, 0x00, 0x00, 0x1a, 0x60, 0x00, 0xbd, 0xe8, 0xfb, 0xff, 0xff, 0xea,
++  0x01, 0x00, 0xd5, 0xe4, 0xe0, 0x00, 0x50, 0xe3, 0x0a, 0x00, 0x00, 0x3a, 0x11, 0x00, 0x00, 0x0a,
++  0xfe, 0x00, 0x50, 0xe3, 0x04, 0x00, 0x00, 0x0a, 0x39, 0x00, 0x00, 0x8a, 0xf0, 0x00, 0x50, 0xe3,
++  0xf2, 0xff, 0xff, 0x3a, 0xef, 0x00, 0x40, 0xe2, 0x17, 0x00, 0x00, 0xea, 0x01, 0x00, 0xd5, 0xe4,
++  0x01, 0x00, 0x80, 0xe2, 0x14, 0x00, 0x00, 0xea, 0x01, 0x10, 0xd5, 0xe4, 0x00, 0x04, 0x81, 0xe1,
++  0x01, 0x10, 0xd5, 0xe4, 0x01, 0x20, 0xd5, 0xe4, 0x01, 0x14, 0x82, 0xe1, 0x00, 0x01, 0x84, 0xe0,
++  0x00, 0x10, 0x80, 0xe5, 0xe5, 0xff, 0xff, 0xea, 0x00, 0x10, 0xd5, 0xe5, 0x01, 0x20, 0xd5, 0xe5,
++  0x02, 0x14, 0x81, 0xe1, 0x02, 0x20, 0xd5, 0xe5, 0x02, 0x18, 0x81, 0xe1, 0x03, 0x20, 0xd5, 0xe5,
++  0x04, 0x30, 0xd5, 0xe5, 0x03, 0x24, 0x82, 0xe1, 0x05, 0x50, 0x85, 0xe2, 0x60, 0x00, 0x2d, 0xe9,
++  0x01, 0x50, 0xa0, 0xe1, 0x02, 0x60, 0x81, 0xe0, 0xd8, 0xff, 0xff, 0xea, 0x00, 0x20, 0xa0, 0xe3,
++  0x08, 0x70, 0x87, 0xe0, 0x27, 0x28, 0x82, 0xe0, 0x07, 0x78, 0xa0, 0xe1, 0x27, 0x78, 0xa0, 0xe1,
++  0x01, 0x00, 0x50, 0xe2, 0xf9, 0xff, 0xff, 0x1a, 0x00, 0x00, 0x52, 0xe3, 0xcf, 0xff, 0xff, 0x0a,
++  0x90, 0x30, 0x99, 0xe5, 0xff, 0x30, 0x03, 0xe2, 0x01, 0x0c, 0x52, 0xe3, 0x01, 0x0c, 0xa0, 0x83,
++  0x02, 0x00, 0xa0, 0x91, 0x00, 0x20, 0x42, 0xe0, 0x01, 0x0c, 0x60, 0xe2, 0x03, 0x00, 0x80, 0xe0,
++  0xff, 0x00, 0x50, 0xe3, 0xff, 0x00, 0xa0, 0x83, 0x40, 0x30, 0xa0, 0xe3, 0xa4, 0x30, 0x89, 0xe5,
++  0x90, 0x00, 0x89, 0xe5, 0xa0, 0x30, 0x99, 0xe5, 0x40, 0x00, 0x13, 0xe3, 0xfc, 0xff, 0xff, 0x0a,
++  0x00, 0x00, 0x52, 0xe3, 0xbd, 0xff, 0xff, 0x0a, 0x90, 0x30, 0x99, 0xe5, 0xff, 0x30, 0x03, 0xe2,
++  0xec, 0xff, 0xff, 0xea, 0x68, 0x01, 0x1f, 0xe5, 0x00, 0x00, 0x50, 0xe3, 0x03, 0x00, 0x00, 0x0a,
++  0x00, 0x50, 0xa0, 0xe1, 0x00, 0x60, 0xe0, 0xe3, 0x0f, 0xda, 0xa0, 0xe3, 0xb3, 0xff, 0xff, 0xea,
++  0xfe, 0xff, 0xff, 0xea, 0xff, 0x07, 0x00, 0x00,
++};
+diff --git a/src/engine/export/dsfdrv.s b/src/engine/export/dsfdrv.s
+new file mode 100644
+index 0000000..892b247
+--- /dev/null
++++ b/src/engine/export/dsfdrv.s
+@@ -0,0 +1,138 @@
++@ driver DSF do Tracker do Registro Gamer (ARM7 do som do Dreamcast)
++@ lê o registro de comandos (bytes) e escreve nos registradores do AICA ($800000 para o ARM); o tique é contado em
++@ amostras de 44100 Hz com o timer A do AICA, sem interrupção: o ARM espera olhando o bit do timer A em SCIPD. cada
++@ espera conta a partir do fim da anterior (o contador do timer diz quanto já passou), então não acumula atraso; a
++@ fração de amostra de cada tique fica num acumulador 16.16.
++@ comandos (como os do SSF):
++@   $00-$0B ii hh ll   escreve hh:ll no registrador $800000 + ((cmd<<8)|ii)*4
++@   $E0 a0 a1 a2 nl nh toca nh:nl bytes de comandos que estão em a2:a1:a0 e volta (pode aninhar)
++@   $F0-$FD            fim do tique, e espera mais cmd-$F0 tiques
++@   $FE nn             fim do tique, e espera mais nn tiques
++@   $FF                volta ao ponto de loop (ou para, se não tiver)
++@ cabeçalho em $40: endereço do registro, endereço do loop (0 = sem loop), amostras por tique (16.16)
++@ (o ARM7DI do Dreamcast é ARMv3: sem LDRH/STRH; os registradores do AICA são lidos e escritos em 32 bits)
++@ montar: sh scripts/rg-mkdrv-arm.sh src/engine/export/dsfdrv.s 0 dsfDriver src/engine/export/dsfdrv.inc "..."
++  .syntax unified
++  .arm
++  .global _start
++  .text
++_start:
++  b start
++  b halt
++  b halt
++  b halt
++  b halt
++  b halt
++  b halt
++  b halt
++  .space 0x40-(.-_start)
++hdr_log:  .word 0
++hdr_loop: .word 0
++hdr_spt:  .word 0x02DF0000
++  .space 0x60-(.-_start)
++@ r4 = registradores do AICA, r9 = registradores comuns ($802800), r5 = comando, r6 = fim do trecho chamado
++@ ($FFFFFFFF fora de chamada), r7 = acumulador da fração de amostra, r8 = amostras por tique (16.16)
++start:
++  mov sp, #0xF000
++  mov r4, #0x800000
++  add r9, r4, #0x2800
++  mov r0, #0
++  str r0, [r9, #0x9C]      @ SCIEB: sem interrupções
++  str r0, [r9, #0x90]      @ timer A: escala 1 amostra, contador 0
++  ldr r0, =0x7FF
++  str r0, [r9, #0xA4]      @ SCIRE: limpa o que estiver pendente
++  mov r7, #0
++  ldr r8, hdr_spt
++  ldr r5, hdr_log
++  mvn r6, #0
++cmd:
++  cmp r5, r6
++  bne fetch
++  pop {r5, r6}
++  b cmd
++fetch:
++  ldrb r0, [r5], #1
++  cmp r0, #0xE0
++  blo reg
++  beq call
++  cmp r0, #0xFE
++  beq waitn
++  bhi doloop
++  cmp r0, #0xF0
++  blo cmd
++  sub r0, r0, #0xEF
++  b ticks
++waitn:
++  ldrb r0, [r5], #1
++  add r0, r0, #1
++  b ticks
++reg:
++  ldrb r1, [r5], #1
++  orr r0, r1, r0, lsl #8
++  ldrb r1, [r5], #1
++  ldrb r2, [r5], #1
++  orr r1, r2, r1, lsl #8
++  add r0, r4, r0, lsl #2
++  str r1, [r0]
++  b cmd
++call:
++  ldrb r1, [r5]
++  ldrb r2, [r5, #1]
++  orr r1, r1, r2, lsl #8
++  ldrb r2, [r5, #2]
++  orr r1, r1, r2, lsl #16
++  ldrb r2, [r5, #3]
++  ldrb r3, [r5, #4]
++  orr r2, r2, r3, lsl #8
++  add r5, r5, #5
++  push {r5, r6}
++  mov r5, r1
++  add r6, r1, r2
++  b cmd
++@ r0 = tiques a esperar: soma as amostras de cada tique
++ticks:
++  mov r2, #0
++tl:
++  add r7, r7, r8
++  add r2, r2, r7, lsr #16
++  lsl r7, r7, #16
++  lsr r7, r7, #16
++  subs r0, r0, #1
++  bne tl
++  cmp r2, #0
++  beq cmd
++@ espera r2 amostras contadas do fim da espera anterior (quando o timer passou de $FF: o contador diz quanto já passou)
++  ldr r3, [r9, #0x90]
++  and r3, r3, #0xFF
++wl:
++  cmp r2, #256
++  movhi r0, #256
++  movls r0, r2
++  sub r2, r2, r0
++  rsb r0, r0, #256
++  add r0, r0, r3
++  cmp r0, #255
++  movhi r0, #255
++  mov r3, #0x40
++  str r3, [r9, #0xA4]      @ SCIRE: limpa o timer A
++  str r0, [r9, #0x90]
++poll:
++  ldr r3, [r9, #0xA0]       @ SCIPD
++  tst r3, #0x40
++  beq poll
++  cmp r2, #0
++  beq cmd
++  ldr r3, [r9, #0x90]
++  and r3, r3, #0xFF
++  b wl
++doloop:
++  ldr r0, hdr_loop
++  cmp r0, #0
++  beq halt
++  mov r5, r0
++  mvn r6, #0
++  mov sp, #0xF000
++  b cmd
++halt:
++  b halt
++  .ltorg
+diff --git a/src/engine/exportDef.cpp b/src/engine/exportDef.cpp
+index 51b2cfe..a6e2f05 100644
+--- a/src/engine/exportDef.cpp
++++ b/src/engine/exportDef.cpp
+@@ -184,6 +184,19 @@ void DivEngine::registerROMExports() {
+     false, DIV_REQPOL_LAX
+   );
+ 
++  romExportDefs[DIV_ROM_DSF]=new DivROMExportDef(
++    "Sega Dreamcast DSF", "Registro Gamer",
++    "DSF (Dreamcast Sound Format) export.\n"
++    "plays on any DSF player (Highly Theoretical, foobar2000, the blog's Chiptune Player, etc.).\n"
++    "the ARM7 player, the samples and the song share the 2MB of sound RAM.\n"
++    "register dump-based (the song is recorded tick by tick and compressed).",
++    "DSF files", ".dsf",
++    {
++      DIV_SYSTEM_AICA
++    },
++    false, DIV_REQPOL_LAX
++  );
++
+   romExportDefs[DIV_ROM_SSF]=new DivROMExportDef(
+     "Sega Saturn SSF", "Registro Gamer",
+     "SSF (Saturn Sound Format) export.\n"
+-- 
+2.43.0
+

@@ -1,0 +1,848 @@
+From cd4091d156ad449f943746ee22e43553fd435c47 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 06:14:38 -0300
+Subject: [PATCH 099/104] Export: WSR do WonderSwan (driver V30MZ: registro,
+ PCM do canal 2 pela interrupcao de HBlank); WonderSwan: eventos de PCM na
+ ordem certa e parada do PCM ao trocar para onda (o VGM tambem perdia o inicio
+ dos samples)
+
+---
+ CMakeLists.txt               |   1 +
+ scripts/rg-nasminc.py        |  21 +++
+ src/engine/export.cpp        |   4 +
+ src/engine/export.h          |   1 +
+ src/engine/export/wsr.cpp    | 242 ++++++++++++++++++++++++
+ src/engine/export/wsr.h      |  26 +++
+ src/engine/export/wsrdrv.asm | 346 +++++++++++++++++++++++++++++++++++
+ src/engine/export/wsrdrv.inc |  53 ++++++
+ src/engine/exportDef.cpp     |  13 ++
+ src/engine/platform/swan.cpp |   6 +-
+ 10 files changed, 712 insertions(+), 1 deletion(-)
+ create mode 100644 scripts/rg-nasminc.py
+ create mode 100644 src/engine/export/wsr.cpp
+ create mode 100644 src/engine/export/wsr.h
+ create mode 100644 src/engine/export/wsrdrv.asm
+ create mode 100644 src/engine/export/wsrdrv.inc
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0c5cd3d..da644b4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -972,6 +972,7 @@ src/engine/export/spc.cpp
+ src/engine/export/psf.cpp
+ src/engine/export/ssf.cpp
+ src/engine/export/dsf.cpp
++src/engine/export/wsr.cpp
+ src/engine/export/gsf.cpp
+ src/engine/export/nds2sf.cpp
+ src/engine/export/gbs.cpp
+diff --git a/scripts/rg-nasminc.py b/scripts/rg-nasminc.py
+new file mode 100644
+index 0000000..1db6b1f
+--- /dev/null
++++ b/scripts/rg-nasminc.py
+@@ -0,0 +1,21 @@
++# monta um driver x86 de 16 bits (nasm) e gera o .inc com os bytes e os rótulos hdr_* (cabeçalho que o exportador preenche)
++# uso: python3 scripts/rg-nasminc.py src/engine/export/wsrdrv.asm wsrDriver "comentário"
++import subprocess,tempfile,os,re,sys
++src,name=sys.argv[1],sys.argv[2]
++t=tempfile.mkdtemp()
++r=subprocess.run(['nasm','-f','bin',src,'-o',t+'/a.bin','-l',t+'/a.lst'],capture_output=True,text=True)
++if r.returncode: sys.stderr.write(r.stderr); sys.exit(1)
++code=open(t+'/a.bin','rb').read()
++labs={}
++for l in open(t+'/a.lst'):
++  m=re.match(r'\s*\d+\s+([0-9A-F]{8})\s+[0-9A-F]*\s+(hdr_\w+):',l)
++  if m: labs[m.group(2)[4:].upper()]=int(m.group(1),16)
++out=os.path.splitext(src)[0]+'.inc'
++with open(out,'w') as f:
++  f.write('// gerado por %s (nasm, scripts/rg-nasminc.py); não editar à mão\n'%os.path.basename(src))
++  if len(sys.argv)>3: f.write('// '+sys.argv[3]+'\n')
++  for k in sorted(labs): f.write('#define %s_%s 0x%04x\n'%(name.upper(),k,labs[k]))
++  f.write('static const unsigned char %s[%d]={\n'%(name,len(code)))
++  for i in range(0,len(code),16): f.write('  '+', '.join('0x%02x'%b for b in code[i:i+16])+',\n')
++  f.write('};\n')
++print(out,len(code),'bytes',labs)
+diff --git a/src/engine/export.cpp b/src/engine/export.cpp
+index 94445bf..13a13c4 100644
+--- a/src/engine/export.cpp
++++ b/src/engine/export.cpp
+@@ -30,6 +30,7 @@
+ #include "export/psf.h"
+ #include "export/ssf.h"
+ #include "export/dsf.h"
++#include "export/wsr.h"
+ #include "export/gsf.h"
+ #include "export/nds2sf.h"
+ #include "export/gbs.h"
+@@ -83,6 +84,9 @@ DivROMExport* DivEngine::buildROM(DivROMExportOptions sys) {
+     case DIV_ROM_DSF:
+       exporter=new DivExportDSF;
+       break;
++    case DIV_ROM_WSR:
++      exporter=new DivExportWSR;
++      break;
+     case DIV_ROM_GBS:
+       exporter=new DivExportGBS;
+       break;
+diff --git a/src/engine/export.h b/src/engine/export.h
+index a305635..a9b4b20 100644
+--- a/src/engine/export.h
++++ b/src/engine/export.h
+@@ -54,6 +54,7 @@ enum DivROMExportOptions {
+   DIV_ROM_MIDI, // RG: arquivo MIDI (qualquer música)
+   DIV_ROM_SSF, // RG: Sega Saturn
+   DIV_ROM_DSF, // RG: Sega Dreamcast
++  DIV_ROM_WSR, // RG: WonderSwan
+ 
+   DIV_ROM_MAX
+ };
+diff --git a/src/engine/export/wsr.cpp b/src/engine/export/wsr.cpp
+new file mode 100644
+index 0000000..e9dc115
+--- /dev/null
++++ b/src/engine/export/wsr.cpp
+@@ -0,0 +1,242 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++// Registro Gamer: WSR export (WonderSwan).
++// the WSR is a WonderSwan ROM with a 32-byte footer ("WSRF"): the player (wsrdrv.asm, V30MZ) goes at the end, just
++// before the footer, and the reset vector in the footer jumps to it. the samples of the PCM channel (8 bits) and
++// the command log fill the ROM from its start. the HBlank timer interrupt (12000Hz) counts the ticks and plays the
++// PCM; the command format is described in wsrdrv.asm.
++
++#include "wsr.h"
++#include "../engine.h"
++#include "../ta-log.h"
++#include <fmt/printf.h>
++#include <map>
++#include <math.h>
++
++#include "wsrdrv.inc"
++
++#define WSR_LINES 12000.0
++
++typedef std::vector<unsigned char> Tok;
++
++static void wsrPutWait(std::vector<Tok>& s, int frames) {
++  while (frames>0) {
++    int k=frames-1;
++    if (k>255) k=255;
++    if (k<=13) {
++      s.push_back(Tok(1,(unsigned char)(0xf0+k)));
++    } else {
++      Tok t;
++      t.push_back(0xfe);
++      t.push_back(k);
++      s.push_back(t);
++    }
++    frames-=k+1;
++  }
++}
++
++static void put3(Tok& t, unsigned int x) {
++  t.push_back(x&0xff);
++  t.push_back((x>>8)&0xff);
++  t.push_back((x>>16)&0xff);
++}
++
++void DivExportWSR::run() {
++  int sysW=-1;
++  for (int i=0; i<e->song.systemLen; i++) {
++    if (e->song.system[i]==DIV_SYSTEM_SWAN && sysW<0) {
++      sysW=i;
++    } else {
++      logAppendf("WARNING: chip %d (%s) is not part of the WonderSwan sound; ignored",i,e->getSystemName(e->song.system[i]));
++    }
++  }
++  if (sysW<0) {
++    fail(_("no WonderSwan in this song"));
++    return;
++  }
++  std::vector<int> sys;
++  sys.push_back(sysW);
++  if (!capture(sys)) {
++    fail("aborted");
++    return;
++  }
++  progress[0].amount=0.5f;
++  logAppend("packing the register log...");
++
++  // samples of the PCM channel (in the order they play), 8 bits unsigned as the voice port takes them
++  std::map<int,int> smpId;
++  std::vector<int> smpOrder;
++  for (std::vector<RGWrite>& tw: ticks) {
++    for (RGWrite& w: tw) {
++      if (w.addr!=0xffff0000) continue;
++      int si=(int)w.val;
++      DivSample* s=e->getSample(si);
++      if (si<0 || si>=e->song.sampleLen || s==NULL || s->samples<1 || s->data8==NULL) continue;
++      if (!smpId.count(si)) {
++        smpId[si]=smpOrder.size();
++        smpOrder.push_back(si);
++      }
++    }
++  }
++  std::vector<unsigned char> smpData;
++  std::vector<unsigned int> smpOff, smpLen, smpLoop, smpLoopLen;
++  for (int si: smpOrder) {
++    DivSample* s=e->getSample(si);
++    unsigned int n=s->samples, ls=0, ll=0;
++    if (s->isLoopable() && s->loopEnd>0 && s->loopEnd<=(int)s->samples && s->loopStart<s->loopEnd) {
++      n=s->loopEnd;
++      ls=s->loopStart;
++      ll=s->loopEnd-s->loopStart;
++    }
++    smpOff.push_back(smpData.size());
++    smpLen.push_back(n);
++    smpLoop.push_back(ls);
++    smpLoopLen.push_back(ll);
++    for (unsigned int i=0; i<n; i++) smpData.push_back((unsigned char)(s->data8[i]+0x80));
++  }
++
++  // the log: sample addresses depend on where the ROM starts, so it is built once the ROM size is known
++  auto buildLog=[&](unsigned int smpBase, int& loopTok) -> std::vector<Tok> {
++    std::vector<Tok> tok;
++    int pending=0;
++    loopTok=-1;
++    std::map<unsigned int,unsigned int> last;
++    int lastStep=-1;
++    for (size_t t=0; t<ticks.size(); t++) {
++      if ((int)t==loopTick) {
++        wsrPutWait(tok,pending);
++        pending=0;
++        loopTok=(int)tok.size();
++        last.clear();
++        lastStep=-1;
++      }
++      std::vector<Tok> f;
++      for (RGWrite& w: ticks[t]) {
++        Tok c;
++        if (w.addr==0xffff0000) {
++          std::map<int,int>::iterator it=smpId.find((int)w.val);
++          if (it==smpId.end()) continue;
++          int k=it->second;
++          c.push_back(0x80);
++          put3(c,smpBase+smpOff[k]);
++          put3(c,smpLen[k]);
++          put3(c,smpBase+smpOff[k]+smpLoop[k]);
++          put3(c,smpLoopLen[k]);
++        } else if (w.addr==0xffff0001) {
++          int step=(int)((double)w.val*65536.0/WSR_LINES+0.5);
++          if (step>0xffffff) step=0xffffff;
++          if (step==lastStep) continue;
++          lastStep=step;
++          c.push_back(0x81);
++          put3(c,step);
++        } else if (w.addr==0xffff0002) {
++          c.push_back(0x82);
++        } else if (w.addr<0x80) {
++          // frequencies, volumes and the wave RAM: writing the same value again does nothing
++          bool dedup=(w.addr<0x0a || w.addr>=0x40);
++          if (dedup) {
++            std::map<unsigned int,unsigned int>::iterator it=last.find(w.addr);
++            if (it!=last.end() && it->second==(w.val&0xff)) continue;
++            last[w.addr]=w.val&0xff;
++          }
++          c.push_back(w.addr);
++          c.push_back(w.val&0xff);
++        } else {
++          continue;
++        }
++        f.push_back(c);
++      }
++      if (!f.empty()) {
++        wsrPutWait(tok,pending);
++        pending=0;
++        tok.insert(tok.end(),f.begin(),f.end());
++      }
++      pending++;
++    }
++    wsrPutWait(tok,pending);
++    tok.push_back(Tok(1,0xff));
++    return tok;
++  };
++
++  // ROM size: the smallest that holds samples + log + player + footer (64KB to 512KB)
++  progress[0].amount=0.6f;
++  int loopTok=-1, loopOut=-1;
++  std::vector<Tok> tok=buildLog(0,loopTok);
++  std::vector<unsigned char> log=pack(tok,loopTok,0,8,loopOut,3);
++  size_t drvRoom=((sizeof(wsrDriver)+0x20+15)&~15)+16;
++  size_t need=smpData.size()+log.size()+drvRoom;
++  unsigned int romSize=0x10000;
++  while (romSize<need && romSize<0x80000) romSize<<=1;
++  if (romSize<need) {
++    fail(fmt::sprintf(_("the song does not fit in a 512KB WonderSwan ROM (%d KB)"),(int)(need/1024)));
++    return;
++  }
++  unsigned int romBase=0x100000-romSize;
++  unsigned int logAddr=romBase+smpData.size();
++  tok=buildLog(romBase,loopTok);
++  log=pack(tok,loopTok,logAddr,8,loopOut,3);
++  logAppendf("samples: %d bytes; log: %d commands -> %d bytes; ROM: %d KB",(int)smpData.size(),(int)tok.size(),(int)log.size(),(int)(romSize/1024));
++
++  std::vector<unsigned char> rom(romSize,0xff);
++  memcpy(rom.data(),smpData.data(),smpData.size());
++  memcpy(rom.data()+smpData.size(),log.data(),log.size());
++  // player: at the end, below the footer, at a 16-byte boundary (CS = address/16, IP = 0)
++  unsigned int drvAddr=(0xfffe0-sizeof(wsrDriver))&~15;
++  if (romBase+smpData.size()+log.size()>drvAddr) {
++    fail("internal error: the log runs into the player");
++    return;
++  }
++  unsigned int drvOff=drvAddr-romBase;
++  memcpy(rom.data()+drvOff,wsrDriver,sizeof(wsrDriver));
++  auto put3at=[&](unsigned int at, unsigned int x) {
++    rom[at]=x&0xff;
++    rom[at+1]=(x>>8)&0xff;
++    rom[at+2]=(x>>16)&0xff;
++  };
++  put3at(drvOff+WSRDRIVER_LOG,logAddr);
++  put3at(drvOff+WSRDRIVER_LOOP,(loopOut>=0)?(logAddr+loopOut):0);
++  unsigned int lpt=(unsigned int)(WSR_LINES*65536.0/tickRate+0.5);
++  rom[drvOff+WSRDRIVER_LPT]=lpt&0xff;
++  rom[drvOff+WSRDRIVER_LPT+1]=(lpt>>8)&0xff;
++  rom[drvOff+WSRDRIVER_LPT+2]=(lpt>>16)&0xff;
++  rom[drvOff+WSRDRIVER_LPT+3]=(lpt>>24)&0xff;
++
++  // footer: "WSRF", version, first song; then the cartridge header with the reset jump (FFFF:0000)
++  unsigned int ft=romSize-0x20;
++  memset(&rom[ft],0,0x20);
++  rom[ft]='W'; rom[ft+1]='S'; rom[ft+2]='R'; rom[ft+3]='F';
++  rom[ft+4]=1;
++  rom[ft+5]=0;
++  rom[ft+0x10]=0xea;
++  rom[ft+0x11]=0;
++  rom[ft+0x12]=0;
++  rom[ft+0x13]=(drvAddr>>4)&0xff;
++  rom[ft+0x14]=(drvAddr>>12)&0xff;
++  rom[ft+0x15]=0x00; // publisher
++  rom[ft+0x16]=0x01; // color
++  rom[ft+0x1a]=(romSize>=0x80000)?0x03:(romSize>=0x40000)?0x02:0x01;
++
++  SafeWriter* w=new SafeWriter;
++  w->init();
++  w->write(rom.data(),rom.size());
++  output.push_back(DivROMExportOutput("export.wsr",w));
++  progress[0].amount=1.0f;
++  logAppend("finished!");
++  running=false;
++}
+diff --git a/src/engine/export/wsr.h b/src/engine/export/wsr.h
+new file mode 100644
+index 0000000..d26c311
+--- /dev/null
++++ b/src/engine/export/wsr.h
+@@ -0,0 +1,26 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++
++#include "rgexport.h"
++
++class DivExportWSR: public DivExportRG {
++  void run();
++  public:
++    ~DivExportWSR() {}
++};
+diff --git a/src/engine/export/wsrdrv.asm b/src/engine/export/wsrdrv.asm
+new file mode 100644
+index 0000000..529735a
+--- /dev/null
++++ b/src/engine/export/wsrdrv.asm
+@@ -0,0 +1,346 @@
++; driver WSR do Tracker do Registro Gamer (WonderSwan, NEC V30MZ)
++; lê o registro de comandos (bytes, na ROM) e escreve nas portas de som e na RAM das ondas. a interrupção do timer
++; de HBlank (12000 Hz: uma por linha) conta os tiques (acumulador 16.16 de linhas por tique) e toca o PCM do canal 2
++; (modo voz: um byte por linha na porta 89h, andando no sample com passo 16.16, então qualquer taxa sai certa).
++; comandos:
++;   $00-$3F vv          escreve vv na porta 80h+cmd ($8F também muda a base das ondas)
++;   $40-$7F vv          escreve vv na RAM das ondas: base + cmd-$40
++;   $80 a0 a1 a2 n0 n1 n2 l0 l1 l2 m0 m1 m2   PCM: toca o sample em a2:a1:a0 (endereço linear), n amostras; loop em l
++;                       com m amostras (m=0: sem loop)
++;   $81 f0 f1 f2        PCM: passo por linha (16.16: f2 inteiro, f1:f0 fração)
++;   $82                 PCM: para
++;   $E0 a0 a1 a2 nl nh  toca nh:nl bytes de comandos que estão em a2:a1:a0 (linear) e volta (pode aninhar)
++;   $F0-$FD             fim do tique, e espera mais cmd-$F0 tiques
++;   $FE nn              fim do tique, e espera mais nn tiques
++;   $FF                 volta ao ponto de loop (ou para, se não tiver)
++; cabeçalho (em +4, o exportador preenche): registro (linear, 3 bytes), loop (3 bytes, 0 = sem), linhas por tique (16.16)
++; montar: python3 scripts/rg-nasminc.py src/engine/export/wsrdrv.asm wsrDriver "..." (o exportador põe o driver no fim da ROM, antes do rodapé, num
++; endereço múltiplo de 16; CS = endereço/16, IP = 0)
++  cpu 186
++  bits 16
++  org 0
++
++  jmp near start
++  nop
++hdr_log:  db 0,0,0
++hdr_loop: db 0,0,0
++hdr_lpt:  dd 0x00C80000
++
++; variáveis na RAM (segmento 0)
++V_TICKS  equ 0x0200   ; tiques prontos (a interrupção soma)
++V_ACC    equ 0x0202   ; acumulador de linhas (32 bits)
++V_LPT    equ 0x0206   ; linhas por tique (32 bits)
++V_PON    equ 0x020A   ; PCM tocando
++V_POFF   equ 0x020C   ; posição do PCM: offset, segmento, fração
++V_PSEG   equ 0x020E
++V_PFR    equ 0x0210
++V_STFR   equ 0x0212   ; passo: fração, inteiro
++V_STIN   equ 0x0214
++V_REM    equ 0x0216   ; amostras que faltam (32 bits)
++V_LOFF   equ 0x021A   ; loop: offset, segmento, tamanho (32 bits; 0 = sem loop)
++V_LSEG   equ 0x021C
++V_LLEN   equ 0x021E
++V_WBASE  equ 0x0222   ; base das ondas na RAM
++V_CNT    equ 0x0224   ; bytes que faltam no trecho chamado
++V_DEPTH  equ 0x0226   ; profundidade das chamadas (0 = fora)
++V_LOOPF  equ 0x0228   ; tem loop
++IVT_HB   equ (0x20+7)*4
++
++start:
++  cli
++  ; só a música 0 (AX = número da música): as outras ficam em silêncio, para o player não achar 256 cópias
++  or ax,ax
++  jz song0
++quiet:
++  jmp quiet
++song0:
++  xor ax,ax
++  mov ds,ax
++  mov es,ax
++  mov ss,ax
++  mov sp,0x2000
++  mov di,0x0200
++  mov cx,0x40
++  rep stosw
++  mov word [IVT_HB],isr
++  mov [IVT_HB+2],cs
++  mov ax,[cs:hdr_lpt]
++  mov [V_LPT],ax
++  mov ax,[cs:hdr_lpt+2]
++  mov [V_LPT+2],ax
++  mov al,0x20
++  out 0xB0,al         ; base dos vetores de interrupção
++  mov ax,1
++  out 0xA4,ax         ; timer de HBlank: a cada linha
++  mov al,0x03
++  out 0xA2,al         ; liga, repetindo
++  mov al,0xFF
++  out 0xB6,al
++  mov al,0x80
++  out 0xB2,al         ; só a interrupção do timer de HBlank
++  ; ponteiro do registro em DS:SI
++  mov bx,hdr_log
++  call linptr
++  sti
++
++cmd:
++  ; fim de um trecho chamado: volta
++  cmp word [es:V_DEPTH],0
++  je fetch
++  cmp word [es:V_CNT],0
++  jne fetch
++  pop word [es:V_CNT]
++  pop si
++  pop ds
++  dec word [es:V_DEPTH]
++  jmp cmd
++fetch:
++  call getb
++  cmp al,0x40
++  jb port
++  cmp al,0x80
++  jb wave
++  cmp al,0x80
++  je pcmon
++  cmp al,0x81
++  je pcmstep
++  cmp al,0x82
++  je pcmoff
++  cmp al,0xE0
++  je call_
++  cmp al,0xFE
++  je waitn
++  ja doloop
++  cmp al,0xF0
++  jb cmd
++  sub al,0xEF
++  xor ah,ah
++  jmp ticks
++waitn:
++  call getb
++  xor ah,ah
++  inc ax
++  jmp ticks
++port:
++  mov dl,al
++  add dl,0x80
++  xor dh,dh
++  call getb
++  out dx,al
++  cmp dl,0x8F
++  jne cmd
++  xor ah,ah
++  mov cl,6
++  shl ax,cl
++  mov [es:V_WBASE],ax
++  jmp cmd
++wave:
++  and al,0x3F
++  xor ah,ah
++  mov di,ax
++  add di,[es:V_WBASE]
++  call getb
++  mov [es:di],al
++  jmp cmd
++pcmon:
++  cli
++  mov word [es:V_PON],0
++  sti
++  call get3            ; início
++  call lin2so
++  mov [es:V_POFF],bx
++  mov [es:V_PSEG],dx
++  call get3            ; tamanho
++  mov [es:V_REM],bx
++  mov [es:V_REM+2],dx
++  call get3            ; loop
++  call lin2so
++  mov [es:V_LOFF],bx
++  mov [es:V_LSEG],dx
++  call get3
++  mov [es:V_LLEN],bx
++  mov [es:V_LLEN+2],dx
++  mov word [es:V_PFR],0
++  cli
++  mov word [es:V_PON],1
++  sti
++  jmp cmd
++pcmstep:
++  call getb
++  mov bl,al
++  call getb
++  mov bh,al            ; bx = fração
++  push bx
++  call getb
++  pop bx
++  xor ah,ah
++  cli
++  mov [es:V_STFR],bx
++  mov [es:V_STIN],ax
++  sti
++  jmp cmd
++pcmoff:
++  mov word [es:V_PON],0
++  jmp cmd
++call_:
++  call get3            ; dx:bx = endereço linear
++  push dx
++  push bx
++  call getb
++  mov cl,al
++  call getb
++  mov ch,al            ; cx = tamanho
++  pop bx
++  pop dx
++  push ds
++  push si
++  push word [es:V_CNT]
++  inc word [es:V_DEPTH]
++  mov [es:V_CNT],cx
++  call lin2so
++  mov ds,dx
++  mov si,bx
++  jmp cmd
++; ax = tiques a esperar
++ticks:
++  mov cx,ax
++tw:
++  cmp word [es:V_TICKS],0
++  je tw
++  dec word [es:V_TICKS]
++  loop tw
++  jmp cmd
++doloop:
++  mov bx,hdr_loop
++  cmp byte [cs:bx],0
++  jne dl1
++  cmp word [cs:bx+1],0
++  je halt
++dl1:
++  call linptr
++  mov word [es:V_DEPTH],0
++  mov sp,0x2000
++  jmp cmd
++halt:
++  mov word [es:V_PON],0
++hl:
++  jmp hl
++
++; lê o endereço linear de 3 bytes em CS:BX para DS:SI
++linptr:
++  mov ax,[cs:bx]
++  mov dl,[cs:bx+2]
++  xor dh,dh
++  mov bx,ax
++  call lin2so
++  mov ds,dx
++  mov si,bx
++  ret
++; dx:bx linear (20 bits) -> dx = segmento, bx = offset (0-15)
++lin2so:
++  mov ax,bx
++  mov cl,4
++  shr ax,cl
++  mov cl,12
++  shl dx,cl
++  or dx,ax
++  and bx,0x0F
++  ret
++; próximo byte do registro (DS:SI), normalizando a cada 32 KB
++getb:
++  lodsb
++  cmp word [es:V_DEPTH],0
++  je gb0
++  dec word [es:V_CNT]
++gb0:
++  test si,0x8000
++  jz gb1
++  and si,0x7FFF
++  push ax
++  mov ax,ds
++  add ax,0x800
++  mov ds,ax
++  pop ax
++gb1:
++  ret
++; 3 bytes -> dx:bx
++get3:
++  call getb
++  mov bl,al
++  call getb
++  mov bh,al
++  call getb
++  xor ah,ah
++  mov dx,ax
++  ret
++
++; interrupção do timer de HBlank (12000 Hz)
++isr:
++  push ax
++  push bx
++  push ds
++  push es
++  xor ax,ax
++  mov ds,ax
++  ; tiques: acumula 1.0 linha e conta um tique a cada "linhas por tique"
++  add word [V_ACC+2],1
++  mov ax,[V_ACC]
++  cmp ax,[V_LPT]
++  mov ax,[V_ACC+2]
++  sbb ax,[V_LPT+2]
++  jb nt
++  mov [V_ACC+2],ax
++  mov ax,[V_ACC]
++  sub ax,[V_LPT]
++  mov [V_ACC],ax
++  inc word [V_TICKS]
++nt:
++  cmp word [V_PON],0
++  je ie
++  les bx,[V_POFF]
++  mov al,[es:bx]
++  out 0x89,al
++  ; anda: fração e inteiro do passo
++  mov ax,[V_PFR]
++  add ax,[V_STFR]
++  mov [V_PFR],ax
++  mov ax,[V_STIN]
++  adc ax,0
++  add [V_POFF],ax
++  sub [V_REM],ax
++  sbb word [V_REM+2],0
++  jg pn            ; ainda falta (positivo)
++  jl pe
++  cmp word [V_REM],0
++  jne pn
++pe:
++  ; fim: volta ao loop, se tiver
++  mov ax,[V_LLEN]
++  or ax,[V_LLEN+2]
++  jz ps
++  mov ax,[V_LOFF]
++  mov [V_POFF],ax
++  mov ax,[V_LSEG]
++  mov [V_PSEG],ax
++  mov ax,[V_LLEN]
++  mov [V_REM],ax
++  mov ax,[V_LLEN+2]
++  mov [V_REM+2],ax
++  jmp ie
++ps:
++  mov word [V_PON],0
++  jmp ie
++pn:
++  ; mantém o offset abaixo de 8000h
++  test word [V_POFF],0x8000
++  jz ie
++  and word [V_POFF],0x7FFF
++  add word [V_PSEG],0x800
++ie:
++  mov al,0x80
++  out 0xB6,al
++  pop es
++  pop ds
++  pop bx
++  pop ax
++  iret
+diff --git a/src/engine/export/wsrdrv.inc b/src/engine/export/wsrdrv.inc
+new file mode 100644
+index 0000000..aedaaab
+--- /dev/null
++++ b/src/engine/export/wsrdrv.inc
+@@ -0,0 +1,53 @@
++// gerado por wsrdrv.asm (nasm, scripts/rg-nasminc.py); não editar à mão
++// V30MZ do WonderSwan; vai no fim da ROM, antes do rodapé WSRF; cabeçalho: registro, loop, linhas por tique
++#define WSRDRIVER_LOG 0x0004
++#define WSRDRIVER_LOOP 0x0007
++#define WSRDRIVER_LPT 0x000a
++static const unsigned char wsrDriver[728]={
++  0xe9, 0x0b, 0x00, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc8, 0x00, 0xfa, 0x09,
++  0xc0, 0x74, 0x02, 0xeb, 0xfe, 0x31, 0xc0, 0x8e, 0xd8, 0x8e, 0xc0, 0x8e, 0xd0, 0xbc, 0x00, 0x20,
++  0xbf, 0x00, 0x02, 0xb9, 0x40, 0x00, 0xf3, 0xab, 0xc7, 0x06, 0x9c, 0x00, 0x2a, 0x02, 0x8c, 0x0e,
++  0x9e, 0x00, 0x2e, 0xa1, 0x0a, 0x00, 0xa3, 0x06, 0x02, 0x2e, 0xa1, 0x0c, 0x00, 0xa3, 0x08, 0x02,
++  0xb0, 0x20, 0xe6, 0xb0, 0xb8, 0x01, 0x00, 0xe7, 0xa4, 0xb0, 0x03, 0xe6, 0xa2, 0xb0, 0xff, 0xe6,
++  0xb6, 0xb0, 0x80, 0xe6, 0xb2, 0xbb, 0x04, 0x00, 0xe8, 0x78, 0x01, 0xfb, 0x26, 0x83, 0x3e, 0x26,
++  0x02, 0x00, 0x74, 0x16, 0x26, 0x83, 0x3e, 0x24, 0x02, 0x00, 0x75, 0x0e, 0x26, 0x8f, 0x06, 0x24,
++  0x02, 0x5e, 0x1f, 0x26, 0xff, 0x0e, 0x26, 0x02, 0xeb, 0xe2, 0xe8, 0x79, 0x01, 0x3c, 0x40, 0x72,
++  0x3a, 0x3c, 0x80, 0x72, 0x52, 0x3c, 0x80, 0x74, 0x62, 0x3c, 0x81, 0x75, 0x03, 0xe9, 0xb1, 0x00,
++  0x3c, 0x82, 0x75, 0x03, 0xe9, 0xc9, 0x00, 0x3c, 0xe0, 0x75, 0x03, 0xe9, 0xcc, 0x00, 0x3c, 0xfe,
++  0x74, 0x10, 0x76, 0x03, 0xe9, 0x03, 0x01, 0x3c, 0xf0, 0x72, 0xb1, 0x2c, 0xef, 0x30, 0xe4, 0xe9,
++  0xe4, 0x00, 0xe8, 0x41, 0x01, 0x30, 0xe4, 0x40, 0xe9, 0xdb, 0x00, 0x88, 0xc2, 0x80, 0xc2, 0x80,
++  0x30, 0xf6, 0xe8, 0x31, 0x01, 0xee, 0x80, 0xfa, 0x8f, 0x75, 0x91, 0x30, 0xe4, 0xb1, 0x06, 0xd3,
++  0xe0, 0x26, 0xa3, 0x22, 0x02, 0xeb, 0x85, 0x24, 0x3f, 0x30, 0xe4, 0x89, 0xc7, 0x26, 0x03, 0x3e,
++  0x22, 0x02, 0xe8, 0x11, 0x01, 0x26, 0x88, 0x05, 0xe9, 0x71, 0xff, 0xfa, 0x26, 0xc7, 0x06, 0x0a,
++  0x02, 0x00, 0x00, 0xfb, 0xe8, 0x21, 0x01, 0xe8, 0xec, 0x00, 0x26, 0x89, 0x1e, 0x0c, 0x02, 0x26,
++  0x89, 0x16, 0x0e, 0x02, 0xe8, 0x11, 0x01, 0x26, 0x89, 0x1e, 0x16, 0x02, 0x26, 0x89, 0x16, 0x18,
++  0x02, 0xe8, 0x04, 0x01, 0xe8, 0xcf, 0x00, 0x26, 0x89, 0x1e, 0x1a, 0x02, 0x26, 0x89, 0x16, 0x1c,
++  0x02, 0xe8, 0xf4, 0x00, 0x26, 0x89, 0x1e, 0x1e, 0x02, 0x26, 0x89, 0x16, 0x20, 0x02, 0x26, 0xc7,
++  0x06, 0x10, 0x02, 0x00, 0x00, 0xfa, 0x26, 0xc7, 0x06, 0x0a, 0x02, 0x01, 0x00, 0xfb, 0xe9, 0x1b,
++  0xff, 0xe8, 0xb2, 0x00, 0x88, 0xc3, 0xe8, 0xad, 0x00, 0x88, 0xc7, 0x53, 0xe8, 0xa7, 0x00, 0x5b,
++  0x30, 0xe4, 0xfa, 0x26, 0x89, 0x1e, 0x12, 0x02, 0x26, 0xa3, 0x14, 0x02, 0xfb, 0xe9, 0xfc, 0xfe,
++  0x26, 0xc7, 0x06, 0x0a, 0x02, 0x00, 0x00, 0xe9, 0xf2, 0xfe, 0xe8, 0xab, 0x00, 0x52, 0x53, 0xe8,
++  0x84, 0x00, 0x88, 0xc1, 0xe8, 0x7f, 0x00, 0x88, 0xc5, 0x5b, 0x5a, 0x1e, 0x56, 0x26, 0xff, 0x36,
++  0x24, 0x02, 0x26, 0xff, 0x06, 0x26, 0x02, 0x26, 0x89, 0x0e, 0x24, 0x02, 0xe8, 0x57, 0x00, 0x8e,
++  0xda, 0x89, 0xde, 0xe9, 0xc6, 0xfe, 0x89, 0xc1, 0x26, 0x83, 0x3e, 0x00, 0x02, 0x00, 0x74, 0xf8,
++  0x26, 0xff, 0x0e, 0x00, 0x02, 0xe2, 0xf1, 0xe9, 0xb2, 0xfe, 0xbb, 0x07, 0x00, 0x2e, 0x80, 0x3f,
++  0x00, 0x75, 0x07, 0x2e, 0x83, 0x7f, 0x01, 0x00, 0x74, 0x10, 0xe8, 0x16, 0x00, 0x26, 0xc7, 0x06,
++  0x26, 0x02, 0x00, 0x00, 0xbc, 0x00, 0x20, 0xe9, 0x92, 0xfe, 0x26, 0xc7, 0x06, 0x0a, 0x02, 0x00,
++  0x00, 0xeb, 0xfe, 0x2e, 0x8b, 0x07, 0x2e, 0x8a, 0x57, 0x02, 0x30, 0xf6, 0x89, 0xc3, 0xe8, 0x05,
++  0x00, 0x8e, 0xda, 0x89, 0xde, 0xc3, 0x89, 0xd8, 0xb1, 0x04, 0xd3, 0xe8, 0xb1, 0x0c, 0xd3, 0xe2,
++  0x09, 0xc2, 0x83, 0xe3, 0x0f, 0xc3, 0xac, 0x26, 0x83, 0x3e, 0x26, 0x02, 0x00, 0x74, 0x05, 0x26,
++  0xff, 0x0e, 0x24, 0x02, 0xf7, 0xc6, 0x00, 0x80, 0x74, 0x0d, 0x81, 0xe6, 0xff, 0x7f, 0x50, 0x8c,
++  0xd8, 0x05, 0x00, 0x08, 0x8e, 0xd8, 0x58, 0xc3, 0xe8, 0xdb, 0xff, 0x88, 0xc3, 0xe8, 0xd6, 0xff,
++  0x88, 0xc7, 0xe8, 0xd1, 0xff, 0x30, 0xe4, 0x89, 0xc2, 0xc3, 0x50, 0x53, 0x1e, 0x06, 0x31, 0xc0,
++  0x8e, 0xd8, 0x83, 0x06, 0x04, 0x02, 0x01, 0xa1, 0x02, 0x02, 0x3b, 0x06, 0x06, 0x02, 0xa1, 0x04,
++  0x02, 0x1b, 0x06, 0x08, 0x02, 0x72, 0x11, 0xa3, 0x04, 0x02, 0xa1, 0x02, 0x02, 0x2b, 0x06, 0x06,
++  0x02, 0xa3, 0x02, 0x02, 0xff, 0x06, 0x00, 0x02, 0x83, 0x3e, 0x0a, 0x02, 0x00, 0x74, 0x70, 0xc4,
++  0x1e, 0x0c, 0x02, 0x26, 0x8a, 0x07, 0xe6, 0x89, 0xa1, 0x10, 0x02, 0x03, 0x06, 0x12, 0x02, 0xa3,
++  0x10, 0x02, 0xa1, 0x14, 0x02, 0x83, 0xd0, 0x00, 0x01, 0x06, 0x0c, 0x02, 0x29, 0x06, 0x16, 0x02,
++  0x83, 0x1e, 0x18, 0x02, 0x00, 0x7f, 0x34, 0x7c, 0x07, 0x83, 0x3e, 0x16, 0x02, 0x00, 0x75, 0x2b,
++  0xa1, 0x1e, 0x02, 0x0b, 0x06, 0x20, 0x02, 0x74, 0x1a, 0xa1, 0x1a, 0x02, 0xa3, 0x0c, 0x02, 0xa1,
++  0x1c, 0x02, 0xa3, 0x0e, 0x02, 0xa1, 0x1e, 0x02, 0xa3, 0x16, 0x02, 0xa1, 0x20, 0x02, 0xa3, 0x18,
++  0x02, 0xeb, 0x1c, 0xc7, 0x06, 0x0a, 0x02, 0x00, 0x00, 0xeb, 0x14, 0xf7, 0x06, 0x0c, 0x02, 0x00,
++  0x80, 0x74, 0x0c, 0x81, 0x26, 0x0c, 0x02, 0xff, 0x7f, 0x81, 0x06, 0x0e, 0x02, 0x00, 0x08, 0xb0,
++  0x80, 0xe6, 0xb6, 0x07, 0x1f, 0x5b, 0x58, 0xcf,
++};
+diff --git a/src/engine/exportDef.cpp b/src/engine/exportDef.cpp
+index a6e2f05..100a5e0 100644
+--- a/src/engine/exportDef.cpp
++++ b/src/engine/exportDef.cpp
+@@ -197,6 +197,19 @@ void DivEngine::registerROMExports() {
+     false, DIV_REQPOL_LAX
+   );
+ 
++  romExportDefs[DIV_ROM_WSR]=new DivROMExportDef(
++    "WonderSwan WSR", "Registro Gamer",
++    "WSR (WonderSwan Sound Ripping format) export.\n"
++    "plays on any WSR player (in_wsr, foobar2000, the blog's Chiptune Player, etc.).\n"
++    "the V30MZ player, the PCM samples and the song share a ROM of up to 512KB.\n"
++    "register dump-based (the song is recorded tick by tick and compressed).",
++    "WSR files", ".wsr",
++    {
++      DIV_SYSTEM_SWAN
++    },
++    false, DIV_REQPOL_LAX
++  );
++
+   romExportDefs[DIV_ROM_SSF]=new DivROMExportDef(
+     "Sega Saturn SSF", "Registro Gamer",
+     "SSF (Saturn Sound Format) export.\n"
+diff --git a/src/engine/platform/swan.cpp b/src/engine/platform/swan.cpp
+index 06dbc51..9dab685 100644
+--- a/src/engine/platform/swan.cpp
++++ b/src/engine/platform/swan.cpp
+@@ -275,7 +275,8 @@ void DivPlatformSwan::tick(bool sysTick) {
+   rWrite(0x10,sndCtrl);
+ 
+   while (!postDACWrites.empty()) {
+-    const DivRegWrite& w=postDACWrites.back();
++    // RG: na ordem em que entraram (o back() com pop(), que tira da frente, repetia a última e perdia o início do sample)
++    const DivRegWrite& w=postDACWrites.front();
+     if (dumpWrites) addWrite(w.addr,w.val);
+     postDACWrites.pop();
+   }
+@@ -289,6 +290,8 @@ int DivPlatformSwan::dispatch(DivCommand c) {
+         if (ins->type==DIV_INS_AMIGA || ins->amiga.useSample) {
+           pcm=true;
+         } else {
++          // RG: o PCM parou (nota de onda no canal 2): avisa o exportador, senão o driver segue escrevendo na porta 89h
++          if (pcm && dumpWrites) postWrite(0xffff0002,0);
+           pcm=false;
+           chan[c.chan].sampleNote=DIV_NOTE_NULL;
+           chan[c.chan].sampleNoteDelta=0;
+@@ -448,6 +451,7 @@ int DivPlatformSwan::dispatch(DivCommand c) {
+       break;
+     case DIV_CMD_SAMPLE_MODE:
+       if (c.chan==1) {
++        if (pcm && !c.value && dumpWrites) postWrite(0xffff0002,0);   // RG: PCM parou
+         pcm=c.value;
+         if (!pcm) {
+           chan[c.chan].sampleNote=DIV_NOTE_NULL;
+-- 
+2.43.0
+

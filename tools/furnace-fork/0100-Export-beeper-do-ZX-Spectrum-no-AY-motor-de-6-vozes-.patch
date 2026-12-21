@@ -1,0 +1,739 @@
+From 1414e889c8cf5948235881df4d4035b3e8592738 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 07:37:20 -0300
+Subject: [PATCH 100/104] Export: beeper do ZX Spectrum no AY (motor de 6 vozes
+ em Z80 que nunca volta; o exportador le o registro como o Z80 para o tempo
+ dos tiques sair exato)
+
+---
+ src/engine/export/ay.cpp         | 232 ++++++++++++++++++++++-
+ src/engine/export/ay.h           |   1 +
+ src/engine/export/bpdrv.asm      | 308 +++++++++++++++++++++++++++++++
+ src/engine/export/bpdrv.inc      |  70 +++++++
+ src/engine/exportDef.cpp         |  16 +-
+ src/engine/platform/zxbeeper.cpp |   8 +
+ 6 files changed, 632 insertions(+), 3 deletions(-)
+ create mode 100644 src/engine/export/bpdrv.asm
+ create mode 100644 src/engine/export/bpdrv.inc
+
+diff --git a/src/engine/export/ay.cpp b/src/engine/export/ay.cpp
+index a27e61d..61ade82 100644
+--- a/src/engine/export/ay.cpp
++++ b/src/engine/export/ay.cpp
+@@ -31,6 +31,7 @@
+ #include <math.h>
+ 
+ #include "aydrv.inc"
++#include "bpdrv.inc"
+ 
+ typedef std::vector<unsigned char> Tok;
+ 
+@@ -69,8 +70,233 @@ static void putW(std::vector<Tok>& out, int frames) {
+   }
+ }
+ 
++// ZXAYEMUL file around a memory block (load address = init address; play 0 = never returns)
++static std::vector<unsigned char> rgAYFile(DivEngine* e, const std::vector<unsigned char>& blk, int initAt, int playAt, int stackAt, double secs, bool looping) {
++  int len50=(int)MIN(65535.0,secs*50.0+0.5);
++  std::vector<unsigned char> f;
++  auto be16=[&](int v) { f.push_back((v>>8)&0xff); f.push_back(v&0xff); };
++  const char* tag="ZXAYEMUL";
++  f.insert(f.end(),tag,tag+8);
++  f.push_back(3); // file version
++  f.push_back(0); // player version
++  be16(0); // no special player
++  size_t pAuthor=f.size(); be16(0);
++  size_t pMisc=f.size(); be16(0);
++  f.push_back(0); // songs-1
++  f.push_back(0); // first song
++  size_t pSongs=f.size(); be16(0);
++  size_t songs=f.size();
++  size_t pName=f.size(); be16(0);
++  size_t pData=f.size(); be16(0);
++  size_t data=f.size();
++  f.push_back(0); f.push_back(1); f.push_back(2); f.push_back(3);
++  be16(len50);
++  be16(looping?500:0);
++  f.push_back(0); f.push_back(0);
++  size_t pPoints=f.size(); be16(0);
++  size_t pAddr=f.size(); be16(0);
++  size_t points=f.size();
++  be16(stackAt);
++  be16(initAt);
++  be16(playAt);
++  size_t addrs=f.size();
++  be16(initAt);
++  be16(blk.size());
++  size_t pBlk=f.size(); be16(0);
++  be16(0);
++  auto putStrZ=[&](const String& str) -> size_t {
++    size_t p=f.size();
++    for (char c: str) f.push_back(c);
++    f.push_back(0);
++    return p;
++  };
++  size_t sAuthor=putStrZ(e->song.author);
++  size_t sMisc=putStrZ("Registro Gamer Tracker (Furnace)");
++  size_t sName=putStrZ(e->song.name.empty()?String("song"):e->song.name);
++  size_t blkAt=f.size();
++  f.insert(f.end(),blk.begin(),blk.end());
++  auto rel=[&](size_t ptr, size_t target) {
++    int d=(int)target-(int)ptr;
++    f[ptr]=(d>>8)&0xff;
++    f[ptr+1]=d&0xff;
++  };
++  rel(pAuthor,sAuthor);
++  rel(pMisc,sMisc);
++  rel(pSongs,songs);
++  rel(pName,sName);
++  rel(pData,data);
++  rel(pPoints,points);
++  rel(pAddr,addrs);
++  rel(pBlk,blkAt);
++  return f;
++}
++
++// RG: ZX Spectrum beeper (the Furnace 6-voice engine) -> AY file with a beeper player that never returns
++void DivExportAY::runBeeper(int sysB) {
++  std::vector<int> sys;
++  sys.push_back(sysB);
++  if (!capture(sys)) {
++    fail("aborted");
++    return;
++  }
++  progress[0].amount=0.6f;
++  logAppend("packing the beeper log...");
++  DivDispatch* d=dispatchOf(sysB);
++  double chipClk=(d!=NULL && d->chipClock>0)?(double)d->chipClock:3546895.0;
++  const double z80=3546900.0, iterT=800.0;
++  // the Furnace engine moves one voice every 4 chip cycles (each voice every 24); the player, every 800 Z80 cycles
++  double fScale=chipClk*iterT/(24.0*z80);
++  double slotT=iterT/6.0;
++  bool clipped=false;
++  // the commands of each tick (without the tick command, which carries the number of turns)
++  std::vector<std::vector<Tok>> perTick(ticks.size());
++  int lastF[6], lastD[6];
++  for (int i=0; i<6; i++) { lastF[i]=-1; lastD[i]=-1; }
++  for (size_t t=0; t<ticks.size(); t++) {
++    if ((int)t==loopTick) {
++      for (int i=0; i<6; i++) { lastF[i]=-1; lastD[i]=-1; }
++    }
++    for (RGWrite& w: ticks[t]) {
++      Tok c;
++      if (w.addr<6) {
++        int f=(int)floor((double)w.val*fScale+0.5);
++        if (f>65535) { f=65535; clipped=true; }
++        if (f==lastF[w.addr]) continue;
++        lastF[w.addr]=f;
++        c.push_back(w.addr); c.push_back(f&0xff); c.push_back(f>>8);
++      } else if (w.addr>=0x10 && w.addr<0x16) {
++        int dd=0;
++        if (w.val>0) {
++          dd=(int)floor((double)w.val*4.0*z80/chipClk/slotT+0.5);
++          if (dd<1) dd=1;
++          if (dd>40) dd=40;
++        }
++        if (dd==lastD[w.addr-0x10]) continue;
++        lastD[w.addr-0x10]=dd;
++        c.push_back(w.addr); c.push_back(dd);
++      } else {
++        continue;
++      }
++      perTick[t].push_back(c);
++    }
++  }
++  if (clipped) logAppend("WARNING: some notes are too high for the beeper player");
++
++  // the time the player spends reading the log between the turns comes out of the tick. it depends on how the
++  // compressed log is read (a byte inside a repeated run costs more), so the log is read here as bpdrv.asm reads
++  // it, counting its cycles; the turns of each tick are fixed and the log is packed again until it holds still
++  unsigned int logAt=BPDRIVER_DRVEND;
++  std::vector<double> cost(ticks.size(),0.0);
++  std::vector<int> turns(ticks.size(),1);
++  std::vector<unsigned char> s;
++  int loopOut=-1;
++  double itPerTick=z80/(tickRate*iterT);
++  for (int pass=0; pass<6; pass++) {
++    std::vector<Tok> tok;
++    int loopTok=-1;
++    double acc=0.0;
++    bool changed=false;
++    for (size_t t=0; t<ticks.size(); t++) {
++      if ((int)t==loopTick) loopTok=tok.size();
++      tok.insert(tok.end(),perTick[t].begin(),perTick[t].end());
++      acc+=itPerTick-cost[t]/iterT;
++      int n=(int)floor(acc);
++      if (n<1) n=1;
++      acc-=n;
++      if (n!=turns[t]) changed=true;
++      turns[t]=n;
++      Tok r;
++      r.push_back(0xf0); r.push_back(n&0xff); r.push_back((n>>8)&0xff);
++      tok.push_back(r);
++    }
++    tok.push_back(Tok(1,0xff));
++    if (pass>0 && !changed) break;
++    s=pack(tok,loopTok,logAt,8,loopOut,2);
++    // read it like the Z80 (cycles from bpdrv.asm)
++    std::vector<unsigned char> mem(0x10000,0);
++    for (size_t i=0; i<s.size() && logAt+i<0x10000; i++) mem[logAt+i]=s[i];
++    unsigned int ptr=logAt, cnt=0;
++    int depth=0;
++    std::vector<std::pair<unsigned int,unsigned int>> stk;
++    double cyc=0.0;
++    auto gb=[&]() -> int {
++      int a=mem[ptr&0xffff];
++      ptr++;
++      if (depth==0) {
++        cyc+=109;
++      } else {
++        cnt=(cnt-1)&0xffff;
++        if (cnt!=0) {
++          cyc+=162;
++        } else {
++          cyc+=313;
++          depth--;
++          ptr=stk.back().first;
++          cnt=stk.back().second;
++          stk.pop_back();
++        }
++      }
++      return a;
++    };
++    for (size_t t=0; t<ticks.size(); t++) {
++      cyc=58.0;
++      int guard=0;
++      while (guard++<100000) {
++        int a=gb();
++        if (a<6) { gb(); gb(); cyc+=173; }
++        else if (a>=0x10 && a<0x16) { gb(); cyc+=163; }
++        else if (a==0xe0) {
++          int lo=gb(), hi=gb(), nl=gb(), nh=gb();
++          cyc+=419;
++          stk.push_back(std::make_pair(ptr,cnt));
++          depth++;
++          cnt=nl|(nh<<8);
++          ptr=lo|(hi<<8);
++        } else if (a==0xf0) { gb(); gb(); cyc+=143; break; }
++        else if (a==0xff) {
++          cyc+=176;
++          if (loopOut<0) break;
++          ptr=logAt+loopOut;
++          depth=0;
++          stk.clear();
++        }
++      }
++      cost[t]=cyc;
++    }
++  }
++  size_t cap=0x10000-logAt;
++  logAppendf("log: %d bytes (%d free)",(int)s.size(),(int)cap);
++  if (s.size()>cap) {
++    fail(fmt::sprintf(_("the song does not fit in the ZX Spectrum's memory: the log needs %d bytes but only %d are free."),(int)s.size(),(int)cap));
++    return;
++  }
++  std::vector<unsigned char> blk(bpDriver,bpDriver+sizeof(bpDriver));
++  auto at=[&](int addr) -> unsigned char& { return blk[addr-BPDRIVER_INIT]; };
++  at(BPDRIVER_LOG)=logAt&0xff;
++  at(BPDRIVER_LOG+1)=logAt>>8;
++  if (loopOut>=0 && loopTick>=0) {
++    at(BPDRIVER_LOOPP)=(logAt+loopOut)&0xff;
++    at(BPDRIVER_LOOPP+1)=(logAt+loopOut)>>8;
++  }
++  blk.insert(blk.end(),s.begin(),s.end());
++  double secs=(double)ticks.size()/tickRate;
++  bool looping=(loopTick>=0);
++  if (looping) secs+=(double)(ticks.size()-loopTick)/tickRate;
++  std::vector<unsigned char> f=rgAYFile(e,blk,BPDRIVER_INIT,0,BPDRIVER_INIT,secs,looping);
++  SafeWriter* w=new SafeWriter;
++  w->init();
++  w->write(f.data(),f.size());
++  output.push_back(DivROMExportOutput("export.ay",w));
++  progress[0].amount=1.0f;
++  logAppend("finished!");
++  running=false;
++}
++
+ void DivExportAY::run() {
+-  int sysAY=-1;
++  int sysAY=-1, sysB=-1;
++  for (int i=0; i<e->song.systemLen; i++) {
++    if (e->song.system[i]==DIV_SYSTEM_SFX_BEEPER && sysB<0) sysB=i;
++  }
+   for (int i=0; i<e->song.systemLen; i++) {
+     DivSystem s=e->song.system[i];
+     if (s==DIV_SYSTEM_AY8910 && sysAY<0 && e->song.systemFlags[i].getInt("chipType",0)!=3) {
+@@ -79,6 +305,10 @@ void DivExportAY::run() {
+       logAppendf("WARNING: chip %d (%s) is not part of the ZX Spectrum 128 sound (one AY-3-8910); ignored",i,e->getSystemName(s));
+     }
+   }
++  if (sysAY<0 && sysB>=0) {
++    runBeeper(sysB);
++    return;
++  }
+   if (sysAY<0) {
+     fail(_("no AY-3-8910 in this song"));
+     return;
+diff --git a/src/engine/export/ay.h b/src/engine/export/ay.h
+index 20fdcd8..dc4f375 100644
+--- a/src/engine/export/ay.h
++++ b/src/engine/export/ay.h
+@@ -21,6 +21,7 @@
+ 
+ class DivExportAY: public DivExportRG {
+   void run();
++  void runBeeper(int sysB);
+   public:
+     ~DivExportAY() {}
+ };
+diff --git a/src/engine/export/bpdrv.asm b/src/engine/export/bpdrv.asm
+new file mode 100644
+index 0000000..84f8f42
+--- /dev/null
++++ b/src/engine/export/bpdrv.asm
+@@ -0,0 +1,308 @@
++; driver de beeper do ZX Spectrum (ZXAYEMUL sem rotina de interrupção) do Tracker do Registro Gamer (Z80).
++; o motor de 6 vozes do Furnace ("pulse interleaving"): cada passo atualiza uma voz (acumulador de 16 bits; quando
++; transborda, soma a largura do pulso no contador C) e põe o bit do beeper ligado enquanto C não zera. 6 passos de
++; 124 ciclos + 56 de laço = 800 ciclos por volta; o exportador converte as frequências e as larguras para esse passo.
++; entre as voltas lê o registro: cada tique diz quantas voltas tocar. o player do AY chama INIT e ele nunca volta
++; (interrupções desligadas), como as músicas de beeper do Spectrum.
++; montar: python3 scripts/rg-z80inc.py src/engine/export/bpdrv.asm bpDriver "comentário"
++;
++; registro:
++;   00-05 lo hi       frequência da voz cmd
++;   10-15 vv          largura do pulso da voz cmd-10h (0 = calada)
++;   F0 lo hi          toca hi:lo voltas (o tique)
++;   E0 lo hi nl nh    toca n bytes que estão em hi:lo e volta (aninhado até 8)
++;   FF                volta ao ponto de repetição (ou acaba)
++
++        org $4100
++
++INIT:   jp init_
++
++; parâmetros (o exportador preenche)
++LOG:    defw 0
++LOOPP:  defw 0
++
++; estado
++PTR:    defw 0
++CNT:    defw 0
++ITER:   defw 0
++DEPTH:  defb 0
++T1:     defb 0
++ACC0:   defw 0
++ACC1:   defw 0
++ACC2:   defw 0
++ACC3:   defw 0
++ACC4:   defw 0
++ACC5:   defw 0
++STK:    defs 32
++FTAB:   defw F0+1, F1+1, F2+1, F3+1, F4+1, F5+1
++DTAB:   defw D0+1, D1+1, D2+1, D3+1, D4+1, D5+1
++
++init_:  di
++        ld hl,(LOG)
++        ld (PTR),hl
++        xor a
++        ld (DEPTH),a
++        ld c,0
++main:   push bc
++        call CMDS
++        pop bc
++loop:
++; voz 1
++        ld hl,(ACC0)          ; 16
++F0:      ld de,0                 ; 10  frequência (o exportador/registro escreve aqui)
++        add hl,de               ; 11
++        ld (ACC0),hl          ; 16
++        sbc a,a                 ; 4   transbordou: soma o pulso
++D0:      and 0                   ; 7   largura do pulso em passos (0 = voz calada)
++        add a,c                 ; 4
++        ld c,a                  ; 4
++        neg                     ; 8   saída ligada enquanto houver pulso
++        sbc a,a                 ; 4
++        and $10                 ; 7
++        out ($fe),a             ; 11
++        ld a,c                  ; 4
++        sub 1                   ; 7
++        adc a,0                 ; 7
++        ld c,a                  ; 4   = 124 ciclos
++; voz 2
++        ld hl,(ACC1)          ; 16
++F1:      ld de,0                 ; 10  frequência (o exportador/registro escreve aqui)
++        add hl,de               ; 11
++        ld (ACC1),hl          ; 16
++        sbc a,a                 ; 4   transbordou: soma o pulso
++D1:      and 0                   ; 7   largura do pulso em passos (0 = voz calada)
++        add a,c                 ; 4
++        ld c,a                  ; 4
++        neg                     ; 8   saída ligada enquanto houver pulso
++        sbc a,a                 ; 4
++        and $10                 ; 7
++        out ($fe),a             ; 11
++        ld a,c                  ; 4
++        sub 1                   ; 7
++        adc a,0                 ; 7
++        ld c,a                  ; 4   = 124 ciclos
++; voz 3
++        ld hl,(ACC2)          ; 16
++F2:      ld de,0                 ; 10  frequência (o exportador/registro escreve aqui)
++        add hl,de               ; 11
++        ld (ACC2),hl          ; 16
++        sbc a,a                 ; 4   transbordou: soma o pulso
++D2:      and 0                   ; 7   largura do pulso em passos (0 = voz calada)
++        add a,c                 ; 4
++        ld c,a                  ; 4
++        neg                     ; 8   saída ligada enquanto houver pulso
++        sbc a,a                 ; 4
++        and $10                 ; 7
++        out ($fe),a             ; 11
++        ld a,c                  ; 4
++        sub 1                   ; 7
++        adc a,0                 ; 7
++        ld c,a                  ; 4   = 124 ciclos
++; voz 4
++        ld hl,(ACC3)          ; 16
++F3:      ld de,0                 ; 10  frequência (o exportador/registro escreve aqui)
++        add hl,de               ; 11
++        ld (ACC3),hl          ; 16
++        sbc a,a                 ; 4   transbordou: soma o pulso
++D3:      and 0                   ; 7   largura do pulso em passos (0 = voz calada)
++        add a,c                 ; 4
++        ld c,a                  ; 4
++        neg                     ; 8   saída ligada enquanto houver pulso
++        sbc a,a                 ; 4
++        and $10                 ; 7
++        out ($fe),a             ; 11
++        ld a,c                  ; 4
++        sub 1                   ; 7
++        adc a,0                 ; 7
++        ld c,a                  ; 4   = 124 ciclos
++; voz 5
++        ld hl,(ACC4)          ; 16
++F4:      ld de,0                 ; 10  frequência (o exportador/registro escreve aqui)
++        add hl,de               ; 11
++        ld (ACC4),hl          ; 16
++        sbc a,a                 ; 4   transbordou: soma o pulso
++D4:      and 0                   ; 7   largura do pulso em passos (0 = voz calada)
++        add a,c                 ; 4
++        ld c,a                  ; 4
++        neg                     ; 8   saída ligada enquanto houver pulso
++        sbc a,a                 ; 4
++        and $10                 ; 7
++        out ($fe),a             ; 11
++        ld a,c                  ; 4
++        sub 1                   ; 7
++        adc a,0                 ; 7
++        ld c,a                  ; 4   = 124 ciclos
++; voz 6
++        ld hl,(ACC5)          ; 16
++F5:      ld de,0                 ; 10  frequência (o exportador/registro escreve aqui)
++        add hl,de               ; 11
++        ld (ACC5),hl          ; 16
++        sbc a,a                 ; 4   transbordou: soma o pulso
++D5:      and 0                   ; 7   largura do pulso em passos (0 = voz calada)
++        add a,c                 ; 4
++        ld c,a                  ; 4
++        neg                     ; 8   saída ligada enquanto houver pulso
++        sbc a,a                 ; 4
++        and $10                 ; 7
++        out ($fe),a             ; 11
++        ld a,c                  ; 4
++        sub 1                   ; 7
++        adc a,0                 ; 7
++        ld c,a                  ; 4   = 124 ciclos
++        ld hl,(ITER)            ; 16
++        dec hl                  ; 6
++        ld (ITER),hl            ; 16
++        ld a,h                  ; 4
++        or l                    ; 4
++        jp nz,loop              ; 10
++        jp main
++
++; lê o registro até o comando de tocar (F0)
++CMDS:   call GB
++        cp $06
++        jr nc,c1
++        ld (T1),a               ; 00-05: frequência
++        call GB
++        push af
++        call GB
++        ld d,a
++        pop af
++        ld e,a
++        ld a,(T1)
++        ld hl,FTAB
++        jr setw
++c1:     cp $10
++        jr c,CMDS
++        cp $16
++        jr nc,c2
++        sub $10                 ; 10-15: largura do pulso
++        ld (T1),a
++        call GB
++        ld e,a
++        ld a,(T1)
++        ld hl,DTAB
++        add a,a
++        ld c,a
++        ld b,0
++        add hl,bc
++        ld a,(hl)
++        inc hl
++        ld h,(hl)
++        ld l,a
++        ld (hl),e
++        jr CMDS
++setw:   add a,a
++        ld c,a
++        ld b,0
++        add hl,bc
++        ld a,(hl)
++        inc hl
++        ld h,(hl)
++        ld l,a
++        ld (hl),e
++        inc hl
++        ld (hl),d
++        jr CMDS
++c2:     cp $e0
++        jp z,ref
++        cp $f0
++        jr z,run
++        cp $ff
++        jr z,dolp
++        jr CMDS
++run:    call GB
++        push af
++        call GB
++        ld h,a
++        pop af
++        ld l,a
++        ld (ITER),hl
++        ret
++dolp:   ld hl,(LOOPP)
++        ld a,h
++        or l
++        jr z,fim
++        ld (PTR),hl
++        xor a
++        ld (DEPTH),a
++        jp CMDS
++fim:    xor a
++        out ($fe),a
++fl:     jr fl
++
++; trecho repetido: guarda onde estava e vai para hi:lo
++ref:    call GB
++        ld (T1),a
++        call GB
++        push af
++        call GB
++        push af
++        call GB                 ; nh
++        ld b,a
++        pop af                  ; nl
++        ld c,a
++        push bc
++        ld a,(DEPTH)            ; empilha ponteiro e contador (4 bytes)
++        add a,a
++        add a,a
++        ld e,a
++        ld d,0
++        ld hl,STK
++        add hl,de
++        ld de,(PTR)
++        ld (hl),e
++        inc hl
++        ld (hl),d
++        inc hl
++        ld de,(CNT)
++        ld (hl),e
++        inc hl
++        ld (hl),d
++        ld a,(DEPTH)
++        inc a
++        ld (DEPTH),a
++        pop bc
++        ld (CNT),bc
++        pop af                  ; hi
++        ld h,a
++        ld a,(T1)
++        ld l,a
++        ld (PTR),hl
++        jp CMDS
++
++; um byte do registro em A (no fim de um trecho repetido, volta)
++GB:     ld hl,(PTR)
++        ld a,(hl)
++        inc hl
++        ld (PTR),hl
++        ld c,a
++        ld a,(DEPTH)
++        or a
++        jr z,gb9
++        ld hl,(CNT)
++        dec hl
++        ld (CNT),hl
++        ld a,h
++        or l
++        jr nz,gb9
++        ld a,(DEPTH)            ; acabou o trecho: volta
++        dec a
++        ld (DEPTH),a
++        add a,a
++        add a,a
++        ld e,a
++        ld d,0
++        ld hl,STK
++        add hl,de
++        ld e,(hl)
++        inc hl
++        ld d,(hl)
++        inc hl
++        ld (PTR),de
++        ld e,(hl)
++        inc hl
++        ld d,(hl)
++        ld (CNT),de
++gb9:    ld a,c
++        ret
++DRVEND:
+diff --git a/src/engine/export/bpdrv.inc b/src/engine/export/bpdrv.inc
+new file mode 100644
+index 0000000..2249c10
+--- /dev/null
++++ b/src/engine/export/bpdrv.inc
+@@ -0,0 +1,70 @@
++// gerado por bpdrv.asm (z80asm, scripts/rg-z80inc.py); não editar à mão
++// beeper do ZX Spectrum (6 vozes, 800 ciclos por volta); vai em 4100h
++#define BPDRIVER_ACC0 0x410f
++#define BPDRIVER_ACC1 0x4111
++#define BPDRIVER_ACC2 0x4113
++#define BPDRIVER_ACC3 0x4115
++#define BPDRIVER_ACC4 0x4117
++#define BPDRIVER_ACC5 0x4119
++#define BPDRIVER_CMDS 0x421c
++#define BPDRIVER_CNT 0x4109
++#define BPDRIVER_D0 0x4170
++#define BPDRIVER_D1 0x418c
++#define BPDRIVER_D2 0x41a8
++#define BPDRIVER_D3 0x41c4
++#define BPDRIVER_D4 0x41e0
++#define BPDRIVER_D5 0x41fc
++#define BPDRIVER_DEPTH 0x410d
++#define BPDRIVER_DRVEND 0x431f
++#define BPDRIVER_DTAB 0x4147
++#define BPDRIVER_F0 0x4168
++#define BPDRIVER_F1 0x4184
++#define BPDRIVER_F2 0x41a0
++#define BPDRIVER_F3 0x41bc
++#define BPDRIVER_F4 0x41d8
++#define BPDRIVER_F5 0x41f4
++#define BPDRIVER_FTAB 0x413b
++#define BPDRIVER_GB 0x42e4
++#define BPDRIVER_INIT 0x4100
++#define BPDRIVER_ITER 0x410b
++#define BPDRIVER_LOG 0x4103
++#define BPDRIVER_LOOPP 0x4105
++#define BPDRIVER_PTR 0x4107
++#define BPDRIVER_STK 0x411b
++#define BPDRIVER_T1 0x410e
++static const unsigned char bpDriver[543]={
++  0xc3, 0x53, 0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x69, 0x41, 0x85, 0x41, 0xa1,
++  0x41, 0xbd, 0x41, 0xd9, 0x41, 0xf5, 0x41, 0x71, 0x41, 0x8d, 0x41, 0xa9, 0x41, 0xc5, 0x41, 0xe1,
++  0x41, 0xfd, 0x41, 0xf3, 0x2a, 0x03, 0x41, 0x22, 0x07, 0x41, 0xaf, 0x32, 0x0d, 0x41, 0x0e, 0x00,
++  0xc5, 0xcd, 0x1c, 0x42, 0xc1, 0x2a, 0x0f, 0x41, 0x11, 0x00, 0x00, 0x19, 0x22, 0x0f, 0x41, 0x9f,
++  0xe6, 0x00, 0x81, 0x4f, 0xed, 0x44, 0x9f, 0xe6, 0x10, 0xd3, 0xfe, 0x79, 0xd6, 0x01, 0xce, 0x00,
++  0x4f, 0x2a, 0x11, 0x41, 0x11, 0x00, 0x00, 0x19, 0x22, 0x11, 0x41, 0x9f, 0xe6, 0x00, 0x81, 0x4f,
++  0xed, 0x44, 0x9f, 0xe6, 0x10, 0xd3, 0xfe, 0x79, 0xd6, 0x01, 0xce, 0x00, 0x4f, 0x2a, 0x13, 0x41,
++  0x11, 0x00, 0x00, 0x19, 0x22, 0x13, 0x41, 0x9f, 0xe6, 0x00, 0x81, 0x4f, 0xed, 0x44, 0x9f, 0xe6,
++  0x10, 0xd3, 0xfe, 0x79, 0xd6, 0x01, 0xce, 0x00, 0x4f, 0x2a, 0x15, 0x41, 0x11, 0x00, 0x00, 0x19,
++  0x22, 0x15, 0x41, 0x9f, 0xe6, 0x00, 0x81, 0x4f, 0xed, 0x44, 0x9f, 0xe6, 0x10, 0xd3, 0xfe, 0x79,
++  0xd6, 0x01, 0xce, 0x00, 0x4f, 0x2a, 0x17, 0x41, 0x11, 0x00, 0x00, 0x19, 0x22, 0x17, 0x41, 0x9f,
++  0xe6, 0x00, 0x81, 0x4f, 0xed, 0x44, 0x9f, 0xe6, 0x10, 0xd3, 0xfe, 0x79, 0xd6, 0x01, 0xce, 0x00,
++  0x4f, 0x2a, 0x19, 0x41, 0x11, 0x00, 0x00, 0x19, 0x22, 0x19, 0x41, 0x9f, 0xe6, 0x00, 0x81, 0x4f,
++  0xed, 0x44, 0x9f, 0xe6, 0x10, 0xd3, 0xfe, 0x79, 0xd6, 0x01, 0xce, 0x00, 0x4f, 0x2a, 0x0b, 0x41,
++  0x2b, 0x22, 0x0b, 0x41, 0x7c, 0xb5, 0xc2, 0x65, 0x41, 0xc3, 0x60, 0x41, 0xcd, 0xe4, 0x42, 0xfe,
++  0x06, 0x30, 0x15, 0x32, 0x0e, 0x41, 0xcd, 0xe4, 0x42, 0xf5, 0xcd, 0xe4, 0x42, 0x57, 0xf1, 0x5f,
++  0x3a, 0x0e, 0x41, 0x21, 0x3b, 0x41, 0x18, 0x23, 0xfe, 0x10, 0x38, 0xe0, 0xfe, 0x16, 0x30, 0x29,
++  0xd6, 0x10, 0x32, 0x0e, 0x41, 0xcd, 0xe4, 0x42, 0x5f, 0x3a, 0x0e, 0x41, 0x21, 0x47, 0x41, 0x87,
++  0x4f, 0x06, 0x00, 0x09, 0x7e, 0x23, 0x66, 0x6f, 0x73, 0x18, 0xc1, 0x87, 0x4f, 0x06, 0x00, 0x09,
++  0x7e, 0x23, 0x66, 0x6f, 0x73, 0x23, 0x72, 0x18, 0xb3, 0xfe, 0xe0, 0xca, 0x9c, 0x42, 0xfe, 0xf0,
++  0x28, 0x06, 0xfe, 0xff, 0x28, 0x10, 0x18, 0xa4, 0xcd, 0xe4, 0x42, 0xf5, 0xcd, 0xe4, 0x42, 0x67,
++  0xf1, 0x6f, 0x22, 0x0b, 0x41, 0xc9, 0x2a, 0x05, 0x41, 0x7c, 0xb5, 0x28, 0x0a, 0x22, 0x07, 0x41,
++  0xaf, 0x32, 0x0d, 0x41, 0xc3, 0x1c, 0x42, 0xaf, 0xd3, 0xfe, 0x18, 0xfe, 0xcd, 0xe4, 0x42, 0x32,
++  0x0e, 0x41, 0xcd, 0xe4, 0x42, 0xf5, 0xcd, 0xe4, 0x42, 0xf5, 0xcd, 0xe4, 0x42, 0x47, 0xf1, 0x4f,
++  0xc5, 0x3a, 0x0d, 0x41, 0x87, 0x87, 0x5f, 0x16, 0x00, 0x21, 0x1b, 0x41, 0x19, 0xed, 0x5b, 0x07,
++  0x41, 0x73, 0x23, 0x72, 0x23, 0xed, 0x5b, 0x09, 0x41, 0x73, 0x23, 0x72, 0x3a, 0x0d, 0x41, 0x3c,
++  0x32, 0x0d, 0x41, 0xc1, 0xed, 0x43, 0x09, 0x41, 0xf1, 0x67, 0x3a, 0x0e, 0x41, 0x6f, 0x22, 0x07,
++  0x41, 0xc3, 0x1c, 0x42, 0x2a, 0x07, 0x41, 0x7e, 0x23, 0x22, 0x07, 0x41, 0x4f, 0x3a, 0x0d, 0x41,
++  0xb7, 0x28, 0x2a, 0x2a, 0x09, 0x41, 0x2b, 0x22, 0x09, 0x41, 0x7c, 0xb5, 0x20, 0x1f, 0x3a, 0x0d,
++  0x41, 0x3d, 0x32, 0x0d, 0x41, 0x87, 0x87, 0x5f, 0x16, 0x00, 0x21, 0x1b, 0x41, 0x19, 0x5e, 0x23,
++  0x56, 0x23, 0xed, 0x53, 0x07, 0x41, 0x5e, 0x23, 0x56, 0xed, 0x53, 0x09, 0x41, 0x79, 0xc9,
++};
+diff --git a/src/engine/exportDef.cpp b/src/engine/exportDef.cpp
+index 100a5e0..25d55bc 100644
+--- a/src/engine/exportDef.cpp
++++ b/src/engine/exportDef.cpp
+@@ -210,6 +210,18 @@ void DivEngine::registerROMExports() {
+     false, DIV_REQPOL_LAX
+   );
+ 
++  romExportDefs[DIV_ROM_SMAF]=new DivROMExportDef(
++    "Yamaha SMAF (MA-2)", "Registro Gamer",
++    "SMAF (.mmf) export for the Yamaha YMU759 (MA-2), in the MA-1/MA-2 HandyPhone format.\n"
++    "SMAF is a score: notes with pitch bend, expression and panning, and the instruments as MA-2 FM voices.\n"
++    "plays on SMAF players and on phones with the MA-2 or later. the PCM channel is not exported.",
++    "SMAF files", ".mmf",
++    {
++      DIV_SYSTEM_YMU759
++    },
++    false, DIV_REQPOL_LAX
++  );
++
+   romExportDefs[DIV_ROM_SSF]=new DivROMExportDef(
+     "Sega Saturn SSF", "Registro Gamer",
+     "SSF (Saturn Sound Format) export.\n"
+@@ -315,13 +327,13 @@ void DivEngine::registerROMExports() {
+ 
+   romExportDefs[DIV_ROM_AY]=new DivROMExportDef(
+     "ZX Spectrum AY", "Registro Gamer",
+-    "AY (ZXAYEMUL) export for the ZX Spectrum 128: one AY-3-8910.\n"
++    "AY (ZXAYEMUL) export for the ZX Spectrum 128: one AY-3-8910, or the beeper (6-voice engine).\n"
+     "plays on AY players (foobar2000, AY_Emul, Game Music Emu, the blog's Chiptune Player, etc.).\n"
+     "the song must fit in the Spectrum's memory (about 48KB, compressed).\n"
+     "register dump-based (the song is recorded tick by tick).",
+     "AY files", ".ay",
+     {
+-      DIV_SYSTEM_AY8910
++      DIV_SYSTEM_AY8910, DIV_SYSTEM_SFX_BEEPER
+     },
+     false, DIV_REQPOL_LAX
+   );
+diff --git a/src/engine/platform/zxbeeper.cpp b/src/engine/platform/zxbeeper.cpp
+index db48486..9e015a7 100644
+--- a/src/engine/platform/zxbeeper.cpp
++++ b/src/engine/platform/zxbeeper.cpp
+@@ -124,6 +124,14 @@ void DivPlatformZXBeeper::tick(bool sysTick) {
+       chan[i].freqChanged=false;
+     }
+   }
++  // RG: o beeper não tem registradores; para o exportador de AY (beeper), a frequência e a largura do pulso de
++  // cada voz a cada tique (largura 0 = voz calada)
++  if (dumpWrites) {
++    for (int i=0; i<6; i++) {
++      addWrite(i,chan[i].active?chan[i].freq:0);
++      addWrite(0x10+i,(chan[i].active && chan[i].outVol)?chan[i].duty:0);
++    }
++  }
+ }
+ 
+ int DivPlatformZXBeeper::dispatch(DivCommand c) {
+-- 
+2.43.0
+

@@ -971,6 +971,12 @@ src/engine/export/nsf.cpp
 src/engine/export/spc.cpp
 src/engine/export/psf.cpp
 src/engine/export/ssf.cpp
+src/engine/export/dsf.cpp
+src/engine/export/wsr.cpp
+src/engine/export/smaf.cpp
+src/engine/export/prg.cpp
+src/engine/export/z80rom.cpp
+src/engine/export/sv.cpp
 src/engine/export/gsf.cpp
 src/engine/export/nds2sf.cpp
 src/engine/export/gbs.cpp

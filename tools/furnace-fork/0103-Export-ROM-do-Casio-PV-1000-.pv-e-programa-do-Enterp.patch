@@ -1,0 +1,665 @@
+From 78d614d546fc3a879d991f95135b49bfc084c084 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 08:17:19 -0300
+Subject: [PATCH 103/104] Export: ROM do Casio PV-1000 (.pv) e programa do
+ Enterprise (.com, DAVE): driver Z80 que conta o tique em ciclos
+
+---
+ CMakeLists.txt                   |   1 +
+ scripts/rg-z80rdrv.py            |  19 +++
+ src/engine/export.cpp            |   7 ++
+ src/engine/export.h              |   2 +
+ src/engine/export/z80rdrv.asm    | 208 +++++++++++++++++++++++++++++++
+ src/engine/export/z80rdrv_ep.inc |  38 ++++++
+ src/engine/export/z80rdrv_pv.inc |  38 ++++++
+ src/engine/export/z80rom.cpp     | 173 +++++++++++++++++++++++++
+ src/engine/export/z80rom.h       |  28 +++++
+ src/engine/exportDef.cpp         |  22 ++++
+ src/engine/platform/pv1000.cpp   |   2 +-
+ 11 files changed, 537 insertions(+), 1 deletion(-)
+ create mode 100644 scripts/rg-z80rdrv.py
+ create mode 100644 src/engine/export/z80rdrv.asm
+ create mode 100644 src/engine/export/z80rdrv_ep.inc
+ create mode 100644 src/engine/export/z80rdrv_pv.inc
+ create mode 100644 src/engine/export/z80rom.cpp
+ create mode 100644 src/engine/export/z80rom.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3125375..c5c2efa 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -975,6 +975,7 @@ src/engine/export/dsf.cpp
+ src/engine/export/wsr.cpp
+ src/engine/export/smaf.cpp
+ src/engine/export/prg.cpp
++src/engine/export/z80rom.cpp
+ src/engine/export/gsf.cpp
+ src/engine/export/nds2sf.cpp
+ src/engine/export/gbs.cpp
+diff --git a/scripts/rg-z80rdrv.py b/scripts/rg-z80rdrv.py
+new file mode 100644
+index 0000000..1a14e2a
+--- /dev/null
++++ b/scripts/rg-z80rdrv.py
+@@ -0,0 +1,19 @@
++# monta o driver Z80 de ROM/programa (Casio PV-1000 e Enterprise) de src/engine/export/z80rdrv.asm: as linhas
++# marcadas ;@PV ou ;@EP só entram na máquina delas; gera z80rdrv_pv.inc e z80rdrv_ep.inc com o rg-z80inc.py
++# uso: python3 scripts/rg-z80rdrv.py
++import subprocess,os,re,sys
++d=os.path.dirname(os.path.abspath(__file__))
++ex=os.path.join(d,'../src/engine/export')
++src=open(os.path.join(ex,'z80rdrv.asm')).read()
++for m in ('PV','EP'):
++  out=[]
++  for l in src.split('\n'):
++    t=re.search(r';@(PV|EP)\s*$',l)
++    if t and t.group(1)!=m: continue
++    out.append(l)
++  tmp='/tmp/z80rdrv_%s.asm'%m.lower()
++  open(tmp,'w').write('\n'.join(out))
++  r=subprocess.run(['python3',os.path.join(d,'rg-z80inc.py'),tmp,'z80rDriver'+m.capitalize(),'gerado por z80rdrv.asm (scripts/rg-z80rdrv.py), máquina '+m],capture_output=True,text=True)
++  if r.returncode: sys.stderr.write(r.stderr); sys.exit(1)
++  os.replace('/tmp/z80rdrv_%s.inc'%m.lower(),os.path.join(ex,'z80rdrv_%s.inc'%m.lower()))
++  print(r.stdout.strip())
+diff --git a/src/engine/export.cpp b/src/engine/export.cpp
+index f09d5f0..67d8d8c 100644
+--- a/src/engine/export.cpp
++++ b/src/engine/export.cpp
+@@ -33,6 +33,7 @@
+ #include "export/wsr.h"
+ #include "export/smaf.h"
+ #include "export/prg.h"
++#include "export/z80rom.h"
+ #include "export/gsf.h"
+ #include "export/nds2sf.h"
+ #include "export/gbs.h"
+@@ -95,6 +96,12 @@ DivROMExport* DivEngine::buildROM(DivROMExportOptions sys) {
+     case DIV_ROM_PRG:
+       exporter=new DivExportPRG;
+       break;
++    case DIV_ROM_PV1000:
++      exporter=new DivExportZ80ROM(0);
++      break;
++    case DIV_ROM_ENTERPRISE:
++      exporter=new DivExportZ80ROM(1);
++      break;
+     case DIV_ROM_GBS:
+       exporter=new DivExportGBS;
+       break;
+diff --git a/src/engine/export.h b/src/engine/export.h
+index c81a0a3..3f0e744 100644
+--- a/src/engine/export.h
++++ b/src/engine/export.h
+@@ -57,6 +57,8 @@ enum DivROMExportOptions {
+   DIV_ROM_WSR, // RG: WonderSwan
+   DIV_ROM_SMAF, // RG: Yamaha YMU759 (MA-2)
+   DIV_ROM_PRG, // RG: VIC-20, PET, Plus/4
++  DIV_ROM_PV1000, // RG: Casio PV-1000 cartridge
++  DIV_ROM_ENTERPRISE, // RG: Enterprise EXOS program
+ 
+   DIV_ROM_MAX
+ };
+diff --git a/src/engine/export/z80rdrv.asm b/src/engine/export/z80rdrv.asm
+new file mode 100644
+index 0000000..8ffe2ce
+--- /dev/null
++++ b/src/engine/export/z80rdrv.asm
+@@ -0,0 +1,208 @@
++; driver de ROM/programa Z80 do Tracker do Registro Gamer: Casio PV-1000 (cartucho, ;@PV) e Enterprise 64/128
++; (programa EXOS tipo 5, ;@EP). Sem rotina de interrupção: o tique é contado em ciclos. Cada tique termina com F0 e
++; uma espera que o exportador calcula a partir do que o tique escreve. Ler um byte custa sempre o mesmo (o caminho
++; fora de trecho repetido é encompridado), e o tempo dos trechos repetidos (E0 e a volta no fim dele), que depende de
++; como o registro foi comprimido, vira uma dívida em voltas que sai da espera seguinte: assim o mesmo tique gera sempre
++; os mesmos bytes (a compressão acha as repetições) e o tempo não escorrega.
++; montar: python3 scripts/rg-z80rdrv.py (gera z80rdrv_pv.inc e z80rdrv_ep.inc)
++;
++; registro:
++;   00-3F vv          porta PORTA+cmd = vv (PV-1000: F8-FB; Enterprise/DAVE: A0-AF)
++;   F0 lo hi          fim do tique: espera hi:lo voltas de 26 ciclos
++;   E0 lo hi nl nh    toca n bytes que estão em hi:lo e volta (aninhado até 8)
++;   FF                volta ao ponto de repetição (ou acaba)
++;
++; ciclos (o exportador usa os mesmos números): GB 162 (o fim de um trecho custa 163 a mais, pago pelo E0);
++; escrita 79, tique 174+26n (sem contar os GB); E0 inteiro (com os 5 GB e o fim do trecho) = 55 voltas de 26
++
++PORTA: equ $f8                           ;@PV
++PORTA: equ $a0                           ;@EP
++VARS: equ $bf00
++PTR: equ VARS
++CNT: equ VARS+2
++DEPTH: equ VARS+4
++T1: equ VARS+5
++DEBT: equ VARS+6
++STK: equ VARS+8
++
++        org $0000                       ;@PV
++        org $0100                       ;@EP
++
++INIT:   di
++        ld sp,$c000                     ;@PV
++        ld sp,$0100                     ;@EP
++        jr init_
++
++; parâmetros (o exportador preenche)
++LOG:    defw 0
++LOOPP:  defw 0
++        defb "Registro Gamer"
++
++init_:  ld hl,(LOG)
++        ld (PTR),hl
++        xor a
++        ld (DEPTH),a
++        ld hl,0
++        ld (DEBT),hl
++main:   call GB
++        cp $40
++        jr nc,c2
++        add a,PORTA             ; 00-3F: porta
++        ld (T1),a
++        call GB
++        ld b,a
++        ld a,(T1)
++        ld c,a
++        out (c),b
++        jr main
++c2:     cp $e0
++        jp z,ref
++        cp $f0
++        jr z,wt
++        cp $ff
++        jr z,dolp
++        jr main
++wt:     call GB                 ; fim do tique: espera
++        push af
++        call GB
++        ld h,a
++        pop af
++        ld l,a
++        ld de,(DEBT)            ; a dívida dos trechos sai da espera
++        or a
++        sbc hl,de
++        jr c,wneg
++        jr z,wneg
++        ld de,0
++        ld (DEBT),de
++wl:     dec hl
++        ld a,h
++        or l
++        jr nz,wl
++        jr main
++wneg:   ex de,hl                ; a dívida passa da espera: o que sobra fica para o próximo tique
++        ld hl,0
++        or a
++        sbc hl,de
++        ld (DEBT),hl
++        jp main
++dolp:   ld hl,(LOOPP)
++        ld a,h
++        or l
++        jr z,fim
++        ld (PTR),hl
++        xor a
++        ld (DEPTH),a
++        jp main
++fim:
++        ld a,$3f                ;@PV
++        out ($f8),a             ;@PV
++        out ($f9),a             ;@PV
++        out ($fa),a             ;@PV
++        xor a                   ;@EP
++        ld b,8                  ;@EP
++        ld c,$a8                ;@EP
++fz:     out (c),a               ;@EP
++        inc c                   ;@EP
++        djnz fz                 ;@EP
++fl:     jr fl
++
++; trecho repetido: guarda onde estava e vai para hi:lo
++ref:    ld hl,(DEBT)            ; este trecho custa 55 voltas (com o byte E0, os 4 do endereço e o fim dele)
++        ld de,55
++        add hl,de
++        ld (DEBT),hl
++        nop
++        nop
++        nop
++        nop
++        nop
++        nop
++        nop
++        nop
++        nop
++        nop
++        nop
++        nop
++        call GB
++        ld (T1),a
++        call GB
++        push af
++        call GB
++        push af
++        call GB                 ; nh
++        ld b,a
++        pop af                  ; nl
++        ld c,a
++        push bc
++        ld a,(DEPTH)            ; empilha ponteiro e contador (4 bytes)
++        add a,a
++        add a,a
++        ld e,a
++        ld d,0
++        ld hl,STK
++        add hl,de
++        ld de,(PTR)
++        ld (hl),e
++        inc hl
++        ld (hl),d
++        inc hl
++        ld de,(CNT)
++        ld (hl),e
++        inc hl
++        ld (hl),d
++        ld a,(DEPTH)
++        inc a
++        ld (DEPTH),a
++        pop bc
++        ld (CNT),bc
++        pop af                  ; hi
++        ld h,a
++        ld a,(T1)
++        ld l,a
++        ld (PTR),hl
++        jp main
++
++; um byte do registro em A (no fim de um trecho repetido, volta)
++GB:     ld hl,(PTR)
++        ld a,(hl)
++        inc hl
++        ld (PTR),hl
++        ld c,a
++        ld a,(DEPTH)
++        or a
++        jr z,gb0
++        ld hl,(CNT)
++        dec hl
++        ld (CNT),hl
++        ld a,h
++        or l
++        jr nz,gb9
++        ld a,(DEPTH)            ; acabou o trecho: volta
++        dec a
++        ld (DEPTH),a
++        add a,a
++        add a,a
++        ld e,a
++        ld d,0
++        ld hl,STK
++        add hl,de
++        ld e,(hl)
++        inc hl
++        ld d,(hl)
++        inc hl
++        ld (PTR),de
++        ld e,(hl)
++        inc hl
++        ld d,(hl)
++        ld (CNT),de
++        jr gb9
++gb0:    ld a,(DEPTH)            ; fora de trecho: espera para custar o mesmo que dentro (162)
++        ld a,(DEPTH)
++        ld a,(DEPTH)
++        nop
++        nop
++        inc de
++gb9:    ld a,c
++        ret
++DRVEND:
+diff --git a/src/engine/export/z80rdrv_ep.inc b/src/engine/export/z80rdrv_ep.inc
+new file mode 100644
+index 0000000..4199650
+--- /dev/null
++++ b/src/engine/export/z80rdrv_ep.inc
+@@ -0,0 +1,38 @@
++// gerado por z80rdrv_ep.asm (z80asm, scripts/rg-z80inc.py); não editar à mão
++// gerado por z80rdrv.asm (scripts/rg-z80rdrv.py), máquina EP
++#define Z80RDRIVEREP_CNT 0xbf02
++#define Z80RDRIVEREP_DEBT 0xbf06
++#define Z80RDRIVEREP_DEPTH 0xbf04
++#define Z80RDRIVEREP_DRVEND 0x0243
++#define Z80RDRIVEREP_GB 0x01fa
++#define Z80RDRIVEREP_INIT 0x0100
++#define Z80RDRIVEREP_LOG 0x0106
++#define Z80RDRIVEREP_LOOPP 0x0108
++#define Z80RDRIVEREP_PORTA 0x00a0
++#define Z80RDRIVEREP_PTR 0xbf00
++#define Z80RDRIVEREP_STK 0xbf08
++#define Z80RDRIVEREP_T1 0xbf05
++#define Z80RDRIVEREP_VARS 0xbf00
++static const unsigned char z80rDriverEp[323]={
++  0xf3, 0x31, 0x00, 0x01, 0x18, 0x12, 0x00, 0x00, 0x00, 0x00, 0x52, 0x65, 0x67, 0x69, 0x73, 0x74,
++  0x72, 0x6f, 0x20, 0x47, 0x61, 0x6d, 0x65, 0x72, 0x2a, 0x06, 0x01, 0x22, 0x00, 0xbf, 0xaf, 0x32,
++  0x04, 0xbf, 0x21, 0x00, 0x00, 0x22, 0x06, 0xbf, 0xcd, 0xfa, 0x01, 0xfe, 0x40, 0x30, 0x11, 0xc6,
++  0xa0, 0x32, 0x05, 0xbf, 0xcd, 0xfa, 0x01, 0x47, 0x3a, 0x05, 0xbf, 0x4f, 0xed, 0x41, 0x18, 0xe8,
++  0xfe, 0xe0, 0xca, 0x9c, 0x01, 0xfe, 0xf0, 0x28, 0x06, 0xfe, 0xff, 0x28, 0x32, 0x18, 0xd9, 0xcd,
++  0xfa, 0x01, 0xf5, 0xcd, 0xfa, 0x01, 0x67, 0xf1, 0x6f, 0xed, 0x5b, 0x06, 0xbf, 0xb7, 0xed, 0x52,
++  0x38, 0x10, 0x28, 0x0e, 0x11, 0x00, 0x00, 0xed, 0x53, 0x06, 0xbf, 0x2b, 0x7c, 0xb5, 0x20, 0xfb,
++  0x18, 0xb6, 0xeb, 0x21, 0x00, 0x00, 0xb7, 0xed, 0x52, 0x22, 0x06, 0xbf, 0xc3, 0x28, 0x01, 0x2a,
++  0x08, 0x01, 0x7c, 0xb5, 0x28, 0x0a, 0x22, 0x00, 0xbf, 0xaf, 0x32, 0x04, 0xbf, 0xc3, 0x28, 0x01,
++  0xaf, 0x06, 0x08, 0x0e, 0xa8, 0xed, 0x79, 0x0c, 0x10, 0xfb, 0x18, 0xfe, 0x2a, 0x06, 0xbf, 0x11,
++  0x37, 0x00, 0x19, 0x22, 0x06, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0xcd, 0xfa, 0x01, 0x32, 0x05, 0xbf, 0xcd, 0xfa, 0x01, 0xf5, 0xcd, 0xfa, 0x01, 0xf5,
++  0xcd, 0xfa, 0x01, 0x47, 0xf1, 0x4f, 0xc5, 0x3a, 0x04, 0xbf, 0x87, 0x87, 0x5f, 0x16, 0x00, 0x21,
++  0x08, 0xbf, 0x19, 0xed, 0x5b, 0x00, 0xbf, 0x73, 0x23, 0x72, 0x23, 0xed, 0x5b, 0x02, 0xbf, 0x73,
++  0x23, 0x72, 0x3a, 0x04, 0xbf, 0x3c, 0x32, 0x04, 0xbf, 0xc1, 0xed, 0x43, 0x02, 0xbf, 0xf1, 0x67,
++  0x3a, 0x05, 0xbf, 0x6f, 0x22, 0x00, 0xbf, 0xc3, 0x28, 0x01, 0x2a, 0x00, 0xbf, 0x7e, 0x23, 0x22,
++  0x00, 0xbf, 0x4f, 0x3a, 0x04, 0xbf, 0xb7, 0x28, 0x2c, 0x2a, 0x02, 0xbf, 0x2b, 0x22, 0x02, 0xbf,
++  0x7c, 0xb5, 0x20, 0x2d, 0x3a, 0x04, 0xbf, 0x3d, 0x32, 0x04, 0xbf, 0x87, 0x87, 0x5f, 0x16, 0x00,
++  0x21, 0x08, 0xbf, 0x19, 0x5e, 0x23, 0x56, 0x23, 0xed, 0x53, 0x00, 0xbf, 0x5e, 0x23, 0x56, 0xed,
++  0x53, 0x02, 0xbf, 0x18, 0x0c, 0x3a, 0x04, 0xbf, 0x3a, 0x04, 0xbf, 0x3a, 0x04, 0xbf, 0x00, 0x00,
++  0x13, 0x79, 0xc9,
++};
+diff --git a/src/engine/export/z80rdrv_pv.inc b/src/engine/export/z80rdrv_pv.inc
+new file mode 100644
+index 0000000..544fe3e
+--- /dev/null
++++ b/src/engine/export/z80rdrv_pv.inc
+@@ -0,0 +1,38 @@
++// gerado por z80rdrv_pv.asm (z80asm, scripts/rg-z80inc.py); não editar à mão
++// gerado por z80rdrv.asm (scripts/rg-z80rdrv.py), máquina PV
++#define Z80RDRIVERPV_CNT 0xbf02
++#define Z80RDRIVERPV_DEBT 0xbf06
++#define Z80RDRIVERPV_DEPTH 0xbf04
++#define Z80RDRIVERPV_DRVEND 0x0141
++#define Z80RDRIVERPV_GB 0x00f8
++#define Z80RDRIVERPV_INIT 0x0000
++#define Z80RDRIVERPV_LOG 0x0006
++#define Z80RDRIVERPV_LOOPP 0x0008
++#define Z80RDRIVERPV_PORTA 0x00f8
++#define Z80RDRIVERPV_PTR 0xbf00
++#define Z80RDRIVERPV_STK 0xbf08
++#define Z80RDRIVERPV_T1 0xbf05
++#define Z80RDRIVERPV_VARS 0xbf00
++static const unsigned char z80rDriverPv[321]={
++  0xf3, 0x31, 0x00, 0xc0, 0x18, 0x12, 0x00, 0x00, 0x00, 0x00, 0x52, 0x65, 0x67, 0x69, 0x73, 0x74,
++  0x72, 0x6f, 0x20, 0x47, 0x61, 0x6d, 0x65, 0x72, 0x2a, 0x06, 0x00, 0x22, 0x00, 0xbf, 0xaf, 0x32,
++  0x04, 0xbf, 0x21, 0x00, 0x00, 0x22, 0x06, 0xbf, 0xcd, 0xf8, 0x00, 0xfe, 0x40, 0x30, 0x11, 0xc6,
++  0xf8, 0x32, 0x05, 0xbf, 0xcd, 0xf8, 0x00, 0x47, 0x3a, 0x05, 0xbf, 0x4f, 0xed, 0x41, 0x18, 0xe8,
++  0xfe, 0xe0, 0xca, 0x9a, 0x00, 0xfe, 0xf0, 0x28, 0x06, 0xfe, 0xff, 0x28, 0x32, 0x18, 0xd9, 0xcd,
++  0xf8, 0x00, 0xf5, 0xcd, 0xf8, 0x00, 0x67, 0xf1, 0x6f, 0xed, 0x5b, 0x06, 0xbf, 0xb7, 0xed, 0x52,
++  0x38, 0x10, 0x28, 0x0e, 0x11, 0x00, 0x00, 0xed, 0x53, 0x06, 0xbf, 0x2b, 0x7c, 0xb5, 0x20, 0xfb,
++  0x18, 0xb6, 0xeb, 0x21, 0x00, 0x00, 0xb7, 0xed, 0x52, 0x22, 0x06, 0xbf, 0xc3, 0x28, 0x00, 0x2a,
++  0x08, 0x00, 0x7c, 0xb5, 0x28, 0x0a, 0x22, 0x00, 0xbf, 0xaf, 0x32, 0x04, 0xbf, 0xc3, 0x28, 0x00,
++  0x3e, 0x3f, 0xd3, 0xf8, 0xd3, 0xf9, 0xd3, 0xfa, 0x18, 0xfe, 0x2a, 0x06, 0xbf, 0x11, 0x37, 0x00,
++  0x19, 0x22, 0x06, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0xcd, 0xf8, 0x00, 0x32, 0x05, 0xbf, 0xcd, 0xf8, 0x00, 0xf5, 0xcd, 0xf8, 0x00, 0xf5, 0xcd, 0xf8,
++  0x00, 0x47, 0xf1, 0x4f, 0xc5, 0x3a, 0x04, 0xbf, 0x87, 0x87, 0x5f, 0x16, 0x00, 0x21, 0x08, 0xbf,
++  0x19, 0xed, 0x5b, 0x00, 0xbf, 0x73, 0x23, 0x72, 0x23, 0xed, 0x5b, 0x02, 0xbf, 0x73, 0x23, 0x72,
++  0x3a, 0x04, 0xbf, 0x3c, 0x32, 0x04, 0xbf, 0xc1, 0xed, 0x43, 0x02, 0xbf, 0xf1, 0x67, 0x3a, 0x05,
++  0xbf, 0x6f, 0x22, 0x00, 0xbf, 0xc3, 0x28, 0x00, 0x2a, 0x00, 0xbf, 0x7e, 0x23, 0x22, 0x00, 0xbf,
++  0x4f, 0x3a, 0x04, 0xbf, 0xb7, 0x28, 0x2c, 0x2a, 0x02, 0xbf, 0x2b, 0x22, 0x02, 0xbf, 0x7c, 0xb5,
++  0x20, 0x2d, 0x3a, 0x04, 0xbf, 0x3d, 0x32, 0x04, 0xbf, 0x87, 0x87, 0x5f, 0x16, 0x00, 0x21, 0x08,
++  0xbf, 0x19, 0x5e, 0x23, 0x56, 0x23, 0xed, 0x53, 0x00, 0xbf, 0x5e, 0x23, 0x56, 0xed, 0x53, 0x02,
++  0xbf, 0x18, 0x0c, 0x3a, 0x04, 0xbf, 0x3a, 0x04, 0xbf, 0x3a, 0x04, 0xbf, 0x00, 0x00, 0x13, 0x79,
++  0xc9,
++};
+diff --git a/src/engine/export/z80rom.cpp b/src/engine/export/z80rom.cpp
+new file mode 100644
+index 0000000..7647a4d
+--- /dev/null
++++ b/src/engine/export/z80rom.cpp
+@@ -0,0 +1,173 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++// Registro Gamer: ROM/program export for two Z80 machines whose chips the Tracker has:
++// - Casio PV-1000 (D65010G031): a cartridge ROM (.pv) that starts at $0000;
++// - Enterprise 64/128 (DAVE): an EXOS program (.com, file type 5) loaded at $0100.
++// the Z80 player (z80rdrv.asm) has no interrupt routine: it writes the ports of each tick and then waits a number of
++// 26-cycle turns, worked out here from what the tick writes (every byte read costs the same; the repeated runs of the
++// compressed log keep their own time in the driver), so the tempo is exact and equal ticks pack well.
++
++#include "z80rom.h"
++#include "../engine.h"
++#include "../ta-log.h"
++#include <fmt/printf.h>
++#include <map>
++#include <math.h>
++
++#include "z80rdrv_pv.inc"
++#include "z80rdrv_ep.inc"
++
++typedef std::vector<unsigned char> Tok;
++
++void DivExportZ80ROM::run() {
++  DivSystem want=(machine==0)?DIV_SYSTEM_PV1000:DIV_SYSTEM_DAVE;
++  const char* mName=(machine==0)?"Casio PV-1000":"Enterprise";
++  int sysC=-1;
++  for (int i=0; i<e->song.systemLen; i++) {
++    if (e->song.system[i]==want && sysC<0) {
++      sysC=i;
++    } else {
++      logAppendf("WARNING: chip %d (%s) is not exported to the %s; ignored",i,e->getSystemName(e->song.system[i]),mName);
++    }
++  }
++  if (sysC<0) {
++    fail(fmt::sprintf(_("no %s chip in this song"),(machine==0)?"PV-1000":"DAVE"));
++    return;
++  }
++  std::vector<int> sys;
++  sys.push_back(sysC);
++  if (!capture(sys)) {
++    fail("aborted");
++    return;
++  }
++  progress[0].amount=0.5f;
++  logAppend("packing the register log...");
++
++  DivDispatch* d=dispatchOf(sysC);
++  double z80=3579545.0;
++  if (machine==0) {
++    if (d!=NULL && d->chipClock>0) z80=(double)d->chipClock/5.0;
++  } else {
++    z80=4000000.0;
++    if (d!=NULL && d->chipClock>0 && fabs((double)d->chipClock-8000000.0)>1000.0) {
++      logAppendf("WARNING: DAVE clock %dHz: the Enterprise runs it at 8MHz (pitches will differ)",(int)d->chipClock);
++    }
++  }
++  int nRegs=(machine==0)?4:16;
++
++  // the writes of each tick: the last value of each register, in the order they first appear; unchanged ones dropped
++  std::vector<std::vector<Tok>> perTick(ticks.size());
++  int last[16];
++  bool dac=false;
++  for (int i=0; i<16; i++) last[i]=-1;
++  for (size_t t=0; t<ticks.size(); t++) {
++    if ((int)t==loopTick) for (int i=0; i<16; i++) last[i]=-1;
++    std::vector<int> order;
++    int val[16];
++    for (int i=0; i<16; i++) val[i]=-1;
++    for (RGWrite& w: ticks[t]) {
++      if (w.addr>=(unsigned int)nRegs) continue;
++      if (val[w.addr]<0) order.push_back(w.addr);
++      val[w.addr]=w.val&0xff;
++      if (machine==1 && w.addr==7 && (w.val&0x18)) dac=true;
++    }
++    for (int a: order) {
++      if (val[a]==last[a]) continue;
++      last[a]=val[a];
++      Tok c;
++      c.push_back(a);
++      c.push_back(val[a]);
++      perTick[t].push_back(c);
++    }
++  }
++  if (dac) logAppend("WARNING: the DAVE's DAC mode (samples) is not exported");
++
++  unsigned int drvAt=(machine==0)?Z80RDRIVERPV_INIT:Z80RDRIVEREP_INIT;
++  unsigned int logAt=(machine==0)?Z80RDRIVERPV_DRVEND:Z80RDRIVEREP_DRVEND;
++  unsigned int logEnd=(machine==0)?0x8000:0xbf00;
++  // cycles per tick (z80rdrv.asm): each byte read 162, each write 79 + 2 bytes, the tick command 174 + 3 bytes and
++  // 26 per wait turn. repeated runs pay for themselves (a debt in turns that the driver takes out of the next wait)
++  const double turnT=26.0;
++  double tickT=z80/tickRate;
++  if (tickT>60000.0*turnT) {
++    fail(_("the tick rate is too low for this player"));
++    return;
++  }
++  std::vector<Tok> tok;
++  int loopTok=-1;
++  double acc=0.0;
++  bool slow=false;
++  for (size_t t=0; t<ticks.size(); t++) {
++    if ((int)t==loopTick) loopTok=tok.size();
++    tok.insert(tok.end(),perTick[t].begin(),perTick[t].end());
++    acc+=tickT-(double)perTick[t].size()*(79.0+2.0*162.0)-(174.0+3.0*162.0);
++    int n=(int)floor(acc/turnT+0.5);
++    if (n<0) { n=0; slow=true; }
++    acc-=n*turnT;
++    Tok r;
++    r.push_back(0xf0); r.push_back(n&0xff); r.push_back((n>>8)&0xff);
++    tok.push_back(r);
++  }
++  tok.push_back(Tok(1,0xff));
++  int loopOut=-1;
++  std::vector<unsigned char> s=pack(tok,loopTok,logAt,8,loopOut,2);
++  if (slow) logAppend("WARNING: some ticks have more writes than the Z80 can do in one tick (they run late)");
++  size_t cap=logEnd-logAt;
++  logAppendf("log: %d bytes (%d free)",(int)s.size(),(int)cap);
++  if (s.size()>cap) {
++    fail(fmt::sprintf(_("the song does not fit in the %s: the log needs %d bytes but only %d are free.\nexport it as VGM instead (it has no size limit)."),mName,(int)s.size(),(int)cap));
++    return;
++  }
++
++  std::vector<unsigned char> blk;
++  if (machine==0) blk.assign(z80rDriverPv,z80rDriverPv+sizeof(z80rDriverPv));
++  else blk.assign(z80rDriverEp,z80rDriverEp+sizeof(z80rDriverEp));
++  unsigned int aLog=(machine==0)?Z80RDRIVERPV_LOG:Z80RDRIVEREP_LOG;
++  unsigned int aLoop=(machine==0)?Z80RDRIVERPV_LOOPP:Z80RDRIVEREP_LOOPP;
++  blk[aLog-drvAt]=logAt&0xff;
++  blk[aLog-drvAt+1]=logAt>>8;
++  if (loopOut>=0 && loopTick>=0) {
++    blk[aLoop-drvAt]=(logAt+loopOut)&0xff;
++    blk[aLoop-drvAt+1]=(logAt+loopOut)>>8;
++  }
++  blk.insert(blk.end(),s.begin(),s.end());
++
++  std::vector<unsigned char> f;
++  if (machine==0) {
++    // cartridge: 8, 16 or 32KB
++    size_t size=8192;
++    while (size<blk.size()) size<<=1;
++    f=blk;
++    f.resize(size,0xff);
++  } else {
++    // EXOS module header, type 5 (machine code program at $0100)
++    f.resize(16,0);
++    f[1]=5;
++    f[2]=blk.size()&0xff;
++    f[3]=(blk.size()>>8)&0xff;
++    f.insert(f.end(),blk.begin(),blk.end());
++  }
++  SafeWriter* w=new SafeWriter;
++  w->init();
++  w->write(f.data(),f.size());
++  output.push_back(DivROMExportOutput((machine==0)?"export.pv":"export.com",w));
++  progress[0].amount=1.0f;
++  logAppend("finished!");
++  running=false;
++}
+diff --git a/src/engine/export/z80rom.h b/src/engine/export/z80rom.h
+new file mode 100644
+index 0000000..284fdd7
+--- /dev/null
++++ b/src/engine/export/z80rom.h
+@@ -0,0 +1,28 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++
++#include "rgexport.h"
++
++class DivExportZ80ROM: public DivExportRG {
++  int machine; // 0 Casio PV-1000, 1 Enterprise
++  void run();
++  public:
++    DivExportZ80ROM(int m): machine(m) {}
++    ~DivExportZ80ROM() {}
++};
+diff --git a/src/engine/exportDef.cpp b/src/engine/exportDef.cpp
+index 46bd9b8..2e7586a 100644
+--- a/src/engine/exportDef.cpp
++++ b/src/engine/exportDef.cpp
+@@ -234,6 +234,28 @@ void DivEngine::registerROMExports() {
+     false, DIV_REQPOL_LAX
+   );
+ 
++  romExportDefs[DIV_ROM_PV1000]=new DivROMExportDef(
++    "Casio PV-1000 ROM", "Registro Gamer",
++    "cartridge ROM for the Casio PV-1000 (8 to 32KB) that plays the song.\n"
++    "register dump-based (the song is recorded tick by tick and compressed).",
++    "PV-1000 ROM files", ".pv",
++    {
++      DIV_SYSTEM_PV1000
++    },
++    false, DIV_REQPOL_LAX
++  );
++
++  romExportDefs[DIV_ROM_ENTERPRISE]=new DivROMExportDef(
++    "Enterprise program", "Registro Gamer",
++    "EXOS program (.com, file type 5) for the Enterprise 64/128 that plays the song (load it from the BASIC or EXOS).\n"
++    "register dump-based (the song is recorded tick by tick and compressed). the DAC mode (samples) is not exported.",
++    "Enterprise programs", ".com",
++    {
++      DIV_SYSTEM_DAVE
++    },
++    false, DIV_REQPOL_LAX
++  );
++
+   romExportDefs[DIV_ROM_SSF]=new DivROMExportDef(
+     "Sega Saturn SSF", "Registro Gamer",
+     "SSF (Saturn Sound Format) export.\n"
+diff --git a/src/engine/platform/pv1000.cpp b/src/engine/platform/pv1000.cpp
+index c1fd213..33d6a21 100644
+--- a/src/engine/platform/pv1000.cpp
++++ b/src/engine/platform/pv1000.cpp
+@@ -21,7 +21,7 @@
+ #include "../engine.h"
+ #include <math.h>
+ 
+-#define rWrite(a,v) {regPool[(a)]=(v)&0xff; d65010g031_write(&d65010g031,a,v);}
++#define rWrite(a,v) {regPool[(a)]=(v)&0xff; d65010g031_write(&d65010g031,a,v); if (dumpWrites) addWrite(a,(v)&0xff);}
+ 
+ #define CHIP_DIVIDER 1024
+ 
+-- 
+2.43.0
+

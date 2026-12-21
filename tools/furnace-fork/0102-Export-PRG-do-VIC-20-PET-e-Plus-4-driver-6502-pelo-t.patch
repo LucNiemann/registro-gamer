@@ -1,0 +1,1041 @@
+From 7d8412bb2a25c3e39d52791193d24cc2aa68064f Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 07:56:35 -0300
+Subject: [PATCH 102/104] Export: PRG do VIC-20, PET e Plus/4 (driver 6502 pelo
+ timer 1; forma de onda do VIC-20 em escritas a cada 16 ciclos; modo de
+ programa do PET pelo T2 e CB2)
+
+---
+ CMakeLists.txt                   |   1 +
+ scripts/rg-cbmdrv.py             |  19 ++
+ src/engine/export.cpp            |   4 +
+ src/engine/export.h              |   1 +
+ src/engine/export/cbmdrv.asm     | 373 +++++++++++++++++++++++++++++++
+ src/engine/export/cbmdrv_pet.inc |  79 +++++++
+ src/engine/export/cbmdrv_ted.inc |  64 ++++++
+ src/engine/export/cbmdrv_vic.inc |  64 ++++++
+ src/engine/export/prg.cpp        | 199 +++++++++++++++++
+ src/engine/export/prg.h          |  26 +++
+ src/engine/exportDef.cpp         |  12 +
+ src/engine/platform/pet.cpp      |   4 +
+ src/engine/platform/vic20.cpp    |   6 +-
+ src/engine/platform/vic20.h      |   1 +
+ 14 files changed, 852 insertions(+), 1 deletion(-)
+ create mode 100644 scripts/rg-cbmdrv.py
+ create mode 100644 src/engine/export/cbmdrv.asm
+ create mode 100644 src/engine/export/cbmdrv_pet.inc
+ create mode 100644 src/engine/export/cbmdrv_ted.inc
+ create mode 100644 src/engine/export/cbmdrv_vic.inc
+ create mode 100644 src/engine/export/prg.cpp
+ create mode 100644 src/engine/export/prg.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fb148f1..3125375 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -974,6 +974,7 @@ src/engine/export/ssf.cpp
+ src/engine/export/dsf.cpp
+ src/engine/export/wsr.cpp
+ src/engine/export/smaf.cpp
++src/engine/export/prg.cpp
+ src/engine/export/gsf.cpp
+ src/engine/export/nds2sf.cpp
+ src/engine/export/gbs.cpp
+diff --git a/scripts/rg-cbmdrv.py b/scripts/rg-cbmdrv.py
+new file mode 100644
+index 0000000..eb6c024
+--- /dev/null
++++ b/scripts/rg-cbmdrv.py
+@@ -0,0 +1,19 @@
++# monta o driver PRG (VIC-20, PET, Plus/4) de src/engine/export/cbmdrv.asm: as linhas marcadas ;@VIC, ;@PET ou ;@TED
++# só entram na máquina delas; gera cbmdrv_vic.inc, cbmdrv_pet.inc e cbmdrv_ted.inc com o rg-asm6502.py
++# uso: python3 scripts/rg-cbmdrv.py
++import subprocess,os,re,sys
++d=os.path.dirname(os.path.abspath(__file__))
++src=open(os.path.join(d,'../src/engine/export/cbmdrv.asm')).read()
++for m in ('VIC','PET','TED'):
++  out=[]
++  for l in src.split('\n'):
++    t=re.search(r';@(VIC|PET|TED)\s*$',l)
++    if t and t.group(1)!=m: continue
++    out.append(l)
++  tmp='/tmp/cbmdrv_%s.asm'%m.lower()
++  open(tmp,'w').write('\n'.join(out))
++  inc=os.path.join(d,'../src/engine/export/cbmdrv_%s.inc'%m.lower())
++  r=subprocess.run(['python3',os.path.join(d,'rg-asm6502.py'),tmp,'cbmDriver'+m.capitalize(),'gerado por cbmdrv.asm (scripts/rg-cbmdrv.py), máquina '+m],capture_output=True,text=True)
++  if r.returncode: sys.stderr.write(r.stderr); sys.exit(1)
++  open(inc,'w').write(r.stdout.replace('CBMDRIVER'+m.upper()+'_','CBM'+m+'_'))
++  print(inc,len(r.stdout))
+diff --git a/src/engine/export.cpp b/src/engine/export.cpp
+index 73c9e7d..f09d5f0 100644
+--- a/src/engine/export.cpp
++++ b/src/engine/export.cpp
+@@ -32,6 +32,7 @@
+ #include "export/dsf.h"
+ #include "export/wsr.h"
+ #include "export/smaf.h"
++#include "export/prg.h"
+ #include "export/gsf.h"
+ #include "export/nds2sf.h"
+ #include "export/gbs.h"
+@@ -91,6 +92,9 @@ DivROMExport* DivEngine::buildROM(DivROMExportOptions sys) {
+     case DIV_ROM_SMAF:
+       exporter=new DivExportSMAF;
+       break;
++    case DIV_ROM_PRG:
++      exporter=new DivExportPRG;
++      break;
+     case DIV_ROM_GBS:
+       exporter=new DivExportGBS;
+       break;
+diff --git a/src/engine/export.h b/src/engine/export.h
+index abaf5a0..c81a0a3 100644
+--- a/src/engine/export.h
++++ b/src/engine/export.h
+@@ -56,6 +56,7 @@ enum DivROMExportOptions {
+   DIV_ROM_DSF, // RG: Sega Dreamcast
+   DIV_ROM_WSR, // RG: WonderSwan
+   DIV_ROM_SMAF, // RG: Yamaha YMU759 (MA-2)
++  DIV_ROM_PRG, // RG: VIC-20, PET, Plus/4
+ 
+   DIV_ROM_MAX
+ };
+diff --git a/src/engine/export/cbmdrv.asm b/src/engine/export/cbmdrv.asm
+new file mode 100644
+index 0000000..574778d
+--- /dev/null
++++ b/src/engine/export/cbmdrv.asm
+@@ -0,0 +1,373 @@
++; driver PRG do Tracker do Registro Gamer para VIC-20, PET e Plus/4 (6502). um fonte só; as linhas com ;@VIC, ;@PET ou
++; ;@TED são só daquela máquina (scripts/rg-cbmdrv.py monta as três). o programa começa com uma linha de BASIC (SYS),
++; desliga as interrupções e fica tocando: o timer 1 (VIA no VIC-20 e no PET, TED no Plus/4) conta o tique, olhado em
++; laço (STEPS estouros de PERIOD ciclos por tique). escreve nos registradores de som a partir de IOB.
++; registro:
++;   00-3F vv          IOB+cmd = vv (no PET o ACR mantém o timer 1 contínuo)
++;   50 vv             PET: modo do programa (vv=1): a cada estouro do T2 põe o bit do padrão no CB2 (PCR) e gira
++;   40-42 6 bytes, ff VIC-20: carrega a forma de onda da voz cmd-40 (escritas a cada 16 ciclos) e põe a frequência ff
++;   E0 lo hi nl nh    toca n bytes que estão em hi:lo e volta (aninhado até 8)
++;   F0-FD             fim do tique; espera cmd-F0 tiques a mais
++;   FE nn             fim do tique; espera nn tiques a mais
++;   FF                volta ao ponto de repetição (ou acaba)
++.org $1201                              ;@VIC
++.org $0401                              ;@PET
++.org $1001                              ;@TED
++IOB = $9000                             ;@VIC
++IOB = $E840                             ;@PET
++IOB = $FF00                             ;@TED
++T1L = $9124                             ;@VIC
++T1H = $9125                             ;@VIC
++ACR = $912B                             ;@VIC
++IFR = $912D                             ;@VIC
++IER = $912E                             ;@VIC
++T1L = $E844                             ;@PET
++T1H = $E845                             ;@PET
++ACR = $E84B                             ;@PET
++IFR = $E84D                             ;@PET
++IER = $E84E                             ;@PET
++PTR = $FB
++CNT = $FD
++DEPTH = $F9
++WAIT = $FA
++SC = $F8
++BUF = $F0
++XS = $F7
++SWON = $E8                              ;@PET
++PATT = $E9                              ;@PET
++NL = $EA                                ;@PET
++NH = $EB                                ;@PET
++TT = $EC                                ;@PET
++WL = $EE                                ;@PET
++WH = $EF                                ;@PET
++; linha de BASIC: 10 SYS <START>
++  .byte LINE2 & 255, LINE2 >> 8, 10, 0, $9E
++  .byte $34, $36, $32, $31, 0           ;@VIC
++  .byte $31, $30, $33, $37, 0           ;@PET
++  .byte $34, $31, $30, $39, 0           ;@TED
++LINE2:
++  .byte 0, 0
++START:
++  jmp INIT
++; parâmetros (o exportador preenche)
++LOG:
++  .byte 0, 0
++LOOPP:
++  .byte 0, 0
++PERIOD:
++  .byte 0, 0
++STEPS:
++  .byte 1
++STK:
++  .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
++INIT:
++  sei
++  cld
++  ldx #$FF
++  txs
++  lda LOG
++  sta PTR
++  lda LOG+1
++  sta PTR+1
++  lda #0
++  sta DEPTH
++  sta WAIT
++  sta SWON                              ;@PET
++  lda #$7F                              ;@VIC
++  sta IER                               ;@VIC
++  lda #$7F                              ;@PET
++  sta IER                               ;@PET
++  lda #$40                              ;@VIC
++  sta ACR                               ;@VIC
++  lda #$40                              ;@PET
++  sta ACR                               ;@PET
++  lda PERIOD                            ;@VIC
++  sta T1L                               ;@VIC
++  lda PERIOD+1                          ;@VIC
++  sta T1H                               ;@VIC
++  lda PERIOD                            ;@PET
++  sta T1L                               ;@PET
++  lda PERIOD+1                          ;@PET
++  sta T1H                               ;@PET
++  lda #0                                ;@TED
++  sta $FF0A                             ;@TED
++  lda PERIOD                            ;@TED
++  sta $FF00                             ;@TED
++  lda PERIOD+1                          ;@TED
++  sta $FF01                             ;@TED
++  lda #$08                              ;@TED
++  sta $FF09                             ;@TED
++TLOOP:
++  lda STEPS
++  sta SC
++TW:
++  lda SWON                              ;@PET
++  beq TW0                               ;@PET
++  lda #$20                              ;@PET
++  bit IFR                               ;@PET
++  beq TW0                               ;@PET
++  jsr SWB                               ;@PET
++TW0:                                    ;@PET
++  lda #$40                              ;@VIC
++  bit IFR                               ;@VIC
++  beq TW                                ;@VIC
++  lda T1L                               ;@VIC
++  lda #$40                              ;@PET
++  bit IFR                               ;@PET
++  beq TW                                ;@PET
++  lda T1L                               ;@PET
++  lda #$08                              ;@TED
++  bit $FF09                             ;@TED
++  beq TW                                ;@TED
++  sta $FF09                             ;@TED
++  dec SC
++  bne TW
++  jsr TICK
++  jmp TLOOP
++
++TICK:
++  lda WAIT
++  beq RD
++  dec WAIT
++  rts
++RD:
++  jsr GB
++  cmp #$F0
++  bcs CTL
++  cmp #$E0
++  bne RD1
++  jmp REF
++RD1:
++  cmp #$50                              ;@PET
++  bne RD3                               ;@PET
++  jsr GB                                ;@PET
++  sta SWON                              ;@PET
++  jmp RD                                ;@PET
++RD3:
++  cmp #$40
++  bcc RD2
++  jmp WAV
++RD2:
++  tax
++  jsr GB
++  cpx #$0B                              ;@PET
++  bne WR                                ;@PET
++  ora #$40                              ;@PET
++WR:
++  sta IOB,x
++  cpx #$0A                              ;@PET
++  bne WR1                               ;@PET
++  sta PATT                              ;@PET
++WR1:                                    ;@PET
++  cpx #$08                              ;@PET
++  bne WR2                               ;@PET
++  sta NL                                ;@PET
++WR2:                                    ;@PET
++  cpx #$09                              ;@PET
++  bne WR3                               ;@PET
++  sta NH                                ;@PET
++WR3:                                    ;@PET
++  jmp RD
++CTL:
++  cmp #$FE
++  bcc WK
++  beq WN
++  lda LOOPP+1
++  beq FIM
++  sta PTR+1
++  lda LOOPP
++  sta PTR
++  lda #0
++  sta DEPTH
++  jmp RD
++WK:
++  sec
++  sbc #$F0
++  sta WAIT
++  rts
++WN:
++  jsr GB
++  sta WAIT
++  rts
++FIM:
++  lda #0
++  sta IOB+$0E                           ;@VIC
++  sta IOB+$11                           ;@TED
++  sta IOB+$0B                           ;@PET
++FL:
++  jmp FL
++; VIC-20: forma de onda da voz (A = 40..42): lê os 7 bytes antes, depois as escritas no tempo certo
++WAV:
++  and #$03
++  pha
++  ldx #0
++WV1:
++  stx SC
++  jsr GB
++  ldx SC
++  sta BUF,x
++  inx
++  cpx #7
++  bne WV1
++  pla
++  tax
++  lda #126
++  sta IOB+$0A,x
++  ldy #208
++WD1:
++  dey
++  bne WD1
++  ldy #208
++WD2:
++  dey
++  bne WD2
++  lda BUF
++  sta IOB+$0A,x
++  nop
++  nop
++  nop
++  nop
++  lda BUF+1
++  sta IOB+$0A,x
++  nop
++  nop
++  nop
++  nop
++  lda BUF+2
++  sta IOB+$0A,x
++  nop
++  nop
++  nop
++  nop
++  lda BUF+3
++  sta IOB+$0A,x
++  nop
++  nop
++  nop
++  nop
++  lda BUF+4
++  sta IOB+$0A,x
++  nop
++  nop
++  nop
++  nop
++  lda BUF+5
++  sta IOB+$0A,x
++  nop
++  nop
++  nop
++  nop
++  lda BUF+6
++  sta IOB+$0A,x
++  jmp RD
++; PET, modo do programa: o bit 0 do padrão no CB2 (PCR: $C0 baixo, $E0 alto), gira o padrão e recomeça o T2 para o
++; próximo bit cair 2*(N+2) ciclos depois do estouro anterior (o período do Furnace): o T2 continua contando depois de
++; estourar, então o que ele marca agora diz quanto já passou (34 ciclos da leitura até a escrita entram na conta)
++SWB:                                    ;@PET
++  lda PATT                              ;@PET
++  lsr                                   ;@PET
++  bcc SW1                               ;@PET
++  ora #$80                              ;@PET
++SW1:                                    ;@PET
++  sta PATT                              ;@PET
++  lda #$C0                              ;@PET
++  bcc SW2                               ;@PET
++  lda #$E0                              ;@PET
++SW2:                                    ;@PET
++  sta $E84C                             ;@PET
++  lda NL                                ;@PET
++  asl                                   ;@PET
++  sta WL                                ;@PET
++  lda NH                                ;@PET
++  rol                                   ;@PET
++  sta WH                                ;@PET
++  lda WL                                ;@PET
++  sec                                   ;@PET
++  sbc #31                               ;@PET
++  sta WL                                ;@PET
++  lda WH                                ;@PET
++  sbc #0                                ;@PET
++  sta WH                                ;@PET
++  lda $E848                             ;@PET
++  sta TT                                ;@PET
++  lda $E849                             ;@PET
++  sta TT+1                              ;@PET
++  clc                                   ;@PET
++  lda TT                                ;@PET
++  adc WL                                ;@PET
++  sta $E848                             ;@PET
++  lda TT+1                              ;@PET
++  adc WH                                ;@PET
++  sta $E849                             ;@PET
++  rts                                   ;@PET
++; trecho repetido: guarda ponteiro e contador e vai para hi:lo
++REF:
++  jsr GB
++  sta BUF
++  jsr GB
++  sta BUF+1
++  jsr GB
++  sta BUF+2
++  jsr GB
++  sta BUF+3
++  lda DEPTH
++  asl
++  asl
++  tax
++  lda PTR
++  sta STK,x
++  lda PTR+1
++  sta STK+1,x
++  lda CNT
++  sta STK+2,x
++  lda CNT+1
++  sta STK+3,x
++  inc DEPTH
++  lda BUF+2
++  sta CNT
++  lda BUF+3
++  sta CNT+1
++  lda BUF
++  sta PTR
++  lda BUF+1
++  sta PTR+1
++  jmp RD
++; um byte do registro em A (no fim de um trecho repetido, volta)
++GB:
++  ldy #0
++  lda (PTR),y
++  inc PTR
++  bne GB1
++  inc PTR+1
++GB1:
++  ldy DEPTH
++  beq GB9
++  pha
++  lda CNT
++  bne GB2
++  dec CNT+1
++GB2:
++  dec CNT
++  lda CNT
++  ora CNT+1
++  bne GB8
++  stx XS
++  dec DEPTH
++  lda DEPTH
++  asl
++  asl
++  tax
++  lda STK,x
++  sta PTR
++  lda STK+1,x
++  sta PTR+1
++  lda STK+2,x
++  sta CNT
++  lda STK+3,x
++  sta CNT+1
++  ldx XS
++GB8:
++  pla
++GB9:
++  rts
++DRVEND:
+diff --git a/src/engine/export/cbmdrv_pet.inc b/src/engine/export/cbmdrv_pet.inc
+new file mode 100644
+index 0000000..3e57a55
+--- /dev/null
++++ b/src/engine/export/cbmdrv_pet.inc
+@@ -0,0 +1,79 @@
++// gerado por cbmdrv_pet.asm (montador 6502 em scripts/rg-asm6502.py); não editar à mão
++// gerado por cbmdrv.asm (scripts/rg-cbmdrv.py), máquina PET
++#define CBMPET_CTL 0x04e5
++#define CBMPET_DRVEND 0x0637
++#define CBMPET_FIM 0x050a
++#define CBMPET_FL 0x050f
++#define CBMPET_GB 0x05f9
++#define CBMPET_GB1 0x0603
++#define CBMPET_GB2 0x060e
++#define CBMPET_GB8 0x0635
++#define CBMPET_GB9 0x0636
++#define CBMPET_INIT 0x0447
++#define CBMPET_LINE2 0x040b
++#define CBMPET_LOG 0x0410
++#define CBMPET_LOOPP 0x0412
++#define CBMPET_PERIOD 0x0414
++#define CBMPET_RD 0x04a2
++#define CBMPET_RD1 0x04b0
++#define CBMPET_RD2 0x04c3
++#define CBMPET_RD3 0x04bc
++#define CBMPET_REF 0x05b7
++#define CBMPET_START 0x040d
++#define CBMPET_STEPS 0x0416
++#define CBMPET_STK 0x0417
++#define CBMPET_SW1 0x057b
++#define CBMPET_SW2 0x0583
++#define CBMPET_SWB 0x0574
++#define CBMPET_TICK 0x049b
++#define CBMPET_TLOOP 0x0474
++#define CBMPET_TW 0x0479
++#define CBMPET_TW0 0x0487
++#define CBMPET_WAV 0x0512
++#define CBMPET_WD1 0x052e
++#define CBMPET_WD2 0x0533
++#define CBMPET_WK 0x04fe
++#define CBMPET_WN 0x0504
++#define CBMPET_WR 0x04cd
++#define CBMPET_WR1 0x04d6
++#define CBMPET_WR2 0x04dc
++#define CBMPET_WR3 0x04e2
++#define CBMPET_WV1 0x0517
++static const unsigned char cbmDriverPet[566]={
++  0x0b, 0x04, 0x0a, 0x00, 0x9e, 0x31, 0x30, 0x33, 0x37, 0x00, 0x00, 0x00, 0x4c, 0x47, 0x04, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x78, 0xd8, 0xa2, 0xff, 0x9a, 0xad, 0x10, 0x04, 0x85, 0xfb,
++  0xad, 0x11, 0x04, 0x85, 0xfc, 0xa9, 0x00, 0x85, 0xf9, 0x85, 0xfa, 0x85, 0xe8, 0xa9, 0x7f, 0x8d,
++  0x4e, 0xe8, 0xa9, 0x40, 0x8d, 0x4b, 0xe8, 0xad, 0x14, 0x04, 0x8d, 0x44, 0xe8, 0xad, 0x15, 0x04,
++  0x8d, 0x45, 0xe8, 0xad, 0x16, 0x04, 0x85, 0xf8, 0xa5, 0xe8, 0xf0, 0x0a, 0xa9, 0x20, 0x2c, 0x4d,
++  0xe8, 0xf0, 0x03, 0x20, 0x74, 0x05, 0xa9, 0x40, 0x2c, 0x4d, 0xe8, 0xf0, 0xeb, 0xad, 0x44, 0xe8,
++  0xc6, 0xf8, 0xd0, 0xe4, 0x20, 0x9b, 0x04, 0x4c, 0x74, 0x04, 0xa5, 0xfa, 0xf0, 0x03, 0xc6, 0xfa,
++  0x60, 0x20, 0xf9, 0x05, 0xc9, 0xf0, 0xb0, 0x3c, 0xc9, 0xe0, 0xd0, 0x03, 0x4c, 0xb7, 0x05, 0xc9,
++  0x50, 0xd0, 0x08, 0x20, 0xf9, 0x05, 0x85, 0xe8, 0x4c, 0xa2, 0x04, 0xc9, 0x40, 0x90, 0x03, 0x4c,
++  0x12, 0x05, 0xaa, 0x20, 0xf9, 0x05, 0xe0, 0x0b, 0xd0, 0x02, 0x09, 0x40, 0x9d, 0x40, 0xe8, 0xe0,
++  0x0a, 0xd0, 0x02, 0x85, 0xe9, 0xe0, 0x08, 0xd0, 0x02, 0x85, 0xea, 0xe0, 0x09, 0xd0, 0x02, 0x85,
++  0xeb, 0x4c, 0xa2, 0x04, 0xc9, 0xfe, 0x90, 0x15, 0xf0, 0x19, 0xad, 0x13, 0x04, 0xf0, 0x1a, 0x85,
++  0xfc, 0xad, 0x12, 0x04, 0x85, 0xfb, 0xa9, 0x00, 0x85, 0xf9, 0x4c, 0xa2, 0x04, 0x38, 0xe9, 0xf0,
++  0x85, 0xfa, 0x60, 0x20, 0xf9, 0x05, 0x85, 0xfa, 0x60, 0xa9, 0x00, 0x8d, 0x4b, 0xe8, 0x4c, 0x0f,
++  0x05, 0x29, 0x03, 0x48, 0xa2, 0x00, 0x86, 0xf8, 0x20, 0xf9, 0x05, 0xa6, 0xf8, 0x95, 0xf0, 0xe8,
++  0xe0, 0x07, 0xd0, 0xf2, 0x68, 0xaa, 0xa9, 0x7e, 0x9d, 0x4a, 0xe8, 0xa0, 0xd0, 0x88, 0xd0, 0xfd,
++  0xa0, 0xd0, 0x88, 0xd0, 0xfd, 0xa5, 0xf0, 0x9d, 0x4a, 0xe8, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf1,
++  0x9d, 0x4a, 0xe8, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf2, 0x9d, 0x4a, 0xe8, 0xea, 0xea, 0xea, 0xea,
++  0xa5, 0xf3, 0x9d, 0x4a, 0xe8, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf4, 0x9d, 0x4a, 0xe8, 0xea, 0xea,
++  0xea, 0xea, 0xa5, 0xf5, 0x9d, 0x4a, 0xe8, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf6, 0x9d, 0x4a, 0xe8,
++  0x4c, 0xa2, 0x04, 0xa5, 0xe9, 0x4a, 0x90, 0x02, 0x09, 0x80, 0x85, 0xe9, 0xa9, 0xc0, 0x90, 0x02,
++  0xa9, 0xe0, 0x8d, 0x4c, 0xe8, 0xa5, 0xea, 0x0a, 0x85, 0xee, 0xa5, 0xeb, 0x2a, 0x85, 0xef, 0xa5,
++  0xee, 0x38, 0xe9, 0x1f, 0x85, 0xee, 0xa5, 0xef, 0xe9, 0x00, 0x85, 0xef, 0xad, 0x48, 0xe8, 0x85,
++  0xec, 0xad, 0x49, 0xe8, 0x85, 0xed, 0x18, 0xa5, 0xec, 0x65, 0xee, 0x8d, 0x48, 0xe8, 0xa5, 0xed,
++  0x65, 0xef, 0x8d, 0x49, 0xe8, 0x60, 0x20, 0xf9, 0x05, 0x85, 0xf0, 0x20, 0xf9, 0x05, 0x85, 0xf1,
++  0x20, 0xf9, 0x05, 0x85, 0xf2, 0x20, 0xf9, 0x05, 0x85, 0xf3, 0xa5, 0xf9, 0x0a, 0x0a, 0xaa, 0xa5,
++  0xfb, 0x9d, 0x17, 0x04, 0xa5, 0xfc, 0x9d, 0x18, 0x04, 0xa5, 0xfd, 0x9d, 0x19, 0x04, 0xa5, 0xfe,
++  0x9d, 0x1a, 0x04, 0xe6, 0xf9, 0xa5, 0xf2, 0x85, 0xfd, 0xa5, 0xf3, 0x85, 0xfe, 0xa5, 0xf0, 0x85,
++  0xfb, 0xa5, 0xf1, 0x85, 0xfc, 0x4c, 0xa2, 0x04, 0xa0, 0x00, 0xb1, 0xfb, 0xe6, 0xfb, 0xd0, 0x02,
++  0xe6, 0xfc, 0xa4, 0xf9, 0xf0, 0x2f, 0x48, 0xa5, 0xfd, 0xd0, 0x02, 0xc6, 0xfe, 0xc6, 0xfd, 0xa5,
++  0xfd, 0x05, 0xfe, 0xd0, 0x1f, 0x86, 0xf7, 0xc6, 0xf9, 0xa5, 0xf9, 0x0a, 0x0a, 0xaa, 0xbd, 0x17,
++  0x04, 0x85, 0xfb, 0xbd, 0x18, 0x04, 0x85, 0xfc, 0xbd, 0x19, 0x04, 0x85, 0xfd, 0xbd, 0x1a, 0x04,
++  0x85, 0xfe, 0xa6, 0xf7, 0x68, 0x60,
++};
+diff --git a/src/engine/export/cbmdrv_ted.inc b/src/engine/export/cbmdrv_ted.inc
+new file mode 100644
+index 0000000..9d94bc9
+--- /dev/null
++++ b/src/engine/export/cbmdrv_ted.inc
+@@ -0,0 +1,64 @@
++// gerado por cbmdrv_ted.asm (montador 6502 em scripts/rg-asm6502.py); não editar à mão
++// gerado por cbmdrv.asm (scripts/rg-cbmdrv.py), máquina TED
++#define CBMTED_CTL 0x10b1
++#define CBMTED_DRVEND 0x11c0
++#define CBMTED_FIM 0x10d6
++#define CBMTED_FL 0x10db
++#define CBMTED_GB 0x1182
++#define CBMTED_GB1 0x118c
++#define CBMTED_GB2 0x1197
++#define CBMTED_GB8 0x11be
++#define CBMTED_GB9 0x11bf
++#define CBMTED_INIT 0x1047
++#define CBMTED_LINE2 0x100b
++#define CBMTED_LOG 0x1010
++#define CBMTED_LOOPP 0x1012
++#define CBMTED_PERIOD 0x1014
++#define CBMTED_RD 0x1092
++#define CBMTED_RD1 0x10a0
++#define CBMTED_RD2 0x10a7
++#define CBMTED_RD3 0x10a0
++#define CBMTED_REF 0x1140
++#define CBMTED_START 0x100d
++#define CBMTED_STEPS 0x1016
++#define CBMTED_STK 0x1017
++#define CBMTED_TICK 0x108b
++#define CBMTED_TLOOP 0x1072
++#define CBMTED_TW 0x1077
++#define CBMTED_WAV 0x10de
++#define CBMTED_WD1 0x10fa
++#define CBMTED_WD2 0x10ff
++#define CBMTED_WK 0x10ca
++#define CBMTED_WN 0x10d0
++#define CBMTED_WR 0x10ab
++#define CBMTED_WV1 0x10e3
++static const unsigned char cbmDriverTed[447]={
++  0x0b, 0x10, 0x0a, 0x00, 0x9e, 0x34, 0x31, 0x30, 0x39, 0x00, 0x00, 0x00, 0x4c, 0x47, 0x10, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x78, 0xd8, 0xa2, 0xff, 0x9a, 0xad, 0x10, 0x10, 0x85, 0xfb,
++  0xad, 0x11, 0x10, 0x85, 0xfc, 0xa9, 0x00, 0x85, 0xf9, 0x85, 0xfa, 0xa9, 0x00, 0x8d, 0x0a, 0xff,
++  0xad, 0x14, 0x10, 0x8d, 0x00, 0xff, 0xad, 0x15, 0x10, 0x8d, 0x01, 0xff, 0xa9, 0x08, 0x8d, 0x09,
++  0xff, 0xad, 0x16, 0x10, 0x85, 0xf8, 0xa9, 0x08, 0x2c, 0x09, 0xff, 0xf0, 0xf9, 0x8d, 0x09, 0xff,
++  0xc6, 0xf8, 0xd0, 0xf2, 0x20, 0x8b, 0x10, 0x4c, 0x72, 0x10, 0xa5, 0xfa, 0xf0, 0x03, 0xc6, 0xfa,
++  0x60, 0x20, 0x82, 0x11, 0xc9, 0xf0, 0xb0, 0x18, 0xc9, 0xe0, 0xd0, 0x03, 0x4c, 0x40, 0x11, 0xc9,
++  0x40, 0x90, 0x03, 0x4c, 0xde, 0x10, 0xaa, 0x20, 0x82, 0x11, 0x9d, 0x00, 0xff, 0x4c, 0x92, 0x10,
++  0xc9, 0xfe, 0x90, 0x15, 0xf0, 0x19, 0xad, 0x13, 0x10, 0xf0, 0x1a, 0x85, 0xfc, 0xad, 0x12, 0x10,
++  0x85, 0xfb, 0xa9, 0x00, 0x85, 0xf9, 0x4c, 0x92, 0x10, 0x38, 0xe9, 0xf0, 0x85, 0xfa, 0x60, 0x20,
++  0x82, 0x11, 0x85, 0xfa, 0x60, 0xa9, 0x00, 0x8d, 0x11, 0xff, 0x4c, 0xdb, 0x10, 0x29, 0x03, 0x48,
++  0xa2, 0x00, 0x86, 0xf8, 0x20, 0x82, 0x11, 0xa6, 0xf8, 0x95, 0xf0, 0xe8, 0xe0, 0x07, 0xd0, 0xf2,
++  0x68, 0xaa, 0xa9, 0x7e, 0x9d, 0x0a, 0xff, 0xa0, 0xd0, 0x88, 0xd0, 0xfd, 0xa0, 0xd0, 0x88, 0xd0,
++  0xfd, 0xa5, 0xf0, 0x9d, 0x0a, 0xff, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf1, 0x9d, 0x0a, 0xff, 0xea,
++  0xea, 0xea, 0xea, 0xa5, 0xf2, 0x9d, 0x0a, 0xff, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf3, 0x9d, 0x0a,
++  0xff, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf4, 0x9d, 0x0a, 0xff, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf5,
++  0x9d, 0x0a, 0xff, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf6, 0x9d, 0x0a, 0xff, 0x4c, 0x92, 0x10, 0x20,
++  0x82, 0x11, 0x85, 0xf0, 0x20, 0x82, 0x11, 0x85, 0xf1, 0x20, 0x82, 0x11, 0x85, 0xf2, 0x20, 0x82,
++  0x11, 0x85, 0xf3, 0xa5, 0xf9, 0x0a, 0x0a, 0xaa, 0xa5, 0xfb, 0x9d, 0x17, 0x10, 0xa5, 0xfc, 0x9d,
++  0x18, 0x10, 0xa5, 0xfd, 0x9d, 0x19, 0x10, 0xa5, 0xfe, 0x9d, 0x1a, 0x10, 0xe6, 0xf9, 0xa5, 0xf2,
++  0x85, 0xfd, 0xa5, 0xf3, 0x85, 0xfe, 0xa5, 0xf0, 0x85, 0xfb, 0xa5, 0xf1, 0x85, 0xfc, 0x4c, 0x92,
++  0x10, 0xa0, 0x00, 0xb1, 0xfb, 0xe6, 0xfb, 0xd0, 0x02, 0xe6, 0xfc, 0xa4, 0xf9, 0xf0, 0x2f, 0x48,
++  0xa5, 0xfd, 0xd0, 0x02, 0xc6, 0xfe, 0xc6, 0xfd, 0xa5, 0xfd, 0x05, 0xfe, 0xd0, 0x1f, 0x86, 0xf7,
++  0xc6, 0xf9, 0xa5, 0xf9, 0x0a, 0x0a, 0xaa, 0xbd, 0x17, 0x10, 0x85, 0xfb, 0xbd, 0x18, 0x10, 0x85,
++  0xfc, 0xbd, 0x19, 0x10, 0x85, 0xfd, 0xbd, 0x1a, 0x10, 0x85, 0xfe, 0xa6, 0xf7, 0x68, 0x60,
++};
+diff --git a/src/engine/export/cbmdrv_vic.inc b/src/engine/export/cbmdrv_vic.inc
+new file mode 100644
+index 0000000..6a4b956
+--- /dev/null
++++ b/src/engine/export/cbmdrv_vic.inc
+@@ -0,0 +1,64 @@
++// gerado por cbmdrv_vic.asm (montador 6502 em scripts/rg-asm6502.py); não editar à mão
++// gerado por cbmdrv.asm (scripts/rg-cbmdrv.py), máquina VIC
++#define CBMVIC_CTL 0x12b1
++#define CBMVIC_DRVEND 0x13c0
++#define CBMVIC_FIM 0x12d6
++#define CBMVIC_FL 0x12db
++#define CBMVIC_GB 0x1382
++#define CBMVIC_GB1 0x138c
++#define CBMVIC_GB2 0x1397
++#define CBMVIC_GB8 0x13be
++#define CBMVIC_GB9 0x13bf
++#define CBMVIC_INIT 0x1247
++#define CBMVIC_LINE2 0x120b
++#define CBMVIC_LOG 0x1210
++#define CBMVIC_LOOPP 0x1212
++#define CBMVIC_PERIOD 0x1214
++#define CBMVIC_RD 0x1292
++#define CBMVIC_RD1 0x12a0
++#define CBMVIC_RD2 0x12a7
++#define CBMVIC_RD3 0x12a0
++#define CBMVIC_REF 0x1340
++#define CBMVIC_START 0x120d
++#define CBMVIC_STEPS 0x1216
++#define CBMVIC_STK 0x1217
++#define CBMVIC_TICK 0x128b
++#define CBMVIC_TLOOP 0x1272
++#define CBMVIC_TW 0x1277
++#define CBMVIC_WAV 0x12de
++#define CBMVIC_WD1 0x12fa
++#define CBMVIC_WD2 0x12ff
++#define CBMVIC_WK 0x12ca
++#define CBMVIC_WN 0x12d0
++#define CBMVIC_WR 0x12ab
++#define CBMVIC_WV1 0x12e3
++static const unsigned char cbmDriverVic[447]={
++  0x0b, 0x12, 0x0a, 0x00, 0x9e, 0x34, 0x36, 0x32, 0x31, 0x00, 0x00, 0x00, 0x4c, 0x47, 0x12, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x78, 0xd8, 0xa2, 0xff, 0x9a, 0xad, 0x10, 0x12, 0x85, 0xfb,
++  0xad, 0x11, 0x12, 0x85, 0xfc, 0xa9, 0x00, 0x85, 0xf9, 0x85, 0xfa, 0xa9, 0x7f, 0x8d, 0x2e, 0x91,
++  0xa9, 0x40, 0x8d, 0x2b, 0x91, 0xad, 0x14, 0x12, 0x8d, 0x24, 0x91, 0xad, 0x15, 0x12, 0x8d, 0x25,
++  0x91, 0xad, 0x16, 0x12, 0x85, 0xf8, 0xa9, 0x40, 0x2c, 0x2d, 0x91, 0xf0, 0xf9, 0xad, 0x24, 0x91,
++  0xc6, 0xf8, 0xd0, 0xf2, 0x20, 0x8b, 0x12, 0x4c, 0x72, 0x12, 0xa5, 0xfa, 0xf0, 0x03, 0xc6, 0xfa,
++  0x60, 0x20, 0x82, 0x13, 0xc9, 0xf0, 0xb0, 0x18, 0xc9, 0xe0, 0xd0, 0x03, 0x4c, 0x40, 0x13, 0xc9,
++  0x40, 0x90, 0x03, 0x4c, 0xde, 0x12, 0xaa, 0x20, 0x82, 0x13, 0x9d, 0x00, 0x90, 0x4c, 0x92, 0x12,
++  0xc9, 0xfe, 0x90, 0x15, 0xf0, 0x19, 0xad, 0x13, 0x12, 0xf0, 0x1a, 0x85, 0xfc, 0xad, 0x12, 0x12,
++  0x85, 0xfb, 0xa9, 0x00, 0x85, 0xf9, 0x4c, 0x92, 0x12, 0x38, 0xe9, 0xf0, 0x85, 0xfa, 0x60, 0x20,
++  0x82, 0x13, 0x85, 0xfa, 0x60, 0xa9, 0x00, 0x8d, 0x0e, 0x90, 0x4c, 0xdb, 0x12, 0x29, 0x03, 0x48,
++  0xa2, 0x00, 0x86, 0xf8, 0x20, 0x82, 0x13, 0xa6, 0xf8, 0x95, 0xf0, 0xe8, 0xe0, 0x07, 0xd0, 0xf2,
++  0x68, 0xaa, 0xa9, 0x7e, 0x9d, 0x0a, 0x90, 0xa0, 0xd0, 0x88, 0xd0, 0xfd, 0xa0, 0xd0, 0x88, 0xd0,
++  0xfd, 0xa5, 0xf0, 0x9d, 0x0a, 0x90, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf1, 0x9d, 0x0a, 0x90, 0xea,
++  0xea, 0xea, 0xea, 0xa5, 0xf2, 0x9d, 0x0a, 0x90, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf3, 0x9d, 0x0a,
++  0x90, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf4, 0x9d, 0x0a, 0x90, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf5,
++  0x9d, 0x0a, 0x90, 0xea, 0xea, 0xea, 0xea, 0xa5, 0xf6, 0x9d, 0x0a, 0x90, 0x4c, 0x92, 0x12, 0x20,
++  0x82, 0x13, 0x85, 0xf0, 0x20, 0x82, 0x13, 0x85, 0xf1, 0x20, 0x82, 0x13, 0x85, 0xf2, 0x20, 0x82,
++  0x13, 0x85, 0xf3, 0xa5, 0xf9, 0x0a, 0x0a, 0xaa, 0xa5, 0xfb, 0x9d, 0x17, 0x12, 0xa5, 0xfc, 0x9d,
++  0x18, 0x12, 0xa5, 0xfd, 0x9d, 0x19, 0x12, 0xa5, 0xfe, 0x9d, 0x1a, 0x12, 0xe6, 0xf9, 0xa5, 0xf2,
++  0x85, 0xfd, 0xa5, 0xf3, 0x85, 0xfe, 0xa5, 0xf0, 0x85, 0xfb, 0xa5, 0xf1, 0x85, 0xfc, 0x4c, 0x92,
++  0x12, 0xa0, 0x00, 0xb1, 0xfb, 0xe6, 0xfb, 0xd0, 0x02, 0xe6, 0xfc, 0xa4, 0xf9, 0xf0, 0x2f, 0x48,
++  0xa5, 0xfd, 0xd0, 0x02, 0xc6, 0xfe, 0xc6, 0xfd, 0xa5, 0xfd, 0x05, 0xfe, 0xd0, 0x1f, 0x86, 0xf7,
++  0xc6, 0xf9, 0xa5, 0xf9, 0x0a, 0x0a, 0xaa, 0xbd, 0x17, 0x12, 0x85, 0xfb, 0xbd, 0x18, 0x12, 0x85,
++  0xfc, 0xbd, 0x19, 0x12, 0x85, 0xfd, 0xbd, 0x1a, 0x12, 0x85, 0xfe, 0xa6, 0xf7, 0x68, 0x60,
++};
+diff --git a/src/engine/export/prg.cpp b/src/engine/export/prg.cpp
+new file mode 100644
+index 0000000..47aa3d3
+--- /dev/null
++++ b/src/engine/export/prg.cpp
+@@ -0,0 +1,199 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++// Registro Gamer: PRG export for the Commodore VIC-20, PET and Plus/4 (C16/Plus4 TED).
++// a program (load address + bytes) that starts with a BASIC line (SYS) and plays a register log forever with the
++// interrupts off: the 6502 player (cbmdrv.asm) waits for timer 1 (VIA on the VIC-20 and the PET, the TED's on the
++// Plus/4) and writes the sound registers. on the VIC-20, the key-on that loads a waveform into the shift
++// register (writes 16 cycles apart, as the Tracker does it) is a command of its own.
++// the program goes at the machine's BASIC start: VIC-20 $1201 (with an 8KB expansion or more), PET $0401,
++// Plus/4 $1001; the log runs up to $7FFF.
++
++#include "prg.h"
++#include "../engine.h"
++#include "../ta-log.h"
++#include <fmt/printf.h>
++#include <map>
++#include <math.h>
++
++#include "cbmdrv_vic.inc"
++#include "cbmdrv_pet.inc"
++#include "cbmdrv_ted.inc"
++
++typedef std::vector<unsigned char> Tok;
++
++static void prgPutWait(std::vector<Tok>& s, int frames) {
++  while (frames>0) {
++    int k=frames-1;
++    if (k>255) k=255;
++    if (k<=13) {
++      s.push_back(Tok(1,(unsigned char)(0xf0+k)));
++    } else {
++      Tok t;
++      t.push_back(0xfe);
++      t.push_back(k);
++      s.push_back(t);
++    }
++    frames-=k+1;
++  }
++}
++
++void DivExportPRG::run() {
++  int sysC=-1, mach=-1;   // 0 VIC-20, 1 PET, 2 Plus/4
++  for (int i=0; i<e->song.systemLen; i++) {
++    DivSystem s=e->song.system[i];
++    int m=(s==DIV_SYSTEM_VIC20)?0:(s==DIV_SYSTEM_PET)?1:(s==DIV_SYSTEM_TED)?2:-1;
++    if (m>=0 && sysC<0) {
++      sysC=i;
++      mach=m;
++    } else {
++      logAppendf("WARNING: chip %d (%s) is not exported to PRG; ignored",i,e->getSystemName(s));
++    }
++  }
++  if (sysC<0) {
++    fail(_("no VIC-20, PET or TED in this song"));
++    return;
++  }
++  std::vector<int> sys;
++  sys.push_back(sysC);
++  if (!capture(sys)) {
++    fail("aborted");
++    return;
++  }
++  progress[0].amount=0.5f;
++  logAppend("packing the register log...");
++
++  const unsigned char* drv=(mach==0)?cbmDriverVic:(mach==1)?cbmDriverPet:cbmDriverTed;
++  size_t drvLen=(mach==0)?sizeof(cbmDriverVic):(mach==1)?sizeof(cbmDriverPet):sizeof(cbmDriverTed);
++  unsigned int org=(mach==0)?0x1201:(mach==1)?0x0401:0x1001;
++  unsigned int aLog=(mach==0)?CBMVIC_LOG:(mach==1)?CBMPET_LOG:CBMTED_LOG;
++  unsigned int aLoop=(mach==0)?CBMVIC_LOOPP:(mach==1)?CBMPET_LOOPP:CBMTED_LOOPP;
++  unsigned int aPer=(mach==0)?CBMVIC_PERIOD:(mach==1)?CBMPET_PERIOD:CBMTED_PERIOD;
++  unsigned int aSteps=(mach==0)?CBMVIC_STEPS:(mach==1)?CBMPET_STEPS:CBMTED_STEPS;
++  unsigned int drvEnd=(mach==0)?CBMVIC_DRVEND:(mach==1)?CBMPET_DRVEND:CBMTED_DRVEND;
++
++  // VIC-20 waveform loading: the values written 16 cycles apart (as DivPlatformVIC20::acquire writes them)
++  static const unsigned char loadFreq[3]={0x7e,0x7d,0x7b};
++  static const unsigned char wavePatterns[16]={
++    0b0, 0b10, 0b100, 0b110, 0b1000, 0b1010, 0b1011, 0b1110,
++    0b10010, 0b10100, 0b10110, 0b11000, 0b11010, 0b100100, 0b101010, 0b101100
++  };
++
++  std::vector<Tok> tok;
++  int loopTok=-1, pending=0;
++  std::map<unsigned int,unsigned int> last;
++  for (size_t t=0; t<ticks.size(); t++) {
++    if ((int)t==loopTick) {
++      prgPutWait(tok,pending);
++      pending=0;
++      loopTok=tok.size();
++      last.clear();
++    }
++    std::vector<Tok> f;
++    for (RGWrite& w: ticks[t]) {
++      Tok c;
++      if (mach==0 && (w.addr&0xfffffff0)==0xffff0000) {
++        int v=w.addr&3;
++        if (v>2) continue;
++        int wave=(w.val>>8)&15;
++        c.push_back(0x40+v);
++        for (int bit=2; bit<=7; bit++) c.push_back(loadFreq[v]|((wavePatterns[wave]<<bit)&0x80));
++        c.push_back(w.val&0xff);
++        last[10+v]=w.val&0xff;
++      } else if (mach==1 && w.addr==0xffff0000) {
++        std::map<unsigned int,unsigned int>::iterator it=last.find(0x50);
++        if (it!=last.end() && it->second==(w.val&1)) continue;
++        last[0x50]=w.val&1;
++        c.push_back(0x50);
++        c.push_back(w.val&1);
++      } else if (w.addr<0x40) {
++        bool always=(mach==1 && w.addr==10);   // PET: writing the shift register restarts the pattern
++        std::map<unsigned int,unsigned int>::iterator it=last.find(w.addr);
++        if (!always && it!=last.end() && it->second==(w.val&0xff)) continue;
++        last[w.addr]=w.val&0xff;
++        c.push_back(w.addr);
++        c.push_back(w.val&0xff);
++      } else {
++        continue;
++      }
++      f.push_back(c);
++    }
++    if (!f.empty()) {
++      prgPutWait(tok,pending);
++      pending=0;
++      tok.insert(tok.end(),f.begin(),f.end());
++    }
++    pending++;
++  }
++  prgPutWait(tok,pending);
++  tok.push_back(Tok(1,0xff));
++
++  int loopOut=-1;
++  std::vector<unsigned char> s=pack(tok,loopTok,drvEnd,8,loopOut,2);
++  size_t cap=0x8000-drvEnd;
++  logAppendf("log: %d bytes (%d free)",(int)s.size(),(int)cap);
++  if (s.size()>cap) {
++    fail(fmt::sprintf(_("the song does not fit in the memory: the log needs %d bytes but only %d are free"),(int)s.size(),(int)cap));
++    return;
++  }
++
++  // timer: cycles per tick, in STEPS equal parts of up to 65000 cycles
++  DivDispatch* d=dispatchOf(sysC);
++  double clk=(d!=NULL && d->chipClock>0)?(double)d->chipClock:1000000.0;
++  if (mach==2) clk/=2.0;   // the TED's timers count at the single clock
++  double cyc=clk/tickRate;
++  int steps=(int)ceil(cyc/65000.0);
++  if (steps<1) steps=1;
++  if (steps>255) steps=255;
++  int per=(int)floor(cyc/steps+0.5);
++  if (mach<2) per-=2;     // VIA timer 1 (continuous): N+2 cycles
++  if (per<200) per=200;
++  if (per>65535) per=65535;
++
++  std::vector<unsigned char> img(drv,drv+drvLen);
++  auto at=[&](unsigned int a) -> unsigned char& { return img[a-org]; };
++  at(aLog)=drvEnd&0xff;
++  at(aLog+1)=drvEnd>>8;
++  if (loopOut>=0 && loopTick>=0) {
++    at(aLoop)=(drvEnd+loopOut)&0xff;
++    at(aLoop+1)=(drvEnd+loopOut)>>8;
++  }
++  at(aPer)=per&0xff;
++  at(aPer+1)=per>>8;
++  at(aSteps)=steps;
++  img.resize(drvEnd-org,0);
++  img.insert(img.end(),s.begin(),s.end());
++  unsigned int end=org+img.size();
++  if (mach==0) {
++    if (end>0x1e00) logAppendf("VIC-20: the program ends at $%04X: it needs a %dKB memory expansion",end,(end<=0x4000)?8:(end<=0x6000)?16:24);
++  } else if (mach==1) {
++    logAppendf("PET: the program ends at $%04X (it needs %dKB of RAM)",end,(end<=0x2000)?8:(end<=0x4000)?16:32);
++  } else {
++    if (end>0x4000) logAppendf("Plus/4: the program ends at $%04X (more than a C16 has)",end);
++  }
++
++  SafeWriter* w=new SafeWriter;
++  w->init();
++  w->writeC(org&0xff);
++  w->writeC(org>>8);
++  w->write(img.data(),img.size());
++  output.push_back(DivROMExportOutput("export.prg",w));
++  progress[0].amount=1.0f;
++  logAppend("finished!");
++  running=false;
++}
+diff --git a/src/engine/export/prg.h b/src/engine/export/prg.h
+new file mode 100644
+index 0000000..4351d2b
+--- /dev/null
++++ b/src/engine/export/prg.h
+@@ -0,0 +1,26 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++
++#include "rgexport.h"
++
++class DivExportPRG: public DivExportRG {
++  void run();
++  public:
++    ~DivExportPRG() {}
++};
+diff --git a/src/engine/exportDef.cpp b/src/engine/exportDef.cpp
+index 25d55bc..46bd9b8 100644
+--- a/src/engine/exportDef.cpp
++++ b/src/engine/exportDef.cpp
+@@ -222,6 +222,18 @@ void DivEngine::registerROMExports() {
+     false, DIV_REQPOL_LAX
+   );
+ 
++  romExportDefs[DIV_ROM_PRG]=new DivROMExportDef(
++    "Commodore PRG (VIC-20, PET, Plus/4)", "Registro Gamer",
++    "PRG export for the VIC-20, the PET and the Plus/4 (C16): a program that plays the song (LOAD, then RUN).\n"
++    "VIC-20 at $1201 (8KB memory expansion or more), PET at $0401, Plus/4 at $1001.\n"
++    "register dump-based (the song is recorded tick by tick and compressed).",
++    "PRG files", ".prg",
++    {
++      DIV_SYSTEM_VIC20, DIV_SYSTEM_PET, DIV_SYSTEM_TED
++    },
++    false, DIV_REQPOL_LAX
++  );
++
+   romExportDefs[DIV_ROM_SSF]=new DivROMExportDef(
+     "Sega Saturn SSF", "Registro Gamer",
+     "SSF (Saturn Sound Format) export.\n"
+diff --git a/src/engine/platform/pet.cpp b/src/engine/platform/pet.cpp
+index cf0bb40..9d6f013 100644
+--- a/src/engine/platform/pet.cpp
++++ b/src/engine/platform/pet.cpp
+@@ -53,6 +53,7 @@ void DivPlatformPET::rWrite(unsigned int addr, unsigned char val) {
+       break;
+   }
+   regPool[addr]=val;
++  if (dumpWrites) addWrite(addr,val);   // RG: para o exportador de PRG do PET
+ }
+ 
+ void DivPlatformPET::acquire(short** buf, size_t len) {
+@@ -94,6 +95,9 @@ void DivPlatformPET::writeOutVol() {
+     chan[0].enable=false;
+     rWrite(11,0);
+   }
++  // RG: para o exportador de PRG: liga/desliga o modo em que o programa gira o padrão a cada estouro do T2 e põe o
++  // bit no CB2 pelo PCR (as notas graves, com o byte alto do T2)
++  if (dumpWrites) addWrite(0xffff0000,(chan[0].enable && regPool[9]!=0)?1:0);
+ }
+ 
+ void DivPlatformPET::tick(bool sysTick) {
+diff --git a/src/engine/platform/vic20.cpp b/src/engine/platform/vic20.cpp
+index 23bdcf5..3465328 100644
+--- a/src/engine/platform/vic20.cpp
++++ b/src/engine/platform/vic20.cpp
+@@ -22,7 +22,7 @@
+ #include "../../ta-log.h"
+ #include <math.h>
+ 
+-#define rWrite(a,v) {regPool[(a)]=(v)&0xff; vic_sound_machine_store(vic,a,(v)&0xff);}
++#define rWrite(a,v) {regPool[(a)]=(v)&0xff; vic_sound_machine_store(vic,a,(v)&0xff); if (dumpWrites && !inAcquire) addWrite(a,(v)&0xff);}
+ 
+ #define CHIP_DIVIDER 32
+ #define SAMP_DIVIDER 4
+@@ -41,6 +41,7 @@ const char** DivPlatformVIC20::getRegisterSheet() {
+ }
+ 
+ void DivPlatformVIC20::acquire(short** buf, size_t len) {
++  inAcquire=true;
+   const unsigned char loadFreq[3] = {0x7e, 0x7d, 0x7b};
+   const unsigned char wavePatterns[16] = {
+     0b0,     0b10,    0b100,   0b110,   0b1000,  0b1010,   0b1011,   0b1110,
+@@ -81,6 +82,7 @@ void DivPlatformVIC20::acquire(short** buf, size_t len) {
+   for (int i=0; i<4; i++) {
+     oscBuf[i]->end(len);
+   }
++  inAcquire=false;
+ }
+ 
+ void DivPlatformVIC20::calcAndWriteOutVol(int ch, int env) {
+@@ -158,6 +160,8 @@ void DivPlatformVIC20::tick(bool sysTick) {
+           // 7*16 cycles to write 7 bits
+           chan[i].waveWriteCycle=137*16-1;
+           hasWaveWrite=true;
++          // RG: o carregamento da forma de onda (escritas no tempo certo) vai ao exportador como um evento
++          if (dumpWrites) addWrite(0xffff0000|i,((chan[i].wave&15)<<8)|((255-chan[i].freq)&0xff));
+         } else {
+           rWrite(10+i,255-chan[i].freq);
+         }
+diff --git a/src/engine/platform/vic20.h b/src/engine/platform/vic20.h
+index a3243cd..6ff891f 100644
+--- a/src/engine/platform/vic20.h
++++ b/src/engine/platform/vic20.h
+@@ -38,6 +38,7 @@ class DivPlatformVIC20: public DivDispatch {
+   DivPitchTable pitchTable;
+   bool isMuted[4];
+   bool hasWaveWrite;
++    bool inAcquire=false; // RG
+   bool filterOff;
+ 
+   unsigned char regPool[16];
+-- 
+2.43.0
+

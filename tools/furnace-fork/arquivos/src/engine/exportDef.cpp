@@ -184,6 +184,89 @@ void DivEngine::registerROMExports() {
     false, DIV_REQPOL_LAX
   );
 
+  romExportDefs[DIV_ROM_DSF]=new DivROMExportDef(
+    "Sega Dreamcast DSF", "Registro Gamer",
+    "DSF (Dreamcast Sound Format) export.\n"
+    "plays on any DSF player (Highly Theoretical, foobar2000, the blog's Chiptune Player, etc.).\n"
+    "the ARM7 player, the samples and the song share the 2MB of sound RAM.\n"
+    "register dump-based (the song is recorded tick by tick and compressed).",
+    "DSF files", ".dsf",
+    {
+      DIV_SYSTEM_AICA
+    },
+    false, DIV_REQPOL_LAX
+  );
+
+  romExportDefs[DIV_ROM_WSR]=new DivROMExportDef(
+    "WonderSwan WSR", "Registro Gamer",
+    "WSR (WonderSwan Sound Ripping format) export.\n"
+    "plays on any WSR player (in_wsr, foobar2000, the blog's Chiptune Player, etc.).\n"
+    "the V30MZ player, the PCM samples and the song share a ROM of up to 512KB.\n"
+    "register dump-based (the song is recorded tick by tick and compressed).",
+    "WSR files", ".wsr",
+    {
+      DIV_SYSTEM_SWAN
+    },
+    false, DIV_REQPOL_LAX
+  );
+
+  romExportDefs[DIV_ROM_SMAF]=new DivROMExportDef(
+    "Yamaha SMAF (MA-2)", "Registro Gamer",
+    "SMAF (.mmf) export for the Yamaha YMU759 (MA-2), in the MA-1/MA-2 HandyPhone format.\n"
+    "SMAF is a score: notes with pitch bend, expression and panning, and the instruments as MA-2 FM voices.\n"
+    "plays on SMAF players and on phones with the MA-2 or later. the PCM channel is not exported.",
+    "SMAF files", ".mmf",
+    {
+      DIV_SYSTEM_YMU759
+    },
+    false, DIV_REQPOL_LAX
+  );
+
+  romExportDefs[DIV_ROM_PRG]=new DivROMExportDef(
+    "Commodore PRG (VIC-20, PET, Plus/4)", "Registro Gamer",
+    "PRG export for the VIC-20, the PET and the Plus/4 (C16): a program that plays the song (LOAD, then RUN).\n"
+    "VIC-20 at $1201 (8KB memory expansion or more), PET at $0401, Plus/4 at $1001.\n"
+    "register dump-based (the song is recorded tick by tick and compressed).",
+    "PRG files", ".prg",
+    {
+      DIV_SYSTEM_VIC20, DIV_SYSTEM_PET, DIV_SYSTEM_TED
+    },
+    false, DIV_REQPOL_LAX
+  );
+
+  romExportDefs[DIV_ROM_PV1000]=new DivROMExportDef(
+    "Casio PV-1000 ROM", "Registro Gamer",
+    "cartridge ROM for the Casio PV-1000 (8 to 32KB) that plays the song.\n"
+    "register dump-based (the song is recorded tick by tick and compressed).",
+    "PV-1000 ROM files", ".pv",
+    {
+      DIV_SYSTEM_PV1000
+    },
+    false, DIV_REQPOL_LAX
+  );
+
+  romExportDefs[DIV_ROM_ENTERPRISE]=new DivROMExportDef(
+    "Enterprise program", "Registro Gamer",
+    "EXOS program (.com, file type 5) for the Enterprise 64/128 that plays the song (load it from the BASIC or EXOS).\n"
+    "register dump-based (the song is recorded tick by tick and compressed). the DAC mode (samples) is not exported.",
+    "Enterprise programs", ".com",
+    {
+      DIV_SYSTEM_DAVE
+    },
+    false, DIV_REQPOL_LAX
+  );
+
+  romExportDefs[DIV_ROM_SV]=new DivROMExportDef(
+    "Watara Supervision ROM", "Registro Gamer",
+    "cartridge ROM for the Watara Supervision (32 to 128KB) that plays the song, with its samples (DMA).\n"
+    "register dump-based (the song is recorded tick by tick and compressed).",
+    "Supervision ROM files", ".sv",
+    {
+      DIV_SYSTEM_SUPERVISION
+    },
+    false, DIV_REQPOL_LAX
+  );
+
   romExportDefs[DIV_ROM_SSF]=new DivROMExportDef(
     "Sega Saturn SSF", "Registro Gamer",
     "SSF (Saturn Sound Format) export.\n"
@@ -239,10 +322,11 @@ void DivEngine::registerROMExports() {
     "SID (PSID) export for the Commodore 64.\n"
     "plays on any SID player (sidplayfp, foobar2000, etc.) and on a real C64.\n"
     "up to 3 SID chips; the song must fit in the C64's memory.\n"
+    "C64 with software PCM: the samples play in 4 bits on the volume register, through the CIA 2 NMI.\n"
     "register dump-based (the song is recorded tick by tick and compressed).",
     "SID files", ".sid",
     {
-      DIV_SYSTEM_C64_6581, DIV_SYSTEM_C64_8580
+      DIV_SYSTEM_C64_6581, DIV_SYSTEM_C64_8580, DIV_SYSTEM_C64_PCM
     },
     false, DIV_REQPOL_LAX
   );
@@ -288,13 +372,13 @@ void DivEngine::registerROMExports() {
 
   romExportDefs[DIV_ROM_AY]=new DivROMExportDef(
     "ZX Spectrum AY", "Registro Gamer",
-    "AY (ZXAYEMUL) export for the ZX Spectrum 128: one AY-3-8910.\n"
+    "AY (ZXAYEMUL) export for the ZX Spectrum 128: one AY-3-8910, or the beeper (6-voice engine).\n"
     "plays on AY players (foobar2000, AY_Emul, Game Music Emu, the blog's Chiptune Player, etc.).\n"
     "the song must fit in the Spectrum's memory (about 48KB, compressed).\n"
     "register dump-based (the song is recorded tick by tick).",
     "AY files", ".ay",
     {
-      DIV_SYSTEM_AY8910
+      DIV_SYSTEM_AY8910, DIV_SYSTEM_SFX_BEEPER
     },
     false, DIV_REQPOL_LAX
   );
