@@ -587,14 +587,18 @@ void MaPlayer::fireEvent_(const Ev& e) {
         case Ev::Volume: {
             c.volume = (e.a & 0x7f) / 127.0f;
             for (int i = 0; i < kPoolSize; ++i)
-                if (pool_[i].active() && pool_[i].channel == int(e.ch))
+                if (pool_[i].active() && pool_[i].channel == int(e.ch)) {
                     pool_[i].setVolume(c.volume * c.expression);
+                    if (hook) hook->voz(3, i, e.ch, nullptr, 0.0, c.volume * c.expression);
+                }
         } break;
         case Ev::Expression: {
             c.expression = (e.a & 0x7f) / 127.0f;
             for (int i = 0; i < kPoolSize; ++i)
-                if (pool_[i].active() && pool_[i].channel == int(e.ch))
+                if (pool_[i].active() && pool_[i].channel == int(e.ch)) {
                     pool_[i].setVolume(c.volume * c.expression);
+                    if (hook) hook->voz(3, i, e.ch, nullptr, 0.0, c.volume * c.expression);
+                }
         } break;
         case Ev::Pan:       c.pan = ((e.a & 0x7f) - 64) / 64.0f; break;
         case Ev::Modulation:
@@ -603,8 +607,10 @@ void MaPlayer::fireEvent_(const Ev& e) {
         case Ev::PitchBend: {
             c.bend = double(e.a) / 8192.0 * 2.0;       // +-2 semitones default range
             for (int i = 0; i < kPoolSize; ++i)
-                if (pool_[i].active() && pool_[i].channel == int(e.ch))
+                if (pool_[i].active() && pool_[i].channel == int(e.ch)) {
                     pool_[i].setPitch(noteToFreq_(pool_[i].note_) * std::pow(2.0, c.bend / 12.0));
+                    if (hook) hook->voz(2, i, e.ch, nullptr, noteToFreq_(pool_[i].note_) * std::pow(2.0, c.bend / 12.0), 0.0f);
+                }
         } break;
         case Ev::NoteOff: {
             // match against the RAW note-on key, NOT the sounding (transposed)
@@ -613,6 +619,7 @@ void MaPlayer::fireEvent_(const Ev& e) {
             for (int i = 0; i < kPoolSize; ++i)
                 if (pool_[i].active() && pool_[i].channel == int(e.ch) && poolKeyNote_[i] == e.a) {
                     pool_[i].noteOff();
+                    if (hook) hook->voz(1, i, e.ch, nullptr, 0.0, 0.0f);
                     break;
                 }
             for (int i = 0; i < kPcmPool; ++i)          // release a held pcm note
@@ -665,6 +672,7 @@ void MaPlayer::fireEvent_(const Ev& e) {
             // velocity note nearly full-scale and the mix bus pump the limiter.
             float vel01 = (e.b ? e.b : 100) / 127.0f;
             pool_[slot].noteOn(patch, freq, vel01 * vel01);
+            if (hook) hook->voz(0, slot, e.ch, &patch, freq, c.volume * c.expression * vel01 * vel01);
             poolPan_[slot] = (c.pan != 0.0f) ? c.pan : patch.panDefault;
         } break;
     }

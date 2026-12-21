@@ -1441,8 +1441,8 @@
   // vêm pelos "files" do gadget, com o nome.
   var rgxPromise = null;
   function loadRgx() {
-    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=7').then(function () {
-      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=7'; } });
+    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=8').then(function () {
+      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=8'; } });
     });
     return rgxPromise;
   }

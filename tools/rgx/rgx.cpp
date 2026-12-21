@@ -1112,10 +1112,99 @@ struct SvEng : Eng {
 };
 
 // ───────────────────────── SMAF (.mmf) ─────────────────────────
+// para a importação no Tracker/Studio: cada voz FM que o tocador começa vira uma nota num OPL3 (registro 90, como o
+// AdLib), que o Tracker já sabe ler: 6 canais de 4 operadores (pares 0+3, 1+4, 2+5 dos dois bancos) e 6 de 2 (6-8)
+struct SmafOpl : fxchain::smaf::MaPlayer::Hook {
+  struct Canal { int voz = -1; long ordem = 0; bool quatro = false; int banco = 0, ch = 0; int blk = 0, fn = 0; const fxchain::smaf::FmVoicePatch* p = nullptr; float vel = 1; };
+  std::vector<Canal> cs; long ordem = 0; bool ini = false;
+  SmafOpl() {
+    for (int b = 0; b < 2; b++) for (int c = 0; c < 3; c++) { Canal k; k.quatro = true; k.banco = b; k.ch = c; cs.push_back(k); }
+    for (int b = 0; b < 2; b++) for (int c = 6; c < 9; c++) { Canal k; k.banco = b; k.ch = c; cs.push_back(k); }
+  }
+  static int opOff(int ch) { static const int t[9] = { 0, 1, 2, 8, 9, 10, 16, 17, 18 }; return t[ch]; }
+  void w(int banco, int r, int v) { rlog(90, (banco << 8) | r, v & 255); }
+  void comeca() {
+    if (ini) return; ini = true;
+    w(1, 0x05, 1); w(1, 0x04, 0x3F); w(0, 0x01, 0x20); w(0, 0xBD, 0);
+  }
+  void operador(int banco, int slot, const fxchain::smaf::FmOpPatch& o, bool car, float vol) {
+    int tl = o.tl;
+    if (car) { double att = vol > 0.0005f ? -20.0 * log10((double)vol) : 96.0; tl += (int)lround(att / 0.75); }
+    tl = std::max(0, std::min(63, tl));
+    w(banco, 0x20 + slot, (o.am ? 0x80 : 0) | (o.vib ? 0x40 : 0) | (o.sr == 0 ? 0x20 : 0) | (o.ksr ? 0x10 : 0) | (o.multi & 15));
+    w(banco, 0x40 + slot, ((o.ksl & 3) << 6) | tl);
+    w(banco, 0x60 + slot, ((o.ar & 15) << 4) | (o.dr & 15));
+    w(banco, 0x80 + slot, ((o.sl & 15) << 4) | (o.rr & 15));
+    w(banco, 0xE0 + slot, o.wave & 7);
+  }
+  // portadoras de cada algoritmo do OPL3 (2 operadores: CNT; 4: CNT1 | CNT2 << 1) e o algoritmo do MA mais próximo
+  static int alg4(int ma) { switch (ma & 7) { case 4: return 0; case 6: return 1; case 5: return 2; case 7: return 3; case 2: return 3; default: return 0; } }
+  void patch(Canal& k, float vol) {
+    const auto& p = *k.p; int b = k.banco;
+    if (k.quatro && p.fourOp) {
+      int a = alg4(p.algorithm), c1 = a & 1, c2 = a >> 1;
+      static const bool car[4][4] = { { 0, 0, 0, 1 }, { 1, 0, 0, 1 }, { 0, 1, 0, 1 }, { 1, 0, 1, 1 } };
+      int sl[4] = { opOff(k.ch), opOff(k.ch) + 3, opOff(k.ch + 3), opOff(k.ch + 3) + 3 };
+      for (int i = 0; i < 4; i++) operador(b, sl[i], p.ops[i], car[a][i], vol);
+      w(b, 0xC0 + k.ch, 0x30 | ((p.feedback & 7) << 1) | c1);
+      w(b, 0xC0 + k.ch + 3, 0x30 | c2);
+    } else {
+      // voz de 2 operadores (ou os 2 últimos de uma de 4 num canal de 2)
+      int i0 = p.fourOp ? 2 : 0, am = p.fourOp ? 0 : (p.algorithm & 1);
+      if (k.quatro) {
+        // num par de 4: os 2 primeiros calados; FM = (1>2)+(3>4), AM = 1+(2>3)+4 (3 e 4 tocam)
+        fxchain::smaf::FmOpPatch mudo; mudo.tl = 63; mudo.ar = 15; mudo.rr = 15; mudo.sr = 0;
+        operador(b, opOff(k.ch), mudo, false, 1); operador(b, opOff(k.ch) + 3, mudo, false, 1);
+        w(b, 0xC0 + k.ch, 0x30 | am);
+        w(b, 0xC0 + k.ch + 3, 0x30 | 1);
+        operador(b, opOff(k.ch + 3), p.ops[i0], am == 1, vol);
+        operador(b, opOff(k.ch + 3) + 3, p.ops[i0 + 1], true, vol);
+      } else {
+        w(b, 0xC0 + k.ch, 0x30 | ((p.feedback & 7) << 1) | am);
+        operador(b, opOff(k.ch), p.ops[i0], am == 1, vol);
+        operador(b, opOff(k.ch) + 3, p.ops[i0 + 1], true, vol);
+      }
+    }
+  }
+  void freq(Canal& k, double hz, bool on) {
+    if (hz < 1) hz = 1;
+    int blk = 0; double fn = hz * 1048576.0 / 49715.9;   // relógio 14,31818 MHz / 288
+    while (fn >= 1024 && blk < 7) { fn /= 2; blk++; }
+    int f = std::max(1, std::min(1023, (int)lround(fn)));
+    k.blk = blk; k.fn = f;
+    w(k.banco, 0xA0 + k.ch, f & 255);
+    w(k.banco, 0xB0 + k.ch, (on ? 0x20 : 0) | (blk << 2) | (f >> 8));
+  }
+  void voz(int tipo, int v, int canal, const fxchain::smaf::FmVoicePatch* p, double hz, float vol) override {
+    comeca();
+    if (tipo == 0) {
+      // a voz v (se tocava em algum canal, sai dele) e um canal livre do tipo certo; sem livre, o mais antigo
+      for (auto& k : cs) if (k.voz == v) { w(k.banco, 0xB0 + k.ch, (k.blk << 2) | (k.fn >> 8)); k.voz = -1; }
+      bool q = p->fourOp; Canal* esc = nullptr;
+      for (int pass = 0; pass < 2 && !esc; pass++)
+        for (auto& k : cs) if (k.voz < 0 && (pass ? true : k.quatro == q)) { esc = &k; break; }
+      if (!esc) for (auto& k : cs) if (k.quatro == q && (!esc || k.ordem < esc->ordem)) esc = &k;
+      if (!esc) esc = &cs[0];
+      Canal& k = *esc;
+      if (k.voz >= 0) w(k.banco, 0xB0 + k.ch, (k.blk << 2) | (k.fn >> 8));
+      k.voz = v; k.ordem = ++ordem; k.p = p; k.vel = vol;
+      w(k.banco, 0xB0 + k.ch, (k.blk << 2) | (k.fn >> 8));   // solta antes (o próximo key on recomeça o envelope)
+      patch(k, vol);
+      freq(k, hz, true);
+      return;
+    }
+    for (auto& k : cs) {
+      if (k.voz != v) continue;
+      if (tipo == 1) { w(k.banco, 0xB0 + k.ch, (k.blk << 2) | (k.fn >> 8)); k.voz = -1; }
+      else if (tipo == 2) freq(k, hz, true);
+      else if (tipo == 3 && k.p) { k.vel = vol; patch(k, vol); }
+    }
+  }
+};
 struct SmafEng : Eng {
-  fxchain::smaf::SmafFile f; fxchain::smaf::MaPlayer pl; std::vector<float> buf; bool fim = false;
+  fxchain::smaf::SmafFile f; fxchain::smaf::MaPlayer pl; std::vector<float> buf; bool fim = false; SmafOpl opl;
   bool abrir(const uint8_t* d, int n) { return n > 16 && !memcmp(d, "MMMD", 4) && f.parse(d, (size_t)n); }
-  bool start(int) override { fim = false; return pl.init(f, (uint32_t)RATE); }
+  bool start(int) override { fim = false; opl = SmafOpl(); pl.hook = &opl; return pl.init(f, (uint32_t)RATE); }
   void render(int16_t* st, int n) override {
     buf.assign((size_t)n * 2, 0.0f);
     int got = fim ? 0 : pl.render(buf.data(), n);
@@ -1128,6 +1217,7 @@ struct SmafEng : Eng {
     if (t) r.dur = (double)t * 1000.0 / RATE;
     return r;
   }
+  int chipClock() override { return 14318180; }
   bool ended() override { return fim; }
   std::string title() override { return f.title; }
   std::string system() override { return "SMAF (Yamaha MA)"; }

@@ -43,6 +43,10 @@ public:
     uint64_t totalSamples() const { return endSample_; }
     bool  finished() const { return cursor_ >= endSample_ && activeVoices_() == 0; }
     int   channelHint() const { return 2; }
+    // Registro Gamer: aviso de cada voz FM (para a importação no Tracker): tipo 0 = começa (patch, frequência,
+    // volume), 1 = termina, 2 = nova frequência, 3 = novo volume; voz = índice no conjunto de vozes do tocador
+    struct Hook { virtual ~Hook() {} virtual void voz(int tipo, int voz, int canal, const FmVoicePatch* p, double hz, float vol) = 0; };
+    Hook* hook = nullptr;
 
 private:
     // ── the decoded event stream ────────────────────────────────────────────
