@@ -78,6 +78,12 @@ emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=ON -DUSE_SDL2=ON -DUSE_G
 emmake make -j4 furnace
 ```
 
+Notas do build web (o GitHub Actions faz em [tracker-web.yml](../../.github/workflows/tracker-web.yml)): compila com
+`-fexceptions` (o CMakeLists do fork já põe; sem isso abrir um .fur trava); o `wasm-opt --asyncify` final precisa de mais
+de 6 GB de memória; com o Emscripten 3.1.6 do Debian e o clang 15, o teste de tamanhos do CMake não roda, então os tamanhos
+do wasm32 vão num arquivo de cache (`-C`); o Node 22 precisa de `--no-experimental-fetch` como `CMAKE_CROSSCOMPILING_EMULATOR`;
+o SDL precisa de `-include emjsdeps.h`; `-DWITH_RENDER_OPENGL1=OFF`; CMake 3.28 ou mais novo.
+
 Depois copie `furnace.js` e `furnace.wasm` para `chiptune-player/`.
 
 Os programas de cada console já vêm montados nos arquivos `*.inc`. Para remontar:

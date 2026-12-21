@@ -47,7 +47,7 @@ jobs:
             -DWITH_JSON=ON -DWITH_LOCALE=ON -DUSE_RTMIDI=OFF -DWITH_PORTAUDIO=OFF -DWITH_JACK=OFF \
             -DWITH_DEMOS=OFF -DWITH_INSTRUMENTS=OFF -DWITH_WAVETABLES=OFF -DUSE_BACKWARD=OFF \
             -DCMAKE_CROSSCOMPILING_EMULATOR=/usr/local/bin/node-nofetch \
-            -DCMAKE_C_FLAGS="-include $PWD/../emjsdeps.h" -DCMAKE_CXX_FLAGS="-include $PWD/../emjsdeps.h"
+            -DCMAKE_C_FLAGS="-include $PWD/../emjsdeps.h" -DCMAKE_CXX_FLAGS="-fexceptions -include $PWD/../emjsdeps.h"
       - name: Compilar
         working-directory: fur/build-web
         run: emmake make -j4 furnace
