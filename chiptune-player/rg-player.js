@@ -1378,8 +1378,8 @@
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
   function loadFur() {
-    if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=17').then(function () {
-      return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=14'; } });
+    if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=18').then(function () {
+      return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=18'; } });
     }).then(function (M) {
       if (!M._rgf_init(SR)) throw new Error('Furnace: não iniciou');
       return M;
@@ -1448,7 +1448,7 @@
       },
       voices: function () {
         var sys = M.UTF8ToString(M._rgf_info(3)) || 'Furnace';
-        return { names: names.slice(), mask: mask.slice(), groups: [{ name: sys, voices: names.map(function (x, i) { return { idx: i, name: x }; }) }] };
+        return { names: names.slice(), mask: mask.slice(), chips: M.UTF8ToString(M._rgf_info(6)).split('|').filter(Boolean), groups: [{ name: sys, voices: names.map(function (x, i) { return { idx: i, name: x }; }) }] };
       },
       setVoiceMask: function (m) { for (var i = 0; i < mask.length; i++) { var v = m[i] !== false; if (v !== mask[i]) { mask[i] = v; M._rgf_mute(i, v ? 0 : 1); } } },
       numSubtunes: function () { return nsub; },
@@ -2158,8 +2158,160 @@
         engine = makeOmptEngine(a[1]);
         return engine.load(bytes, name, url, sub);
       });
-    }).then(function () { return engine; });
+    }).then(function () { if (bytes) engine.rgBytes = bytes; return engine; });
   }
+
+  // ───────────────────────── plataforma e chips da música ─────────────────────────
+  // Sai só do que o motor está tocando: os chips (e o relógio deles, que muda de um aparelho para outro) dizem a
+  // plataforma. Não usa etiqueta, pasta nem nome de arquivo. Se o conjunto de chips não é o de um aparelho de verdade
+  // (música multichip, feita à mão), mostra só os chips.
+  // CHIPS: [como o motor chama, código, nome na tela]
+  var CHIPS = [
+    [/DualPCM|YM2612|YM3438|OPN2/i, 'OPN2', 'YM2612'], [/YM2610B|OPNB2/i, 'OPNB2', 'YM2610B'], [/YM2610|OPNB/i, 'OPNB', 'YM2610'],
+    [/YM2608|OPNA/i, 'OPNA', 'YM2608'], [/YM2203|\(OPN\)/i, 'OPN', 'YM2203'], [/YM2151|OPM\b/i, 'OPM', 'YM2151'], [/YM2414|OPZ/i, 'OPZ', 'YM2414'],
+    [/YM2413|OPLL|FM-?PAC/i, 'OPLL', 'YM2413'], [/VRC7/i, 'VRC7', 'VRC7'], [/YMF278|OPL4/i, 'OPL4', 'YMF278B'], [/YMF262|OPL3/i, 'OPL3', 'YMF262'], [/ESFM|ES1xxx/i, 'ESFM', 'ESFM'],
+    [/YM3812|OPL2/i, 'OPL2', 'YM3812'], [/Y8950/i, 'Y8950', 'Y8950'], [/YM3526|\(OPL\)/i, 'OPL', 'YM3526'], [/YMF271/i, 'OPX', 'YMF271'], [/YMZ280/i, 'YMZ280', 'YMZ280B'],
+    [/YMU759|Yamaha MA/i, 'MA', 'Yamaha MA'], [/T6W28/i, 'T6W28', 'T6W28'], [/SEGA ?PSG/i, 'PSG', 'SN76489'], [/SN7648|SN7649|SN94624|NCR/i, 'SN', 'SN76489'],
+    [/32X|\bPWM\b/i, 'PWM', '32X PWM'], [/RF5C164/i, 'RF164', 'RF5C164'], [/RF5C68/i, 'RF68', 'RF5C68'], [/MultiPCM/i, 'MPCM', 'MultiPCM'], [/Sega ?PCM/i, 'SEGAPCM', 'Sega PCM'],
+    [/SCSP/i, 'SCSP', 'SCSP'], [/AICA/i, 'AICA', 'AICA'], [/SPU2/i, 'SPU2', 'SPU2'], [/PlayStation/i, 'SPU', 'SPU'], [/Nintendo DS/i, 'NDS', 'SPU'], [/S-DSP|\bSNES\b|Super Nintendo/i, 'SDSP', 'S-DSP'],
+    [/Direct Sound|DMA Sound|MinMod/i, 'GBADMA', 'Direct Sound'], [/Game ?Boy|\bDMG\b|GB APU/i, 'DMG', 'DMG'], [/NES APU|2A03|\bNES\b|5E01/i, '2A03', '2A03'],
+    [/VRC6/i, 'VRC6', 'VRC6'], [/\bFDS\b|Famicom Disk/i, 'FDS', 'FDS'], [/MMC5/i, 'MMC5', 'MMC5'], [/163/i, 'N163', 'N163'], [/Sunsoft|5B\b/i, 'S5B', 'Sunsoft 5B'],
+    [/C6280|PC Engine/i, 'HUC', 'HuC6280'], [/SID3|SID2/i, 'SIDF', 'SID'], [/SID|MOS 6581|MOS 8580/i, 'SID', 'SID'], [/POKEY/i, 'POKEY', 'POKEY'], [/\bTIA\b/i, 'TIA', 'TIA'], [/Lynx|Mikey/i, 'LYNX', 'Mikey'],
+    [/Paula|Amiga|\bAHX\b|HVL|Hively/i, 'PAULA', 'Paula'], [/WonderSwan/i, 'WS', 'WonderSwan'], [/Virtual Boy|VSU/i, 'VB', 'VSU'], [/SAA1099/i, 'SAA', 'SAA1099'], [/Supervision/i, 'SV', 'Supervision'],
+    [/VIC-20|\bVIC\b/i, 'VIC', 'VIC'], [/\bTED\b/i, 'TED', 'TED'], [/\bPET\b/i, 'PET', '6522 VIA'], [/\bDave\b/i, 'DAVE', 'DAVE'], [/PV-1000/i, 'PV', 'D65010G031'], [/1771/i, 'D1771', 'µPD1771C'], [/SM8521/i, 'SM85', 'SM8521'],
+    [/Pok.mon Mini/i, 'PMINI', 'Pokémon Mini'], [/\bVERA\b/i, 'VERA', 'VERA'], [/PC Speaker/i, 'SPK', 'PC Speaker'], [/Beeper/i, 'BEEP', 'Beeper'],
+    [/QSound/i, 'QSOUND', 'QSound'], [/6295/i, 'OKI', 'MSM6295'], [/6258|PCM8/i, 'M6258', 'MSM6258'], [/5205/i, 'M5205', 'MSM5205'], [/5232/i, 'M5232', 'MSM5232'], [/GA20/i, 'GA20', 'GA20'], [/uPD7759|7759/i, 'UPD', 'µPD7759'],
+    [/K0?53260/i, 'K053260', 'K053260'], [/K0?54539/i, 'K054539', 'K054539'], [/K0?07232/i, 'K007232', 'K007232'], [/SCC|K0?51649|K052539/i, 'SCC', 'SCC'], [/Bubble/i, 'BWSG', 'WSG'],
+    [/C352/i, 'C352', 'C352'], [/C140/i, 'C140', 'C140'], [/C219/i, 'C219', 'C219'], [/WSG|Namco.*C15|Namco.*C30/i, 'WSG', 'Namco WSG'], [/X1-010/i, 'X1', 'X1-010'], [/ES550|ES550[3-6]/i, 'ES', 'ES5506'], [/ICS2115/i, 'ICS', 'ICS2115'],
+    [/PCM DAC/i, 'DAC', 'PCM'], [/AY-?3|AY-?8|YM2149|\bPSG\b|AY8930/i, 'AY', 'AY-3-8910']
+  ];
+  // APARELHOS: [nome, chips obrigatórios, opcionais]; "CHIP*2" = dois do mesmo. A ordem importa: vale o primeiro que serve.
+  var APARELHOS = [
+    ['32X', 'PWM', 'OPN2 PSG SN RF68 RF164'], ['Mega CD', 'RF164', 'OPN2 PSG SN'], ['Mega CD', 'RF68 OPN2 PSG', ''], ['Mega CD', 'RF68 OPN2 SN', ''], ['FM Towns', 'RF68 OPN2', ''],
+    ['Arcade', 'OPN2*2 RF68', ''], ['Arcade', 'OPN2 MPCM', ''], ['Mega Drive', 'OPN2', 'PSG SN'],
+    ['Master System (FM)', 'PSG OPLL', ''], ['Master System (FM)', 'SN OPLL', ''], ['Master System / Game Gear', 'PSG', ''], ['Neo Geo Pocket', 'T6W28', ''],
+    ['NES / Famicom', '2A03', 'VRC6 VRC7 FDS MMC5 N163 S5B AY'], ['Super Nintendo', 'SDSP', ''], ['Game Boy Advance', 'GBADMA', 'DMG'], ['Game Boy', 'DMG', ''], ['Virtual Boy', 'VB', ''], ['Nintendo DS', 'NDS', ''], ['Pokémon Mini', 'PMINI', ''],
+    ['PC Engine / TurboGrafx-16', 'HUC', ''], ['Neo Geo', 'OPNB', ''], ['WonderSwan', 'WS', ''], ['Saturn', 'SCSP', ''], ['Dreamcast', 'AICA', ''], ['PlayStation 2', 'SPU2', ''], ['PlayStation 2', 'SPU2*2', ''], ['PlayStation', 'SPU', ''],
+    ['Commodore 64', 'SID', ''], ['Commodore 64', 'SID*2', ''], ['Commodore 64', 'SID*3', ''], ['VIC-20', 'VIC', ''], ['Commodore 16 / Plus/4', 'TED', ''], ['Commodore PET', 'PET', ''], ['Amiga', 'PAULA', ''],
+    ['Atari 8-bit', 'POKEY', ''], ['Atari 8-bit', 'POKEY*2', ''], ['Atari 7800', 'TIA POKEY', ''], ['Atari 2600', 'TIA', ''], ['Atari Lynx', 'LYNX', ''],
+    ['Sharp X68000', 'OPM M6258', ''], ['NEC PC-88 / PC-98', 'OPNA', 'DAC SPK'], ['NEC PC-88 / PC-98', 'OPN DAC', ''], ['Commander X16', 'VERA', 'OPM'], ['SAM Coupé', 'SAA', ''], ['PC (Game Blaster)', 'SAA*2', ''],
+    ['Enterprise 64/128', 'DAVE', ''], ['Casio PV-1000', 'PV', ''], ['Watara Supervision', 'SV', ''], ['Super Cassette Vision', 'D1771', ''], ['Game.com', 'SM85', ''], ['Celular', 'MA', ''],
+    ['MSX', 'AY SCC', 'OPLL Y8950'], ['MSX', 'AY OPLL', 'Y8950'], ['MSX', 'AY Y8950', ''], ['MSX', 'AY OPL4', 'OPLL SCC'], ['MSX', 'SCC', 'OPLL'], ['MSX / Master System', 'OPLL', ''], ['MSX', 'Y8950', ''],
+    ['ZX Spectrum', 'BEEP', 'AY'], ['ZX Spectrum (TurboSound)', 'OPN*2', ''],
+    ['PC (Sound Blaster / AdLib)', 'OPL2', ''], ['PC (Sound Blaster / AdLib)', 'OPL2*2', ''], ['PC (Sound Blaster / AdLib)', 'OPL3', ''], ['PC (Sound Blaster / AdLib)', 'OPL', ''], ['PC', 'OPL4', ''], ['PC', 'ESFM', ''], ['PC', 'SPK', 'OPL2 OPL3'],
+    // placas de fliperama
+    ['Arcade', 'OPM', ''], ['Arcade', 'OPM*2', ''], ['Arcade', 'OPM SEGAPCM', ''], ['Arcade', 'OPN SEGAPCM', ''], ['Arcade', 'OPM OKI', 'OPN2 OPN HUC'], ['Arcade', 'OPM OKI*2', 'OPN HUC'], ['Arcade', 'OPM K053260', ''], ['Arcade', 'OPM K054539', ''],
+    ['Arcade', 'OPM K007232', 'SCC'], ['Arcade', 'OPM C140', 'WSG'], ['Arcade', 'OPM WSG', ''], ['Arcade', 'OPM UPD', ''], ['Arcade', 'OPM GA20', ''], ['Arcade', 'OPM M5205', ''], ['Arcade', 'OPM OPN', ''], ['Arcade', 'OPM AY', ''], ['Arcade', 'OPM SN', ''], ['Arcade', 'OPM ES', ''],
+    ['Arcade', 'OPN OPL2', ''], ['Arcade', 'OPN OPL', ''], ['Arcade', 'OPN OKI', ''], ['Arcade', 'OPN M5205', ''], ['Arcade', 'OPN AY', ''], ['Arcade', 'OPN Y8950', ''], ['Arcade', 'OPNB2', ''], ['Arcade', 'OPN2 OKI', ''],
+    ['Arcade', 'OPL2 OKI', ''], ['Arcade', 'OPL2 M5205', ''], ['Arcade', 'OPL2 Y8950', ''], ['Arcade', 'OPL Y8950', ''], ['Arcade', 'OPL2 UPD', ''], ['Arcade', 'OPL2 K007232', ''], ['Arcade', 'OPL3 OKI', ''], ['Arcade', 'OPL4 OKI', ''], ['Arcade', 'OPLL OKI', ''],
+    ['Arcade', 'QSOUND', ''], ['Arcade', 'C352', ''], ['Arcade', 'C140', ''], ['Arcade', 'C219', ''], ['Arcade', 'WSG', ''], ['Arcade', 'BWSG', 'AY'], ['Arcade', 'K054539', ''], ['Arcade', 'K054539*2', ''], ['Arcade', 'K053260', ''], ['Arcade', 'YMZ280', ''], ['Arcade', 'YMZ280 OKI', ''],
+    ['Arcade', 'OPX', ''], ['Arcade', 'X1', ''], ['Arcade', 'ES', ''], ['Arcade', 'ICS', ''], ['Arcade', 'OKI', ''], ['Arcade', 'OKI*2', ''], ['Arcade', 'SEGAPCM', ''], ['Arcade', 'MPCM', ''], ['Arcade', 'M5232', 'AY'],
+    ['Arcade', 'SN*2', ''], ['Arcade', 'SN*3', ''], ['Arcade', 'SN*4', ''], ['Arcade', 'SN AY', ''], ['Arcade', 'SN M5205', ''], ['Arcade', 'AY M5205', ''], ['Arcade', 'AY OKI', ''], ['Arcade', 'AY*3', ''], ['Arcade', 'AY*4', ''], ['Arcade', 'OPN*3', '']
+  ];
+  // formatos que são o próprio som de um aparelho só (o motor é o emulador dele)
+  var EXT_DO_CHIP = { spc: 'S-DSP', snsf: 'S-DSP', minisnsf: 'S-DSP', gbs: 'DMG', gsf: 'DMG|Direct Sound', minigsf: 'DMG|Direct Sound', psf: 'PlayStation', minipsf: 'PlayStation', spu: 'PlayStation', psf2: 'SPU2', minipsf2: 'SPU2',
+    ssf: 'SCSP', minissf: 'SCSP', dsf: 'AICA', minidsf: 'AICA', '2sf': 'Nintendo DS', mini2sf: 'Nintendo DS', ncsf: 'Nintendo DS', minincsf: 'Nintendo DS', qsf: 'QSound', miniqsf: 'QSound', hes: 'HuC6280', wsr: 'WonderSwan',
+    sap: 'POKEY', gym: 'YM2612|SEGA PSG', mmf: 'YMU759', ahx: 'Paula', thx: 'Paula', hvl: 'Paula', sv: 'Supervision', pv: 'PV-1000', com: 'Dave' };
+  var EXT_PLACA = { usf: ['Nintendo 64', 'RCP'], miniusf: ['Nintendo 64', 'RCP'], mid: ['', 'General MIDI'], midi: ['', 'General MIDI'], rmi: ['', 'General MIDI'], smf: ['', 'General MIDI'], xmi: ['', 'General MIDI'],
+    v2m: ['', 'V2'], org: ['', 'Organya'], ptcop: ['', 'PxTone'], pttune: ['', 'PxTone'], kt: ['', 'klystrack'], bytebeat: ['', 'Bytebeat'] };
+  var EXT_PCM = /^(mod|s3m|xm|it|mptm|mo3|med|mmd[0-3]|mtm|669|okta?|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|c67|sfx|mms|m15|nst|emod|rtm|abk|fnk|liq|mgt|coco)$/;
+
+  // chips dos bytes do arquivo que o motor não detalha: expansões do NSF, modelo do SID
+  function chipsDosBytes(ext, b, nomes) {
+    if (!b) return nomes;
+    if (ext === 'nsf' && b.length > 0x80) {
+      var x = b[0x7B], o = ['2A03']; ['VRC6', 'VRC7', 'FDS', 'MMC5', 'N163', 'Sunsoft 5B'].forEach(function (n, i) { if (x >> i & 1) o.push(n); }); return o;
+    }
+    if (ext === 'nsfe') {
+      for (var p = 4; p + 8 <= b.length;) { var t = b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24, id = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]);
+        if (id === 'INFO') { var z = new Uint8Array(0x81); z[0x7B] = b[p + 8 + 7]; return chipsDosBytes('nsf', z, nomes); } if (t < 0) break; p += 8 + t; }
+    }
+    return nomes;
+  }
+  function modeloSid(ext, b) {
+    if (ext !== 'sid' || !b || b.length < 0x78 || (b[4] << 8 | b[5]) < 2) return '';
+    return ['', '6581', '8580', '6581/8580'][b[0x77] >> 4 & 3];
+  }
+  // {plat, chips}: nomes = o que o motor informou; rel = relógios {AY, SN, OPN, YM: 1 se o AY é um YM2149} do cabeçalho do VGM
+  function plataformaDe(ext, nomes, b, rel, nVozes) {
+    ext = String(ext || '').toLowerCase(); rel = rel || {};
+    if (EXT_PLACA[ext]) return { plat: EXT_PLACA[ext][0], chips: EXT_PLACA[ext][1] };
+    if (EXT_PCM.test(ext)) {           // módulo de samples: 4 canais de 8 bits é o Paula do Amiga; o resto é mistura por programa, sem chip
+      var amiga = /^(mod|okta?|m15|stp|sfx|ice|st26|wow|digi|med|mmd[0-3])$/.test(ext) && nVozes > 0 && nVozes <= 4;
+      return amiga ? { plat: 'Amiga', chips: 'Paula' } : { plat: '', chips: 'PCM' };
+    }
+    if (EXT_DO_CHIP[ext]) nomes = EXT_DO_CHIP[ext].split('|');
+    // AdLib: o nosso motor toca tudo num OPL3, mas estes formatos são de OPL2
+    if (/^(musadlib|hsc|sng|imf|wlf|adlib|amd|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|cff|dtm|mtk|mtr|raw|bmf|lds|plx|rol|xsm|pis|msc|rix|mkf|jbm|got|hsq|sqx|sdb|agd|ha2|fmk)$/.test(ext) && /OPL|YMF262/.test(nomes.join())) nomes = ['YM3812'];
+    if (/Genesis|Mega Drive/.test(nomes.join())) nomes = ['YM2612', 'SEGA PSG'];   // Furnace sem a lista de chips
+    nomes = chipsDosBytes(ext, b, nomes);
+    var ids = [], cont = {}, tela = {};
+    nomes.join(' + ').split(/\s\+\s|\|/).forEach(function (n) {
+      n = n.trim(); if (!n) return;
+      for (var i = 0; i < CHIPS.length; i++) if (CHIPS[i][0].test(n)) {
+        var id = CHIPS[i][1], nm = CHIPS[i][2];
+        if (id === 'AY' && /2149/.test(n)) nm = 'YM2149'; if (id === 'AY' && /8930/.test(n)) nm = 'AY8930';
+        if (id === 'SID') nm = 'SID' + (/6581/.test(n) ? ' 6581' : /8580/.test(n) ? ' 8580' : (modeloSid(ext, b) ? ' ' + modeloSid(ext, b) : ''));
+        if (!cont[id]) { cont[id] = 0; ids.push(id); tela[id] = nm; } cont[id]++; return;
+      }
+      var o = '?' + n; if (!cont[o]) { cont[o] = 0; ids.push(o); tela[o] = n.replace(/\s*#\d+$/, ''); } cont[o]++;
+    });
+    if (cont.SPU2) cont.SPU2 = 1;      // os dois núcleos são o mesmo chip
+    if (!ids.length) return { plat: '', chips: '' };
+    var fim = ids.filter(function (d) { return /^(PSG|SN|AY|DAC)$/.test(d); });   // o PSG por último: YM2612 + SN76489
+    ids = ids.filter(function (d) { return fim.indexOf(d) < 0; }).concat(fim);
+    var plat = '';
+    function serve(a) {
+      var ob = a[1].split(' '), op = a[2] ? a[2].split(' ') : [], vistos = {};
+      for (var i = 0; i < ob.length; i++) { var q = ob[i].split('*'); if (cont[q[0]] !== +(q[1] || 1)) return false; vistos[q[0]] = 1; }
+      return ids.every(function (d) { return vistos[d] || (op.indexOf(d) >= 0 && cont[d] === 1); });
+    }
+    // um chip só, usado em vários aparelhos: o relógio decide
+    var so = ids.length === 1 ? ids[0] : '', perto = function (v, alvo) { return v > 0 && Math.abs(v - alvo) / alvo < 0.012; };
+    if (so === 'AY' && cont.AY <= 2) {
+      var c = rel.AY;
+      if (/^(ym|sndh)$/.test(ext)) plat = 'Atari ST';
+      else if (/^(pt3|vtx|psg|ay)$/.test(ext)) plat = cont.AY > 1 ? 'ZX Spectrum (TurboSound)' : 'ZX Spectrum';
+      else if (ext === 'kss') plat = 'MSX';
+      else if (perto(c, 2000000) && rel.YM) plat = 'Atari ST';
+      else if (perto(c, 1773400) || perto(c, 1750000)) plat = perto(c, 1789772) && !perto(c, 1773400) ? 'MSX' : 'ZX Spectrum';
+      else if (perto(c, 1789772)) plat = 'MSX';
+      else if (perto(c, 1000000)) plat = 'Amstrad CPC';
+      else if (c) plat = 'Arcade';
+      if (perto(c, 1789772) && Math.abs(c - 1789772) < Math.abs(c - 1773400) && !/^(ym|sndh|pt3|vtx|psg|ay)$/.test(ext)) plat = 'MSX';
+    } else if (so === 'SN' && cont.SN === 1) {
+      plat = ext === 'kss' || !rel.SN ? 'Master System / Game Gear' : perto(rel.SN, 3579545) ? 'SG-1000 / ColecoVision' : perto(rel.SN, 4000000) ? 'BBC Micro' : 'Arcade';
+    } else if (so === 'OPN' && cont.OPN === 1) plat = rel.OPN && !perto(rel.OPN, 3993600) ? 'Arcade' : 'NEC PC-88 / PC-98';
+    else for (var k = 0; k < APARELHOS.length; k++) if (serve(APARELHOS[k])) { plat = APARELHOS[k][0]; break; }
+    if (plat === 'NES / Famicom' && cont.AY) tela.AY = 'Sunsoft 5B';
+    return { plat: plat, chips: ids.map(function (d) { return tela[d] + (cont[d] > 1 ? ' ×' + cont[d] : ''); }).join(' + ') };
+  }
+  // relógios do cabeçalho do VGM (o .vgz é aberto aqui só para isso)
+  function relogiosVgm(ext, b) {
+    if (!/^(vgm|vgz)$/.test(ext) || !b || b.length < 0x40) return Promise.resolve({});
+    function le(h) {
+      var d = new DataView(h.buffer, h.byteOffset, h.byteLength), v = d.getUint32(8, true), fim = v >= 0x150 ? d.getUint32(0x34, true) + 0x34 : 0x40;
+      function r(o) { return o + 4 <= fim && o + 4 <= h.length ? d.getUint32(o, true) & 0x3FFFFFFF : 0; }
+      return { SN: r(0x0C), OPN: v >= 0x151 ? r(0x44) : 0, AY: v >= 0x151 ? r(0x74) : 0, YM: v >= 0x151 && fim > 0x78 && h[0x78] >= 0x10 ? 1 : 0 };
+    }
+    try {
+      if (b[0] !== 0x1F || b[1] !== 0x8B) return Promise.resolve(le(b));
+      var rd = new Response(new Blob([b])).body.pipeThrough(new DecompressionStream('gzip')).getReader();
+      return rd.read().then(function (x) { rd.cancel().catch(function () {}); return x.value && x.value.length >= 0x40 ? le(x.value) : {}; }).catch(function () { return {}; });
+    } catch (e) { return Promise.resolve({}); }
+  }
+  function mandaPlataforma(engine, name, v, token) {
+    var ext = (name.split('.').pop() || '').toLowerCase(), b = engine.rgBytes || null;
+    if (b && ext === 'mus') ext = musC64(b) ? 'mus64' : 'musadlib';
+    var nomes = v.chips && v.chips.length ? v.chips : (v.groups || []).map(function (g) { return String(g.name || '').replace(/^SID \d+$/, 'SID'); });
+    if (ext === 'mus64') nomes = ['SID'];
+    relogiosVgm(ext, b).then(function (rel) {
+      if (token !== loadToken) return;
+      var p = plataformaDe(ext, nomes, b, rel, (v.names || []).length);
+      send({ type: 'plataforma', plat: p.plat, chips: p.chips });
+    });
+  }
+  self.rgPlataformaTeste = { de: plataformaDe, relogios: relogiosVgm };
 
   var pendingSeek = null;     // seek pedido enquanto a faixa ainda carregava
   function loadTrack(url, loops, sub, overrideMs) {
@@ -2198,6 +2350,7 @@
         durations: engine.durations ? engine.durations() : null,
         voices: v, title: engine.title ? engine.title() : '', engine: engine.kind
       });
+      mandaPlataforma(engine, name, v, token);
       status('♪ ' + name.replace(/\.[^.]+$/, ''), 'playing');
       t.scopeFrom = 0; t.scopeAt = 0; scopeStart(t);
       if (pendingSeek != null) { var ps = pendingSeek; pendingSeek = null; doSeek(ps); }

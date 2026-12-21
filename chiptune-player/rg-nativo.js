@@ -186,7 +186,7 @@
       },
       voices: function () {
         var v = (info && info.voices) || { names: [], mask: [], groups: [] };
-        return { names: v.names || [], mask: v.mask || [], groups: h.psgPorUltimo ? h.psgPorUltimo(v.groups || []) : (v.groups || []) };
+        return { names: v.names || [], mask: v.mask || [], chips: v.chips || [], groups: h.psgPorUltimo ? h.psgPorUltimo(v.groups || []) : (v.groups || []) };
       },
       setVoiceMask: function (m) {
         if (info && info.voices) info.voices.mask = m.slice();

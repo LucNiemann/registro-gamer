@@ -60,10 +60,12 @@
     '.rgr-onda{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}',
     '.rgr-com-onda{background:transparent!important}',
     '.rgr-com-onda>*:not(.rgr-onda):not([class*=thumb]){opacity:0}',
-    '.rgr-retoma{display:flex;align-items:center;gap:8px;margin:6px auto;max-width:560px;background:#071407;border:1px dashed #2a6a2a;border-radius:4px;padding:6px 10px;font:11px "Share Tech Mono",monospace;color:#7fd87f}',
+    '.rgr-retoma{display:flex;align-items:center;gap:8px;margin:6px auto;width:100%;max-width:560px;box-sizing:border-box;background:#071407;border:1px dashed #2a6a2a;border-radius:4px;padding:6px 10px;font:11px "Share Tech Mono",monospace;color:#7fd87f}',
     '.rgr-retoma b{color:#39ff14;font-weight:normal;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.rgr-retoma button{background:transparent;border:1px solid #2a6a2a;color:#9fe89f;font:inherit;border-radius:3px;padding:3px 8px;cursor:pointer}',
     '.rgr-retoma button:hover{border-color:#39ff14;color:#39ff14}',
+    // celular em pé: o nome da música em cima (até 2 linhas) e os botões embaixo
+    '@media (max-width:520px){.rgr-retoma{flex-wrap:wrap}.rgr-retoma b{flex:1 1 calc(100% - 40px);white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35;text-align:left}.rgr-retoma button{padding:7px 10px}.rgr-retoma button[data-a=v]{flex:1}}',
     '.rgr-milk{position:fixed;inset:0;z-index:2147483050;background:#000}',
     '.rgr-milk canvas{width:100%;height:100%;display:block}',
     '.rgr-milk .rgr-mbar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;padding:10px 14px;background:linear-gradient(transparent,rgba(0,0,0,.75));opacity:0;transition:opacity .3s;font:12px "Share Tech Mono",monospace;color:#9fe89f}',

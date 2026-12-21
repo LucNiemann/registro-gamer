@@ -1,0 +1,27 @@
+From b637c9048b86acfc09e159589856fc46e8cd2e9c Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 20:25:14 -0300
+Subject: [PATCH] rgplayer: rgf_info(6), lista de chips da musica
+
+---
+ src/rgplayer.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/rgplayer.cpp b/src/rgplayer.cpp
+index dcbb5d5..ebcc20f 100644
+--- a/src/rgplayer.cpp
++++ b/src/rgplayer.cpp
+@@ -149,6 +149,10 @@ RGF_EXPORT const char* rgf_info(int what) {
+     case 3: strBuf=e->song.systemName; break;
+     case 4: strBuf=e->curSubSong->name; break;
+     case 5: strBuf=fmt::sprintf("%.2f",e->song.tuning); break;
++    case 6: // chips da musica, um por um (o player descobre a plataforma por eles): "Yamaha YM2612 (OPN2)|TI SN76489"
++      strBuf="";
++      for (int i=0; i<e->song.systemLen; i++) { if (i>0) strBuf+="|"; strBuf+=e->getSystemName(e->song.system[i]); }
++      break;
+     default: strBuf=""; break;
+   }
+   return strBuf.c_str();
+-- 
+2.43.0
+
