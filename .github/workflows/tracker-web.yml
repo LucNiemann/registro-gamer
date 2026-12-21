@@ -1,0 +1,62 @@
+# Compila o motor web do Tracker (furnace.js + furnace.wasm) a partir do fork do Furnace (github.com/LucNiemann/furnace,
+# branch registro-gamer), com o mesmo Emscripten 3.1.6 do Debian de sempre. Roda à mão (Actions -> Tracker web -> Run).
+# O resultado vai para o branch "tracker-web" deste repositório (para testar antes de publicar em chiptune-player/).
+# (a ligação com -O3 e ASYNCIFY precisa de bem mais de 6GB de memória: por isso roda aqui)
+name: Tracker web
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    runs-on: ubuntu-22.04
+    container: debian:bookworm
+    steps:
+      - name: Ferramentas
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends emscripten cmake make git python3 nodejs ca-certificates
+          emcc --version | head -1
+      - name: Fork do Furnace
+        run: |
+          git clone --depth 1 -b registro-gamer --recursive --shallow-submodules https://github.com/LucNiemann/furnace fur
+          cd fur/extern/SDL && git apply ../../rg/SDL-web.patch && git log --oneline -1
+      - name: Configurar
+        run: |
+          printf '#!/bin/sh\nexec node --no-experimental-fetch "$@"\n' > /usr/local/bin/node-nofetch; chmod +x /usr/local/bin/node-nofetch
+          # tamanhos fixos do wasm32 (no Emscripten 3.1.6 do Debian o teste do check_type_size não roda)
+          cat > /tmp/wasm32.cmake <<'FIM'
+          foreach(p "INT_SIZE;4" "SIZEOF_INT;4" "INT16_SIZE;2" "UINT16_SIZE;2" "U_INT16_SIZE;2" "INT32_SIZE;4" "UINT32_SIZE;4" "U_INT32_SIZE;4"
+                    "INT64_SIZE;8" "SIZEOF_INT64_T;8" "LONG_LONG_SIZE;8" "SIZEOF_LONG_LONG;8" "LONG_SIZE;4" "SIZEOF_LONG;4" "SHORT_SIZE;2" "SIZEOF_SHORT;2"
+                    "SIZEOF_DOUBLE;8" "SIZEOF_FLOAT;4" "SIZEOF_PTRDIFF_T;4" "SIZEOF_SIZE_T;4" "sizeof_size_t;4" "SIZEOF_SSIZE_T;4" "SIZEOF_VOIDP;4"
+                    "SIZEOF_WCHAR_T;4" "SIZEOF_UNSIGNED_INT;4" "SIZEOF_UNSIGNED_LONG;4" "SIZEOF_UNSIGNED_LONG_LONG;8" "SIZEOF_OFF_T;8" "OFF64_T;8" "SIZEOF_OFF64_T;8" "SIZEOF_LOFF_T;8")
+            list(GET p 0 v)
+            list(GET p 1 n)
+            set(HAVE_${v} TRUE CACHE INTERNAL "")
+            set(${v} ${n} CACHE INTERNAL "")
+          endforeach()
+          FIM
+          mkdir -p fur/build-web && cd fur/build-web
+          emcmake cmake -C /tmp/wasm32.cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=ON -DUSE_SDL2=ON -DUSE_GLES=ON \
+            -DWITH_RENDER_OPENGL=ON -DWITH_RENDER_OPENGL1=OFF -DWITH_RENDER_SDL=ON -DUSE_FREETYPE=ON -DUSE_SNDFILE=ON -DUSE_MOMO=ON \
+            -DWITH_JSON=ON -DWITH_LOCALE=ON -DUSE_RTMIDI=OFF -DWITH_PORTAUDIO=OFF -DWITH_JACK=OFF \
+            -DWITH_DEMOS=OFF -DWITH_INSTRUMENTS=OFF -DWITH_WAVETABLES=OFF -DUSE_BACKWARD=OFF \
+            -DCMAKE_CROSSCOMPILING_EMULATOR=/usr/local/bin/node-nofetch \
+            -DCMAKE_C_FLAGS="-include $PWD/../emjsdeps.h" -DCMAKE_CXX_FLAGS="-include $PWD/../emjsdeps.h"
+      - name: Compilar
+        working-directory: fur/build-web
+        run: emmake make -j4 furnace
+      - name: Enviar para o branch tracker-web
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: |
+          ls -la fur/build-web/furnace.js fur/build-web/furnace.wasm
+          C=$(git -C fur rev-parse --short HEAD)
+          mkdir saida && cd saida && git init -q -b tracker-web
+          cp ../fur/build-web/furnace.js ../fur/build-web/furnace.wasm .
+          echo "fork $C, build ${{ github.run_number }}" > LEIAME.txt
+          git add -A
+          git -c user.name=LucNiemann -c user.email=109040743+LucNiemann@users.noreply.github.com commit -q -m "Tracker web: fork $C"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" tracker-web
