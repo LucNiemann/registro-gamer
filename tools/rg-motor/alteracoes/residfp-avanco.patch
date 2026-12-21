@@ -1,0 +1,72 @@
+diff --git a/src/builders/residfp-builder/residfp-emu.cpp b/src/builders/residfp-builder/residfp-emu.cpp
+index 2233ffe..15e6f44 100644
+--- a/src/builders/residfp-builder/residfp-emu.cpp
++++ b/src/builders/residfp-builder/residfp-emu.cpp
+@@ -34,6 +34,19 @@
+ #  include "config.h"
+ #endif
+ 
++// Registro Gamer: no avanço da barra de tempo o chip não é emulado ciclo a ciclo (é o que mais pesa): as escritas nos
++// registradores continuam chegando (notas, envelopes, filtro) e a saída vira silêncio no mesmo ritmo das amostras, então
++// só o 6510 roda. por thread: o motor que mede o volume ao mesmo tempo não é afetado
++// (no WebAssembly sem threads o thread_local não funciona direito: lá é uma variável comum)
++#ifdef __EMSCRIPTEN__
++#define RG_POR_THREAD
++#else
++#define RG_POR_THREAD thread_local
++#endif
++RG_POR_THREAD int rg_sid_avanco = 0;
++// e quantas escritas mudaram algo no som (para achar o fim de um MUS: quando para de contar, a música acabou)
++RG_POR_THREAD unsigned long rg_sid_mudancas = 0;
++
+ namespace libsidplayfp
+ {
+ 
+@@ -95,6 +108,9 @@ uint8_t ReSIDfp::read(uint_least8_t addr)
+ void ReSIDfp::write(uint_least8_t addr, uint8_t data)
+ {
+     clock();
++    // mudou um valor (ou tocou o gate de uma voz): a música ainda está andando
++    if (m_reg[addr & 31] != data || addr == 4 || addr == 11 || addr == 18) rg_sid_mudancas++;
++    m_reg[addr & 31] = data;
+     m_sid.write(addr, data);
+ }
+ 
+@@ -102,6 +118,15 @@ void ReSIDfp::clock()
+ {
+     const event_clock_t cycles = eventScheduler->getTime(EVENT_CLOCK_PHI1) - m_accessClk;
+     m_accessClk += cycles;
++    if (rg_sid_avanco)
++    {
++        const double t = m_acc + (double)cycles;
++        const int n = (int)(t / m_cps);
++        m_acc = t - n * m_cps;
++        for (int i = 0; i < n; i++) m_buffer[m_bufferpos + i] = 0;
++        m_bufferpos += n;
++        return;
++    }
+     m_bufferpos += m_sid.clock(cycles, m_buffer+m_bufferpos);
+ }
+ 
+@@ -113,6 +138,7 @@ void ReSIDfp::filter(bool enable)
+ void ReSIDfp::sampling(float systemclock, float freq,
+         SidConfig::sampling_method_t method, bool)
+ {
++    m_cps = (freq > 0) ? (double)systemclock / (double)freq : 22.0;
+     reSIDfp::SamplingMethod sampleMethod;
+     switch (method)
+     {
+diff --git a/src/builders/residfp-builder/residfp-emu.h b/src/builders/residfp-builder/residfp-emu.h
+index 5674a93..b73cc19 100644
+--- a/src/builders/residfp-builder/residfp-emu.h
++++ b/src/builders/residfp-builder/residfp-emu.h
+@@ -42,6 +42,9 @@ class ReSIDfp final : public sidemu
+ {
+ private:
+     reSIDfp::SID &m_sid;
++    // Registro Gamer: avanço rápido (ver rg_sid_avanco)
++    double m_cps = 22.0, m_acc = 0.0;
++    unsigned char m_reg[32] = { 0 };   // cópia dos registradores (para achar o fim de um MUS)
+ 
+ public:
+     static const char* getCredits();

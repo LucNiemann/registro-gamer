@@ -755,8 +755,8 @@
   var motorPromise = null, M = null, motorAtivo = null;
   function loadChipCore() {
     if (motorPromise) return motorPromise;
-    motorPromise = loadScript(BASE + 'rg-motor.js?v=3').then(function () {
-      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=3'; }, print: function () {}, printErr: function () {} });
+    motorPromise = loadScript(BASE + 'rg-motor.js?v=4').then(function () {
+      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=4'; }, print: function () {}, printErr: function () {} });
     }).then(function (m) { M = m; return m; });
     return motorPromise;
   }
@@ -856,7 +856,7 @@
 
   function makeChipEngine(core, P, cls, ext) {
     var st = { ended: false, own: false, seekTarget: null, seekId: 0 };
-    var vgm = null, sidSong = 0, mdxPaths = null, nVoices = 0, mute = [];
+    var vgm = null, sidSong = 0, sidFim = 0, mdxPaths = null, nVoices = 0, mute = [];
     var gain = MOTOR_GANHO[cls] || 1;
     var bufL = 0, bufR = 0, bufN = 0;
     // tira o DC (nível parado fora do zero) que alguns chips deixam no som: o APU do NES no VGM, por exemplo,
@@ -911,6 +911,21 @@
       else nVoices = 0;
       mute = []; for (var i = 0; i < nVoices; i++) mute.push(false);
     }
+    // MUS: procura o fim numa cópia do motor, em passos curtos (a música já toca e a página não para);
+    // enquanto não acha, vale o padrão de 2:30
+    function procurarFimSid(song) {
+      if (!M._rgm_sid_fim_abrir) return;
+      var d = st.data;
+      var p = memDados(d), e = M._rgm_sid_fim_abrir(p, d.length, song, 360000); M._free(p);
+      if (e) return;
+      (function passo() {
+        if (motorAtivo !== eng || st.data !== d || sidSong + 1 !== song) { M._rgm_sid_fim_fechar(); return; }
+        var t0 = Date.now(), r = -1;
+        try { while (r < 0 && Date.now() - t0 < 25) r = M._rgm_sid_fim_passo(2); } catch (x) { r = 0; }
+        if (r < 0) { setTimeout(passo, 0); return; }
+        if (r > 0) { sidFim = r; durMudou(eng); }
+      })();
+    }
     function abrirSid(song) {
       var p = memDados(st.data), e = M._rgm_sid_open(p, st.data.length, SR, song); M._free(p);
       if (e) throw new Error('SID: ' + (textoMotor(M._rgm_sid_error()) || 'não abriu (' + e + ')'));
@@ -949,6 +964,9 @@
           if (ext === 'mus' && !musC64(data)) { var em = new Error('MUS do AdLib'); em.rgMusAdlib = true; return Promise.reject(em); }
           sidSong = Math.max(0, sub || 0);
           try { abrirSid(sidSong + 1); } catch (x) { return Promise.reject(x); }
+          // MUS (Sidplayer): a música acaba (o player para no HLT das 3 vozes); acha onde, varrendo só com o 6510
+          sidFim = 0;
+          if (ext === 'mus') procurarFimSid(sidSong + 1);
           contarVozes();
           return Promise.resolve();
         }
@@ -988,7 +1006,7 @@
         if (cls === 'vgm') got = M._rgm_vgm_render(bufL, bufR, n);
         else if (cls === 'gme') { got = M._rgm_gme_render(bufL, bufR, n); fim = !!M._rgm_gme_ended(); }
         else if (cls === 'xmp') { got = M._rgm_xmp_render(bufL, bufR, n); fim = !!M._rgm_xmp_ended(); }
-        else if (cls === 'sid') { got = M._rgm_sid_render(bufL, bufR, n); fim = !got || (!st.own && M._rgm_sid_pos_ms() > 150000); }
+        else if (cls === 'sid') { got = M._rgm_sid_render(bufL, bufR, n); fim = !got || (!st.own && M._rgm_sid_pos_ms() > (sidFim || 150000)); }
         else if (cls === 'mdx') { got = M._rgm_mdx_render(bufL, bufR, n); fim = !!M._rgm_mdx_ended(); }
         else if (cls === 'v2m') { got = M._rgm_v2m_render(bufL, bufR, n); fim = !got; }
         else { got = M._rgm_midi_render(bufL, bufR, n); fim = !!M._rgm_midi_ended(); }
@@ -1025,7 +1043,7 @@
         try {
           if (cls === 'gme') dd = M._rgm_gme_len(3);
           else if (cls === 'xmp') dd = M._rgm_xmp_length_ms() * loops;
-          else if (cls === 'sid') dd = 150000;          // o SID não informa a duração: 2:30 por música
+          else if (cls === 'sid') dd = sidFim || 150000;   // o SID não informa a duração: 2:30 por música (o MUS, onde acaba)
           else if (cls === 'mdx') dd = M._rgm_mdx_length_ms();
           else if (cls === 'v2m') dd = M._rgm_v2m_length_ms();
           else if (cls === 'midi') dd = M._rgm_midi_length_ms();
@@ -2196,6 +2214,13 @@
     });
   }
 
+  // o motor descobriu a duração depois de já estar tocando (o fim do MUS): atualiza a barra
+  function durMudou(engine) {
+    var t = cur; if (!t || t.engine !== engine) return;
+    applyDuration();
+    var li = t.lastInfo || {};
+    send({ type: 'duration', durMs: Math.round(t.reportDurMs || 0), hasLoop: !!li.hasLoop, introMs: li.introMs || 0, loopMs: li.loopMs || 0 });
+  }
   function applyDuration() {
     var t = cur; if (!t) return;
     var info = t.engine.durInfo(t.loops);

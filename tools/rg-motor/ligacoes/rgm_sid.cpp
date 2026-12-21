@@ -114,10 +114,100 @@ EMSCRIPTEN_KEEPALIVE void rgm_sid_set_speed(double s) {
 EMSCRIPTEN_KEEPALIVE const char* rgm_sid_info(unsigned int i) {
   if (!tune) return "";
   const SidTuneInfo* inf = tune->getInfo();
+  // MUS (Sidplayer): o libsidplayfp guarda os créditos (título, autor...) como comentários, não no cabeçalho
+  if (inf->numberOfInfoStrings() == 0) return i < inf->numberOfCommentStrings() ? inf->commentString(i) : "";
   return i < inf->numberOfInfoStrings() ? inf->infoString(i) : "";
 }
 
+// Fim de um MUS (Sidplayer): quando a música termina (HLT nas 3 vozes), o player para de mexer no SID. varre a música
+// no modo de avanço (só o 6510) até maxMs e devolve o momento da última escrita que mudou algo no chip, mais 1,5 s para
+// o som soltar; 0 = não achou o fim (continua mexendo até maxMs: repete ou é longa demais). volta ao começo depois
+#ifdef __EMSCRIPTEN__
+#define RG_POR_THREAD
+#else
+#define RG_POR_THREAD thread_local
+#endif
+extern RG_POR_THREAD unsigned long rg_sid_mudancas;
+EMSCRIPTEN_KEEPALIVE double rgm_sid_fim_ms(double maxMs) {
+  if (!engine || !tune) return 0;
+  const unsigned int song = tune->getInfo()->currentSong();
+  restart(song);
+  const unsigned int CH = 8192;
+  if (bufLen < CH) { free(buf); buf = (short*)malloc(CH * 4); bufLen = CH; }
+  extern RG_POR_THREAD int rg_sid_avanco;
+  int sp = speedPct;
+  engine->fastForward(3200);
+  rg_sid_avanco = 1;
+  unsigned long vistas = rg_sid_mudancas;
+  double fim = 0, ult = 0;
+  for (int guarda = 0; guarda < 1000000; guarda++) {
+    const double t = (double)engine->timeMs();
+    if (rg_sid_mudancas != vistas) { vistas = rg_sid_mudancas; ult = t; }
+    if (t > 3000 && t - ult > 8000) { fim = ult + 1500; break; }   // 8 s sem nada: acabou
+    if (t >= maxMs) break;
+    if (!engine->play(buf, 256 * 2)) break;   // ~0,2 s por passo (32x)
+  }
+  rg_sid_avanco = 0;
+  engine->fastForward(sp);
+  restart(song);
+  return fim;
+}
+
+// O mesmo, em passos e numa cópia separada do motor (na página: a música já toca enquanto a cópia procura o fim,
+// e a página não para). abrir: 0 = ok; passo: -1 = ainda procurando, 0 = não achou o fim, > 0 = fim em ms
+static sidplayfp* fimEng = NULL;
+static ReSIDfpBuilder* fimB = NULL;
+static SidTune* fimTune = NULL;
+static double fimUlt = 0, fimMax = 0;
+static unsigned long fimVistas = 0;
+static short fimBuf[512 * 2];
+EMSCRIPTEN_KEEPALIVE void rgm_sid_fim_fechar(void) {
+  if (fimEng) { fimEng->stop(); fimEng->load(NULL); }
+  if (fimTune) { delete fimTune; fimTune = NULL; }
+}
+EMSCRIPTEN_KEEPALIVE int rgm_sid_fim_abrir(const unsigned char* data, unsigned int len, unsigned int song, double maxMs) {
+  try {
+    rgm_sid_fim_fechar();
+    if (!fimEng) {
+      fimEng = new sidplayfp(); fimB = new ReSIDfpBuilder("rgfim");
+      fimB->create(fimEng->info().maxsids());
+      if (!fimB->getStatus()) return 1;
+    }
+    SidConfig cfg = fimEng->config();
+    cfg.frequency = 44100; cfg.playback = SidConfig::MONO; cfg.samplingMethod = SidConfig::INTERPOLATE;
+    cfg.fastSampling = true; cfg.powerOnDelay = 0x800; cfg.sidEmulation = fimB;
+    if (!fimEng->config(cfg)) return 2;
+    fimTune = new SidTune(data, len);
+    if (!fimTune->getStatus()) { delete fimTune; fimTune = NULL; return 3; }
+    fimTune->selectSong(song);
+    if (!fimEng->load(fimTune)) return 4;
+    fimEng->fastForward(3200);
+    fimUlt = 0; fimMax = maxMs; fimVistas = rg_sid_mudancas;
+    return 0;
+  } catch (...) { return 91; }
+}
+EMSCRIPTEN_KEEPALIVE double rgm_sid_fim_passo(int passos) {
+  if (!fimEng || !fimTune) return 0;
+  extern RG_POR_THREAD int rg_sid_avanco;
+  double r = -1;
+  rg_sid_avanco = 1;
+  try {
+    fimVistas = rg_sid_mudancas;   // o contador é o mesmo do motor que está tocando: só conta o que esta cópia mudar
+    for (int i = 0; i < passos; i++) {
+      if (!fimEng->play(fimBuf, 512)) { r = 0; break; }
+      const double t = (double)fimEng->timeMs();
+      if (rg_sid_mudancas != fimVistas) { fimVistas = rg_sid_mudancas; fimUlt = t; }
+      if (t > 3000 && t - fimUlt > 8000) { r = fimUlt + 1500; break; }   // 8 s sem nada: acabou
+      if (t >= fimMax) { r = 0; break; }
+    }
+  } catch (...) { r = 0; }
+  rg_sid_avanco = 0;
+  if (r >= 0) rgm_sid_fim_fechar();
+  return r;
+}
+
 // Pular para um ponto: o SID não tem como pular direto, então avança sem som até lá
+extern RG_POR_THREAD int rg_sid_avanco;   // libsidplayfp/src/builders/residfp-builder/residfp-emu.cpp
 EMSCRIPTEN_KEEPALIVE void rgm_sid_skip_to_ms(double ms) {
   if (!engine || !tune) return;
   double target = ms * rate / 1000.0;
@@ -126,11 +216,19 @@ EMSCRIPTEN_KEEPALIVE void rgm_sid_skip_to_ms(double ms) {
   if (bufLen < CH) { free(buf); buf = (short*)malloc(CH * 4); bufLen = CH; }
   int sp = speedPct;
   engine->fastForward(3200);   // 32x mais rápido enquanto avança
-  while (posSamples < target) {
-    unsigned int got = engine->play(buf, CH * 2) / 2;
-    if (!got) break;
-    posSamples += got * 32.0;
+  rg_sid_avanco = 1;           // e o SID não é emulado ciclo a ciclo (só o 6510 roda): ver residfp-emu.cpp
+  // a posição vem do relógio do C64 (timeMs), não da conta das amostras; perto do alvo, pedaços menores
+  const double base = (double)engine->timeMs() - posSamples * 1000.0 / rate;
+  for (int guarda = 0; guarda < 100000; guarda++) {
+    const double falta = ms - ((double)engine->timeMs() - base);
+    if (falta <= 0) break;
+    unsigned int n = (unsigned int)(falta * rate / 1000.0 / 32.0);
+    if (n > CH) n = CH;
+    if (n < 64) n = 64;
+    if (!engine->play(buf, n * 2)) break;
   }
+  posSamples = ((double)engine->timeMs() - base) * rate / 1000.0;
+  rg_sid_avanco = 0;
   engine->fastForward(sp);
 }
 

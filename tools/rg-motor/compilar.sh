@@ -49,6 +49,8 @@ em++ -O3 -Iv2m-player/src -DRONAN -c "$AQUI/ligacoes/rgm_v2m.cpp" -o $O/v2m/rgm_
 # libsidplayfp + reSIDfp (sem threads)
 R=libsidplayfp/src/builders/residfp-builder/residfp
 grep -q "Registro Gamer" $R/FilterModelConfig6581.cpp || (cd $R && patch -s -p0 < "$AQUI/alteracoes/residfp-sem-threads.patch")
+# avanço rápido da barra de tempo (o SID não é emulado ciclo a ciclo enquanto avança) e o fim dos MUS
+grep -q rg_sid_avanco libsidplayfp/src/builders/residfp-builder/residfp-emu.cpp || (cd libsidplayfp && patch -s -p1 < "$AQUI/alteracoes/residfp-avanco.patch")
 (cd libsidplayfp && [ -f configure ] || autoreconf -vfi >/dev/null 2>&1)
 mkdir -p libsidplayfp/bw && (cd libsidplayfp/bw && emconfigure ../configure --host=wasm32-unknown-emscripten --disable-shared --enable-static --disable-tests \
   CXXFLAGS="-O3 -fexceptions" CFLAGS=-O3 >/dev/null && emmake make -j4 >/dev/null)
