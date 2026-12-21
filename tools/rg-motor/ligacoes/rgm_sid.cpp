@@ -42,6 +42,17 @@ static bool restart(unsigned int song) {
   return true;
 }
 
+// avanço rápido e contador de mudanças do SID (libsidplayfp/src/builders/residfp-builder/residfp-emu.cpp, alteração
+// nossa). Declarados fora do extern "C": lá eles são variáveis de C++, e no Windows (MSVC) o nome muda com isso.
+// No WebAssembly sem threads o thread_local não funciona direito: lá é uma variável comum.
+#ifdef __EMSCRIPTEN__
+#define RG_POR_THREAD
+#else
+#define RG_POR_THREAD thread_local
+#endif
+extern RG_POR_THREAD int rg_sid_avanco;
+extern RG_POR_THREAD unsigned long rg_sid_mudancas;
+
 extern "C" {
 
 EMSCRIPTEN_KEEPALIVE void rgm_sid_close(void) {
@@ -122,19 +133,13 @@ EMSCRIPTEN_KEEPALIVE const char* rgm_sid_info(unsigned int i) {
 // Fim de um MUS (Sidplayer): quando a música termina (HLT nas 3 vozes), o player para de mexer no SID. varre a música
 // no modo de avanço (só o 6510) até maxMs e devolve o momento da última escrita que mudou algo no chip, mais 1,5 s para
 // o som soltar; 0 = não achou o fim (continua mexendo até maxMs: repete ou é longa demais). volta ao começo depois
-#ifdef __EMSCRIPTEN__
-#define RG_POR_THREAD
-#else
-#define RG_POR_THREAD thread_local
-#endif
-extern RG_POR_THREAD unsigned long rg_sid_mudancas;
+
 EMSCRIPTEN_KEEPALIVE double rgm_sid_fim_ms(double maxMs) {
   if (!engine || !tune) return 0;
   const unsigned int song = tune->getInfo()->currentSong();
   restart(song);
   const unsigned int CH = 8192;
   if (bufLen < CH) { free(buf); buf = (short*)malloc(CH * 4); bufLen = CH; }
-  extern RG_POR_THREAD int rg_sid_avanco;
   int sp = speedPct;
   engine->fastForward(3200);
   rg_sid_avanco = 1;
@@ -188,7 +193,6 @@ EMSCRIPTEN_KEEPALIVE int rgm_sid_fim_abrir(const unsigned char* data, unsigned i
 }
 EMSCRIPTEN_KEEPALIVE double rgm_sid_fim_passo(int passos) {
   if (!fimEng || !fimTune) return 0;
-  extern RG_POR_THREAD int rg_sid_avanco;
   double r = -1;
   rg_sid_avanco = 1;
   try {
@@ -207,7 +211,6 @@ EMSCRIPTEN_KEEPALIVE double rgm_sid_fim_passo(int passos) {
 }
 
 // Pular para um ponto: o SID não tem como pular direto, então avança sem som até lá
-extern RG_POR_THREAD int rg_sid_avanco;   // libsidplayfp/src/builders/residfp-builder/residfp-emu.cpp
 EMSCRIPTEN_KEEPALIVE void rgm_sid_skip_to_ms(double ms) {
   if (!engine || !tune) return;
   double target = ms * rate / 1000.0;
