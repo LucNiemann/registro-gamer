@@ -15,6 +15,8 @@
 //     Corlett, GPL 3) ............................................................ SPU (registro do SPU do PlayStation)
 //   in_wsr (plugin do Winamp que criou o formato; núcleo do Oswan e o NEC V30MZ de Bryan McPhail, a partir do MAME;
 //     versão do audiodecoder.wsr do Team Kodi, GPL 2 ou posterior) ............. WSR (WonderSwan e WonderSwan Color)
+//   6502 próprio + VIA/TED + som do VIC-20 e do TED (VICE, GPL 2 ou posterior) e do PET (como o Furnace) ... PRG do
+//     VIC-20, PET e Plus/4 (os programas que o Tracker exporta: tocam sem as ROMs)
 // Importação (Tracker/Studio): rgx_set_log() recebe cada escrita no chip de som — 90 = OPL3 (a = banco<<8 | reg),
 // 91 = AY/YM (a = chip<<8 | reg), 92 = OPNA (a = porta<<8 | reg) — com o tempo em segundos.
 // Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer · SPDX-License-Identifier: GPL-3.0-or-later
@@ -29,6 +31,12 @@
 #include <memory>
 #include <algorithm>
 
+// ── PRG do VIC-20, PET e Plus/4: 6502 próprio + VIA/TED + som (VIC e TED do VICE, GPL 2+; PET como no Furnace) ──
+extern "C" {
+#include "cbm/cpu6502.h"
+#include "cbm/vic20sound.h"
+#include "cbm/ted-sound.h"
+}
 // ── AdPlug ──
 #include "adplug/adplug.h"
 #include "adplug/fprovide.h"
@@ -797,6 +805,137 @@ static std::unique_ptr<Eng> E;
 static std::string ERRO;
 static int TRK = 0;
 
+
+// ── PRG do VIC-20 ($1201), PET ($0401) e Plus/4 ($1001): roda o programa no 6502 com a RAM toda, o timer 1 (VIA ou
+// TED) e o chip de som da máquina; os programas que o Tracker exporta não usam as ROMs (e nem as interrupções)
+struct CbmEng : Eng {
+  std::vector<uint8_t> prg; int mach = 0; uint16_t org = 0, sys = 0;   // 0 VIC-20, 1 PET, 2 Plus/4
+  uint8_t mem[65536]; rg6502 cpu;
+  // VIA (VIC-20: VIA 2 em $9120; PET: $E840)
+  int t1 = 0, t1l = 0, t2 = 0; bool t1on = false, t2on = false; uint8_t ifr = 0, acr = 0, pcr = 0, t2lat = 0, sr = 0;
+  int petCnt = 0, petOut = 0;
+  // TED
+  int tt = 0, ttr = 0; bool tton = false; uint8_t tflag = 0;
+  sound_vic20_t vic; struct plus4_sound_s ted;
+  double clk = 1000000, acc = 0; int sub = 0; int32_t mix = 0; int mixN = 0; bool fim = false;
+  int16_t lastS = 0;
+  bool abrir(const uint8_t* d, int n) {
+    if (n < 16) return false;
+    org = (uint16_t)(d[0] | (d[1] << 8));
+    if (org == 0x1201) mach = 0; else if (org == 0x0401) mach = 1; else if (org == 0x1001) mach = 2; else return false;
+    // linha de BASIC: link, número, SYS ($9E) e o endereço em decimal
+    if (d[6] != 0x9E) return false;
+    int v = 0; for (int i = 7; i < n && i < 14 && d[i] >= '0' && d[i] <= '9'; i++) v = v * 10 + (d[i] - '0');
+    if (!v) return false;
+    sys = (uint16_t)v; prg.assign(d, d + n);
+    clk = mach == 0 ? 1108405.0 : mach == 1 ? 1000000.0 : 886724.0;
+    return true;
+  }
+  static uint8_t rd(void* u, uint16_t a) { return ((CbmEng*)u)->ler(a); }
+  static void wr(void* u, uint16_t a, uint8_t v) { ((CbmEng*)u)->esc(a, v); }
+  int viaBase() { return mach == 0 ? 0x9120 : 0xE840; }
+  uint8_t ler(uint16_t a) {
+    if (mach < 2 && (a & 0xFFF0) == viaBase()) {
+      switch (a & 15) {
+        case 4: ifr &= ~0x40; return (uint8_t)t1;
+        case 5: return (uint8_t)(t1 >> 8);
+        case 8: ifr &= ~0x20; return (uint8_t)t2;
+        case 9: return (uint8_t)(t2 >> 8);
+        case 10: return sr;
+        case 11: return acr;
+        case 12: return pcr;
+        case 13: return (uint8_t)(ifr | (ifr & 0x7F ? 0x80 : 0));
+        default: return mem[a];
+      }
+    }
+    if (mach == 2 && a >= 0xFF00 && a < 0xFF20) {
+      if (a == 0xFF09) return tflag;
+      if (a == 0xFF00) return (uint8_t)tt;
+      if (a == 0xFF01) return (uint8_t)(tt >> 8);
+    }
+    return mem[a];
+  }
+  void esc(uint16_t a, uint8_t v) {
+    if (mach < 2 && (a & 0xFFF0) == viaBase()) {
+      switch (a & 15) {
+        case 4: case 6: t1l = (t1l & 0xFF00) | v; break;
+        case 5: t1l = (t1l & 0xFF) | (v << 8); t1 = t1l + 2; t1on = true; ifr &= ~0x40; break;
+        case 7: t1l = (t1l & 0xFF) | (v << 8); ifr &= ~0x40; break;
+        case 8: t2lat = v; break;
+        case 9: t2 = t2lat | (v << 8); t2 += 2; t2on = true; ifr &= ~0x20; break;
+        case 10: sr = v; petCnt = 2; break;
+        case 11: acr = v; break;
+        case 12: pcr = v; break;
+        case 13: ifr &= ~(v & 0x7F); break;
+        default: break;
+      }
+      mem[a] = v;
+      return;
+    }
+    if (mach == 0 && a >= 0x900A && a <= 0x900E) vic_sound_machine_store(&vic, (uint16_t)(a - 0x9000), v);
+    if (mach == 2 && a >= 0xFF00 && a < 0xFF20) {
+      if (a == 0xFF00) { ttr = (ttr & 0xFF00) | v; tton = false; }
+      else if (a == 0xFF01) { ttr = (ttr & 0xFF) | (v << 8); tt = ttr ? ttr : 0x10000; tton = true; }
+      else if (a == 0xFF09) { tflag &= ~v; }
+      else if (a >= 0xFF0E && a <= 0xFF12) ted_sound_machine_store(&ted, (uint16_t)(a - 0xFF00), v);
+    }
+    mem[a] = v;
+  }
+  bool start(int) override {
+    memset(mem, 0, sizeof mem);
+    size_t n = std::min(prg.size() - 2, (size_t)(65536 - org));
+    memcpy(mem + org, prg.data() + 2, n);
+    t1 = t1l = t2 = 0; t1on = t2on = false; ifr = acr = pcr = sr = 0; petCnt = 0; petOut = 0;
+    tt = ttr = 0; tton = false; tflag = 0;
+    vic_sound_machine_init(&vic, (int)(clk / 4), (int)clk, false);
+    ted_sound_machine_init(&ted, 1, 8);
+    cpu.rd = rd; cpu.wr = wr; cpu.u = this; rg6502_reset(&cpu, sys);
+    acc = 0; sub = 0; mix = 0; mixN = 0; fim = false;
+    return true;
+  }
+  // um ciclo de relógio: timers e som (o som sai a cada 4 ciclos)
+  void ciclos(int c) {
+    for (int i = 0; i < c; i++) {
+      if (mach < 2) {
+        if (t1on && --t1 <= 0) { ifr |= 0x40; t1 = (acr & 0x40) ? t1l + 2 : 0x10000; }
+        if (--t2 < 0) { if (t2on) ifr |= 0x20; t2on = false; t2 = 0xFFFF; }   // (o T2 continua contando depois de estourar)
+      } else if (tton && --tt <= 0) { tflag |= 0x08; tt = ttr ? ttr : 0x10000; }
+      if (mach == 1) {
+        // PET: o registrador de deslocamento livre (ACR 4) gira a cada 2*(T2 baixo+2) ciclos; fora dele, o CB2 do PCR
+        bool hw = ((acr >> 2) & 7) == 4;
+        if (hw) {
+          if (--petCnt <= 0) { petOut = sr & 1; sr = (uint8_t)((sr >> 1) | ((sr & 1) << 7)); petCnt = t2lat * 2 + 4; }
+        } else petOut = (pcr & 0xE0) == 0xE0;
+      }
+      if (++sub >= 4) {
+        sub = 0; int16_t s = 0;
+        if (mach == 0) vic_sound_machine_calculate_samples(&vic, &s, 1, 1, 0, 4);
+        else if (mach == 2) ted_sound_machine_calculate_samples(&ted, &s, 1, 1);
+        else s = petOut ? 12000 : -12000;
+        mix += s; mixN++;
+      }
+    }
+  }
+  void render(int16_t* st, int n) override {
+    double porQ = clk / RATE;
+    for (int i = 0; i < n; i++) {
+      acc += porQ;
+      while (acc > 0) {
+        uint16_t pc = cpu.pc;
+        int c = rg6502_step(&cpu);
+        if (cpu.pc == pc || cpu.jammed) fim = true;   // laço em si mesmo: a música acabou
+        ciclos(c); acc -= c;
+      }
+      int16_t v = mixN ? (int16_t)(mix / mixN) : lastS;
+      if (mach == 1) v = (int16_t)(v / 2);
+      lastS = v; mix = 0; mixN = 0;
+      st[i * 2] = st[i * 2 + 1] = v;
+    }
+  }
+  bool ended() override { return fim; }
+  std::string system() override { return mach == 0 ? "Commodore VIC-20" : mach == 1 ? "Commodore PET" : "Commodore Plus/4"; }
+};
+
 // 0 = não é deste motor; 1 = AdLib, 2 = Atari (YM/SNDH), 3 = AY (PT3/VTX/PSG), 4 = PMD, 5 = HVL/AHX, 6 = PxTone, 7 = Organya, 8 = klystrack,
 // 9 = KSS (só no programa)
 RGX_API int rgx_kind(const char* ext) {
@@ -814,6 +953,7 @@ RGX_API int rgx_kind(const char* ext) {
 #endif
   if (e == "wsr") return 10;
   if (e == "spu") return 11;
+  if (e == "prg") return 12;
   return 0;
 }
 
@@ -845,6 +985,7 @@ RGX_API int rgx_open(const char* nome, const uint8_t* d, int n, int rate) {
 #endif
   if (!E && k == 10) { auto p = std::make_unique<WsrEng>(); if (p->abrir(d, n, base(nm))) E = std::move(p); }
   if (!E && k == 11) { auto p = std::make_unique<SpuEng>(); if (p->abrir(d, n)) E = std::move(p); }
+  if (!E && k == 12) { auto p = std::make_unique<CbmEng>(); if (p->abrir(d, n)) E = std::move(p); }
   if (!E) { ERRO = k ? "arquivo inválido" : "formato não suportado"; return -1; }
   if (!E->start(0)) { E.reset(); ERRO = "não iniciou"; return -2; }
   return 0;
