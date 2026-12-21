@@ -17,6 +17,10 @@
 //     versão do audiodecoder.wsr do Team Kodi, GPL 2 ou posterior) ............. WSR (WonderSwan e WonderSwan Color)
 //   6502 próprio + VIA/TED + som do VIC-20 e do TED (VICE, GPL 2 ou posterior) e do PET (como o Furnace) ... PRG do
 //     VIC-20, PET e Plus/4 (os programas que o Tracker exporta: tocam sem as ROMs)
+//   KMZ80 (Mamiya, domínio público, a cópia do libkss) + D65010G031 (Furnace, zlib) e DAVE (ep128emu de Istvan Varga,
+//     GPL 2 ou posterior) ......................... ROM do Casio PV-1000 (.pv) e programa do Enterprise (.com) do Tracker
+//   6502 próprio + som do Supervision (núcleo do Potator modificado por AArt1256, do Furnace) ... ROM do Watara
+//     Supervision (.sv) do Tracker
 // Importação (Tracker/Studio): rgx_set_log() recebe cada escrita no chip de som — 90 = OPL3 (a = banco<<8 | reg),
 // 91 = AY/YM (a = chip<<8 | reg), 92 = OPNA (a = porta<<8 | reg) — com o tempo em segundos.
 // Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer · SPDX-License-Identifier: GPL-3.0-or-later
@@ -37,6 +41,15 @@ extern "C" {
 #include "cbm/vic20sound.h"
 #include "cbm/ted-sound.h"
 }
+// ── ROM do PV-1000 e programa do Enterprise: KMZ80 + D65010G031 / DAVE ──
+extern "C" {
+#include "z80/rgz80ren.h"
+#include "z80/kmz80/kmz80.h"
+}
+#include "z80/d65modified.h"
+#include "z80/dave/dave.hpp"
+// ── ROM do Supervision: 6502 próprio + som do Supervision ──
+#include "sv/supervision.h"
 // ── AdPlug ──
 #include "adplug/adplug.h"
 #include "adplug/fprovide.h"
@@ -936,6 +949,155 @@ struct CbmEng : Eng {
   std::string system() override { return mach == 0 ? "Commodore VIC-20" : mach == 1 ? "Commodore PET" : "Commodore Plus/4"; }
 };
 
+// ───────────────────────── PV-1000 (.pv) e Enterprise (.com) ─────────────────────────
+// as ROMs e os programas que o Tracker exporta (z80rdrv.asm): um Z80 sem interrupções que escreve nas portas do som
+struct Z80RomEng : Eng {
+  int mach = 0;   // 0 Casio PV-1000, 1 Enterprise
+  std::vector<uint8_t> img; uint16_t org = 0;
+  uint8_t mem[65536]; KMZ80_CONTEXT z;
+  d65010g031_t pv; std::unique_ptr<Ep128::Dave> dave;
+  double clk = 3579545.0, acc = 0; int sub = 0; int32_t mixL = 0, mixR = 0; int mixN = 0; bool fim = false;
+  int16_t lastL = 0, lastR = 0;
+  bool abrir(const uint8_t* d, int n, int m) {
+    mach = m;
+    if (m == 0) {
+      if (n < 16 || n > 0x8000) return false;
+      org = 0; img.assign(d, d + n); clk = 17897725.0 / 5.0;
+    } else {
+      if (n < 20 || d[0] != 0 || d[1] != 5) return false;
+      int len = d[2] | (d[3] << 8);
+      if (len <= 0 || len > n - 16 || len > 0xBF00) return false;
+      org = 0x100; img.assign(d + 16, d + 16 + len); clk = 4000000.0;
+    }
+    return true;
+  }
+  static Uint32 rd(void* u, Uint32 a) { return ((Z80RomEng*)u)->mem[a & 0xFFFF]; }
+  static void wr(void* u, Uint32 a, Uint32 v) {
+    Z80RomEng* e = (Z80RomEng*)u; a &= 0xFFFF;
+    if (e->mach == 0 && a < 0x8000) return;   // ROM do cartucho
+    e->mem[a] = (uint8_t)v;
+  }
+  static Uint32 ior(void*, Uint32) { return 0xFF; }
+  static void iow(void* u, Uint32 a, Uint32 v) {
+    Z80RomEng* e = (Z80RomEng*)u; a &= 0xFF;
+    if (e->mach == 0) { if (a >= 0xF8 && a <= 0xFB) d65010g031_write(&e->pv, (unsigned char)(a - 0xF8), (unsigned char)v); }
+    else if (a >= 0xA0 && a <= 0xAF) e->dave->writePort((uint16_t)(a & 0x1F), (uint8_t)v);
+  }
+  bool start(int) override {
+    memset(mem, 0, sizeof mem);
+    memcpy(mem + org, img.data(), std::min(img.size(), (size_t)(65536 - org)));
+    memset(&z, 0, sizeof z);
+    kmz80_reset(&z);
+    z.user = this; z.memread = rd; z.memwrite = wr; z.ioread = ior; z.iowrite = iow;
+    z.pc = org;
+    if (mach == 0) d65010g031_reset(&pv);
+    else { dave.reset(new Ep128::Dave); dave->reset(true); }
+    acc = 0; sub = 0; mixL = mixR = 0; mixN = 0; fim = false; lastL = lastR = 0;
+    return true;
+  }
+  // c ciclos do Z80: PV-1000, o som anda 5 relógios por ciclo e dá uma amostra a cada 1024; DAVE, uma a cada 8 ciclos
+  void ciclos(int c) {
+    if (mach == 0) {
+      sub += c * 5;
+      while (sub >= 1024) { sub -= 1024; int s = d65010g031_sound_tick(&pv, 1); mixL += s; mixR += s; mixN++; }
+    } else {
+      sub += c;
+      while (sub >= 8) {
+        sub -= 8; uint32_t v = dave->runOneCycle();
+        mixL += (int16_t)(v & 0xFFFF); mixR += (int16_t)(v >> 16); mixN++;
+      }
+    }
+  }
+  void render(int16_t* st, int n) override {
+    double porQ = clk / RATE;
+    for (int i = 0; i < n; i++) {
+      acc += porQ;
+      while (acc > 0) {
+        Uint32 pc = z.pc;
+        int c = (int)kmz80_exec(&z, 1);
+        if (c <= 0) c = 4;
+        if (z.pc == pc) fim = true;   // laço em si mesmo: a música acabou
+        ciclos(c); acc -= c;
+      }
+      int16_t l = mixN ? (int16_t)(mixL / mixN) : lastL, r = mixN ? (int16_t)(mixR / mixN) : lastR;
+      lastL = l; lastR = r; mixL = mixR = 0; mixN = 0;
+      st[i * 2] = l; st[i * 2 + 1] = r;
+    }
+  }
+  bool ended() override { return fim; }
+  std::string system() override { return mach == 0 ? "Casio PV-1000" : "Enterprise 64/128"; }
+};
+#include "z80/dave/dave.cpp"
+
+// ───────────────────────── Watara Supervision (.sv) ─────────────────────────
+// as ROMs que o Tracker exporta (svdrv.asm): o 6502 escreve nos registradores de som; bancos de 16 KB em $8000 ($2026),
+// o último fixo em $C000; o DMA lê as amostras dos primeiros bancos
+struct SvEng : Eng {
+  std::vector<uint8_t> rom; int nb = 0, bank = 0;
+  uint8_t ram[0x2000]; rg6502 cpu; svision_t* sv = nullptr;
+  double acc = 0, y1 = 0, x1L = 0, x1R = 0, yL = 0, yR = 0; int sub = 0; int32_t mixL = 0, mixR = 0; int mixN = 0; bool fim = false;
+  int16_t lastL = 0, lastR = 0;
+  ~SvEng() { delete sv; }
+  bool abrir(const uint8_t* d, int n) {
+    if (n < 0x4000 || n > 0x80000 || (n & 0x3FFF)) return false;
+    rom.assign(d, d + n); nb = n / 0x4000;
+    sv = new svision_t();
+    return true;
+  }
+  uint8_t ler(uint16_t a) {
+    if (a < 0x2000) return ram[a];
+    if (a < 0x8000) return 0;
+    if (a < 0xC000) return rom[(size_t)(bank % nb) * 0x4000 + (a - 0x8000)];
+    return rom[(size_t)(nb - 1) * 0x4000 + (a - 0xC000)];
+  }
+  void esc(uint16_t a, uint8_t v) {
+    if (a < 0x2000) { ram[a] = v; return; }
+    if (a < 0x4000) {
+      if ((a & 0xFF) == 0x26) bank = v >> 5;
+      else if ((a & 0xFF) >= 0x10 && (a & 0xFF) < 0x30) supervision_memorymap_registers_write(sv, a, v);
+    }
+  }
+  static uint8_t rd(void* u, uint16_t a) { return ((SvEng*)u)->ler(a); }
+  static void wr(void* u, uint16_t a, uint8_t v) { ((SvEng*)u)->esc(a, v); }
+  bool start(int) override {
+    memset(ram, 0, sizeof ram); bank = 0;
+    memset(sv, 0, sizeof(svision_t));
+    supervision_sound_set_clock(sv, 4000000);
+    supervision_sound_reset(sv);
+    memcpy(sv->supervision_dma_mem, rom.data(), std::min(rom.size(), sizeof(sv->supervision_dma_mem)));
+    memset(&cpu, 0, sizeof cpu);
+    cpu.rd = rd; cpu.wr = wr; cpu.u = this;
+    rg6502_reset(&cpu, (uint16_t)(ler(0xFFFC) | (ler(0xFFFD) << 8)));
+    acc = 0; sub = 0; mixL = mixR = 0; mixN = 0; fim = false; lastL = lastR = 0; x1L = x1R = yL = yR = 0;
+    return true;
+  }
+  void render(int16_t* st, int n) override {
+    double porQ = 4000000.0 / RATE;
+    for (int i = 0; i < n; i++) {
+      acc += porQ;
+      while (acc > 0) {
+        uint16_t pc = cpu.pc;
+        int c = rg6502_step(&cpu);
+        if (cpu.pc == pc || cpu.jammed) fim = true;   // laço em si mesmo: a música acabou
+        acc -= c; sub += c;
+        while (sub >= 64) {   // o som anda a 4 MHz / 64
+          sub -= 64; uint8_t s[6];
+          supervision_sound_stream_update(sv, s, 2);
+          mixL += s[0]; mixR += s[1]; mixN++;
+        }
+      }
+      // sem o nível médio (a saída do chip só tem valores positivos)
+      double xl = mixN ? (double)mixL / mixN * 192.0 : x1L, xr = mixN ? (double)mixR / mixN * 192.0 : x1R;
+      yL = xl - x1L + 0.995 * yL; x1L = xl; yR = xr - x1R + 0.995 * yR; x1R = xr;
+      mixL = mixR = 0; mixN = 0;
+      st[i * 2] = (int16_t)std::max(-32768.0, std::min(32767.0, yL));
+      st[i * 2 + 1] = (int16_t)std::max(-32768.0, std::min(32767.0, yR));
+    }
+  }
+  bool ended() override { return fim; }
+  std::string system() override { return "Watara Supervision"; }
+};
+
 // 0 = não é deste motor; 1 = AdLib, 2 = Atari (YM/SNDH), 3 = AY (PT3/VTX/PSG), 4 = PMD, 5 = HVL/AHX, 6 = PxTone, 7 = Organya, 8 = klystrack,
 // 9 = KSS (só no programa)
 RGX_API int rgx_kind(const char* ext) {
@@ -954,6 +1116,9 @@ RGX_API int rgx_kind(const char* ext) {
   if (e == "wsr") return 10;
   if (e == "spu") return 11;
   if (e == "prg") return 12;
+  if (e == "pv") return 13;
+  if (e == "com") return 14;
+  if (e == "sv") return 15;
   return 0;
 }
 
@@ -986,6 +1151,8 @@ RGX_API int rgx_open(const char* nome, const uint8_t* d, int n, int rate) {
   if (!E && k == 10) { auto p = std::make_unique<WsrEng>(); if (p->abrir(d, n, base(nm))) E = std::move(p); }
   if (!E && k == 11) { auto p = std::make_unique<SpuEng>(); if (p->abrir(d, n)) E = std::move(p); }
   if (!E && k == 12) { auto p = std::make_unique<CbmEng>(); if (p->abrir(d, n)) E = std::move(p); }
+  if (!E && (k == 13 || k == 14)) { auto p = std::make_unique<Z80RomEng>(); if (p->abrir(d, n, k - 13)) E = std::move(p); }
+  if (!E && k == 15) { auto p = std::make_unique<SvEng>(); if (p->abrir(d, n)) E = std::move(p); }
   if (!E) { ERRO = k ? "arquivo inválido" : "formato não suportado"; return -1; }
   if (!E->start(0)) { E.reset(); ERRO = "não iniciou"; return -2; }
   return 0;

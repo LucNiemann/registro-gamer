@@ -12,7 +12,7 @@ for f in $(ls adplug/*.cpp | grep -v "realopl\|analopl") binio/*.cpp atari/*.cpp
   n=$((n+1)); em++ $D -std=c++17 $I -c $f -o $O/$n.o &
   [ $((n % 4)) -eq 0 ] && wait
 done
-for f in adplug/*.c pt3/*.c cbm/*.c wsr/*.c wsr/nec/nec.c rgx-spu.c hvl/replay.c hvl/hvl_rg.c organya/organya.c pmd/pmdmini.c klys/snd/*.c klys/lib/ksnd.c; do
+for f in adplug/*.c pt3/*.c cbm/*.c z80/*.c sv/*.c wsr/*.c wsr/nec/nec.c rgx-spu.c hvl/replay.c hvl/hvl_rg.c organya/organya.c pmd/pmdmini.c klys/snd/*.c klys/lib/ksnd.c; do
   n=$((n+1)); emcc $D $I -c $f -o $O/$n.o &
   [ $((n % 4)) -eq 0 ] && wait
 done
