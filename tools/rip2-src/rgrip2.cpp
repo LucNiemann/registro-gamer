@@ -182,6 +182,103 @@ EMSCRIPTEN_KEEPALIVE int p2rip_run(double seconds) {
   return (int)(L.size() / 4);
 }
 
+}
+
+// ── SPU (PlayStation, formato do Audio Overload): a RAM do SPU, os registradores e o registro das escritas por amostra.
+// As escritas passam pelo SPU do Highly Experimental, que avisa cada uma (rg_psx_spu); aqui elas viram o mesmo registro
+// do PSF do rg-rip.js (30 = registrador, 31 = voz liga com o sample n, 32/33 = sample guardado no BLOB), por isso a
+// importação reaproveita a conversão do PSF. Leitura dos eventos como no eng_spu.c do Audio Overload SDK (BSD).
+extern "C" {
+int spucore_init(void); unsigned spu_get_state_size(unsigned char version); void spu_clear_state(void* state, unsigned char version);
+void spu_sh(void* state, unsigned a, unsigned short d); void spu_dma(void* state, unsigned core, void* mem, unsigned mem_ofs, unsigned mem_mask, unsigned bytes, int iswrite);
+extern void (*rg_psx_spu_cb)(const unsigned char* ram, unsigned a, unsigned short d);
+}
+struct S1Smp { int start, len; uint32_t hash; };
+static std::vector<S1Smp> S1S;
+static uint16_t S1R[256];
+static double S1T = 0;
+static void spu1_log(const unsigned char* ram, unsigned a, unsigned short d) {
+  double t = S1T / 44100.0;
+  lg(t, 30, (double)a, d);
+  S1R[(a >> 1) & 255] = d;
+  if ((a != 0x188 && a != 0x18A) || !d) return;
+  for (int bit = 0; bit < 16; bit++) {
+    if (!(d & (1 << bit))) continue;
+    int v = bit + (a == 0x18A ? 16 : 0); if (v >= 24) continue;
+    int start = S1R[(v * 16 + 6) >> 1] * 8, len = 0, loop = -1; uint32_t h = 2166136261u; bool rep = false;
+    while (len < 0x80000) {
+      int fl = ram[(start + len + 1) & 0x7FFFF];
+      if (fl & 4) loop = len;
+      for (int k = 0; k < 16; k++) h = (h ^ ram[(start + len + k) & 0x7FFFF]) * 16777619u;
+      len += 16;
+      if (fl & 1) { rep = (fl & 2) != 0; break; }
+    }
+    if (rep && loop < 0) { int lsa = S1R[(v * 16 + 0xE) >> 1] * 8 - start; if (lsa >= 0 && lsa < len) loop = lsa; }
+    if (!rep) loop = -1;
+    int id = -1;
+    for (int k = (int)S1S.size() - 1; k >= 0; k--) if (S1S[k].start == start && S1S[k].len == len && S1S[k].hash == h) { id = k; break; }
+    if (id < 0) {
+      S1Smp sm = { start, len, h }; size_t off = BLOB.size();
+      for (int k = 0; k < len; k++) BLOB.push_back(ram[(start + k) & 0x7FFFF]);
+      S1S.push_back(sm); id = (int)S1S.size() - 1;
+      lg(t, 32, id, (double)off); lg(t, 33, len, loop);
+    }
+    lg(t, 31, v, id);
+  }
+}
+extern "C" {
+// o arquivo .spu inteiro; devolve o número de registros (ou -1)
+EMSCRIPTEN_KEEPALIVE int spurip_run(const uint8_t* d, int n, double seconds) {
+  if (n < 0x80208 || memcmp(d, "SPU", 3)) return -1;
+  auto u32 = [&](size_t o) -> uint32_t { return o + 4 <= (size_t)n ? (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | ((uint32_t)d[o + 3] << 24)) : 0; };
+  static bool ini = false; if (!ini) { spucore_init(); ini = true; }
+  static std::vector<uint8_t> st; st.assign(spu_get_state_size(1), 0);
+  L.clear(); BLOB.clear(); S1S.clear(); memset(S1R, 0, sizeof S1R); S1T = 0;
+  spu_clear_state(st.data(), 1);
+  spu_sh(st.data(), 0x1F801DA6, 0);
+  spu_dma(st.data(), 0, (void*)d, 0, 0x7FFFF, 0x80000, 1);
+  rg_psx_spu_cb = spu1_log;
+  for (int i = 0; i < 512; i += 2) spu_sh(st.data(), 0x1F801C00 + i, (uint16_t)(d[0x80000 + i] | (d[0x80001 + i] << 8)));
+  bool velho = d[0x80200] == 0x44 && d[0x80201] == 0xAC && d[0x80202] == 0 && d[0x80203] == 0;
+  uint32_t nEv = 0, tick = 0, prox = 0, fimT = 0, ev = 0; size_t p = 0x80208;
+  if (velho) { nEv = u32(0x80204); if ((size_t)nEv * 12 + 0x80208 > (size_t)n) velho = false; }
+  if (!velho) { fimT = u32(0x80200); tick = prox = u32(0x80204); }
+  uint32_t t0 = tick, limite = t0 + (uint32_t)(seconds * 44100);
+  while (tick < limite) {
+    S1T = tick - t0;
+    if (velho) {
+      while (ev < nEv && p + 12 <= (size_t)n && u32(p) == tick) { spu_sh(st.data(), u32(p + 4), (uint16_t)(d[p + 8] | (d[p + 9] << 8))); ev++; p += 12; }
+      if (ev >= nEv) break;
+    } else {
+      if (tick >= fimT) break;
+      bool ok = true;
+      while (ok && tick == prox && p < (size_t)n) {
+        uint8_t op = d[p++];
+        if (op == 0) { if (p + 10 > (size_t)n) { ok = false; break; } spu_sh(st.data(), u32(p), (uint16_t)(d[p + 4] | (d[p + 5] << 8))); prox = u32(p + 6); p += 10; }
+        else if (op == 1) { prox = u32(p + 4); p += 8; }
+        else if (op == 2) { p += 4 + u32(p); prox = u32(p); p += 4; }
+        else if (op == 3) { prox = u32(p + 4); p += 8; }
+        else if (op == 4) { p += 32 + 16384; prox = u32(p); p += 4; }
+        else if (op == 5) { p += 4 + u32(p); prox = u32(p); p += 4; }
+        else ok = false;
+      }
+      if (!ok) break;
+      if (prox > tick + 1) { tick = prox; continue; }   // (sem escritas até o próximo evento: pula)
+    }
+    tick++;
+  }
+  rg_psx_spu_cb = 0;
+  return (int)(L.size() / 4);
+}
+// duração (ms) que o arquivo informa (formato novo); -1 no antigo
+EMSCRIPTEN_KEEPALIVE int spurip_len_ms(const uint8_t* d, int n) {
+  if (n < 0x80208) return -1;
+  if (d[0x80200] == 0x44 && d[0x80201] == 0xAC && d[0x80202] == 0 && d[0x80203] == 0) return -1;
+  uint32_t a = d[0x80200] | (d[0x80201] << 8) | (d[0x80202] << 16) | ((uint32_t)d[0x80203] << 24);
+  uint32_t b = d[0x80204] | (d[0x80205] << 8) | (d[0x80206] << 16) | ((uint32_t)d[0x80207] << 24);
+  return a > b ? (int)((a - b) * 1000.0 / 44100.0) : -1;
+}
+
 EMSCRIPTEN_KEEPALIVE double* rip_log() { return L.data(); }
 EMSCRIPTEN_KEEPALIVE uint8_t* rip_blob() { return BLOB.data(); }
 EMSCRIPTEN_KEEPALIVE int rip_blob_size() { return (int)BLOB.size(); }

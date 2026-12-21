@@ -82,7 +82,7 @@
   // OpenMPT: só o libopenmpt toca certo (tempo moderno, swing...); e os outros módulos que só ele abre (MED, MTM, 669, OKT...)
   var EXT_OMPT = /\.(mptm|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst)$/i;
   // motor rgx (rg-extra.wasm): AdLib (AdPlug), Atari ST (YM, SNDH), AY (PT3, VTX, PSG), PC-98 (PMD), HivelyTracker, PxTone, Organya, klystrack
-  var EXT_RGX = /\.(hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|wsr)$/i;
+  var EXT_RGX = /\.(hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|wsr|spu)$/i;
   var EXT_BYTEBEAT = /\.bytebeat$/i;   // fórmula de bytebeat (texto) — avaliada numa página isolada
   var EXT_MOD_FALLBACK = /\.(mod|s3m|xm|it)$/i; // se o libxmp não abrir, tenta o libopenmpt
   // Áudio gravado: quem decodifica é o próprio navegador (nada a mais para baixar). O que cada navegador
@@ -1441,8 +1441,8 @@
   // vêm pelos "files" do gadget, com o nome.
   var rgxPromise = null;
   function loadRgx() {
-    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=3').then(function () {
-      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=3'; } });
+    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=4').then(function () {
+      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=4'; } });
     });
     return rgxPromise;
   }

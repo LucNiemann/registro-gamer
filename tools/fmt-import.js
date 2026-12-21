@@ -1000,6 +1000,7 @@ var RGFMT_MAKE = function (api) {
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x11) return 'ssf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x41) return 'qsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x25) return 'ncsf';
+    if (tag(b, 0, 3) === 'SPU' && b.length >= 0x80208) return 'spu';   // registro do SPU do PlayStation (Audio Overload)
     return null;
   }
   // ── PSF: cabeçalho, tags ([TAG]chave=valor) e o programa comprimido (zlib) ──
@@ -1260,7 +1261,7 @@ var RGFMT_MAKE = function (api) {
         }
       }
       info.system = info.system || 'Sharp X68000';
-    } else if (kind === 'psf' || kind === 'psf2') {
+    } else if (kind === 'psf' || kind === 'psf2' || kind === 'spu') {   // (SPU: o mesmo registro do PSF, do rg-rip2.js)
       // PSF2 (PS2): os dois núcleos do SPU2 com os registradores no formato do PS1 (rg-rip2.js); o núcleo 1 vai em
       // 0xF2 (escrita) e 0xF3 (voz liga), o SPU nº 2; os samples tocam a 48 kHz
       var psmp = [], p2 = kind === 'psf2';

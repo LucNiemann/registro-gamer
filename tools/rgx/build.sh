@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copyright (C) 2026 Luc Niemann — SPDX-License-Identifier: GPL-3.0-or-later
-# rg-extra.js / rg-extra.wasm: o motor rgx (AdLib, AY/YM, SNDH, PMD, HVL/AHX, PxTone, Organya, klystrack, WSR) para o site e
+# rg-extra.js / rg-extra.wasm: o motor rgx (AdLib, AY/YM, SNDH, PMD, HVL/AHX, PxTone, Organya, klystrack, WSR, SPU) para o site e
 # para a importação do Tracker/Studio. O programa (PC/Android) compila as mesmas fontes (chiptune-player/programa/motor).
 set -e
 cd "$(dirname "$0")"
@@ -12,9 +12,13 @@ for f in $(ls adplug/*.cpp | grep -v "realopl\|analopl") binio/*.cpp atari/*.cpp
   n=$((n+1)); em++ $D -std=c++17 $I -c $f -o $O/$n.o &
   [ $((n % 4)) -eq 0 ] && wait
 done
-for f in adplug/*.c pt3/*.c wsr/*.c wsr/nec/nec.c hvl/replay.c hvl/hvl_rg.c organya/organya.c pmd/pmdmini.c klys/snd/*.c klys/lib/ksnd.c; do
+for f in adplug/*.c pt3/*.c wsr/*.c wsr/nec/nec.c rgx-spu.c hvl/replay.c hvl/hvl_rg.c organya/organya.c pmd/pmdmini.c klys/snd/*.c klys/lib/ksnd.c; do
   n=$((n+1)); emcc $D $I -c $f -o $O/$n.o &
   [ $((n % 4)) -eq 0 ] && wait
+done
+# SPU do PlayStation (Highly Experimental, o mesmo do PSF): para o formato SPU
+for f in ../rip-src/he/spu.c ../rip-src/he/spucore.c; do
+  n=$((n+1)); emcc -O2 -w -DEMU_COMPILE -DEMU_LITTLE_ENDIAN -DNDEBUG -I../rip-src/he -c $f -o $O/$n.o &
 done
 wait
 # libxmp (o mesmo do programa): só para ler os módulos na importação (xmpler.c)

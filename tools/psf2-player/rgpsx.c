@@ -21,7 +21,9 @@
 #include <strings.h>
 #endif
 
-void rg_psx_spu(const unsigned char* ram, uint32 a, uint16 d) { (void)ram; (void)a; (void)d; }   // gancho do Tracker (aqui sem uso)
+// gancho do Tracker: sem uso no player; o rg-rip2.js liga para extrair o formato SPU (escritas no SPU do PS1)
+void (*rg_psx_spu_cb)(const unsigned char* ram, uint32 a, uint16 d) = 0;
+void rg_psx_spu(const unsigned char* ram, uint32 a, uint16 d) { if (rg_psx_spu_cb) rg_psx_spu_cb(ram, a, d); }
 double rg_spu_samples = 0;            // relógio das escritas (usado na importação do Tracker)
 unsigned rg_voice_mask = 0xFFFFFF;    // vozes do SPU que podem tocar (KEY ON das caladas não passa)
 static int versao;   /* (definida abaixo) */

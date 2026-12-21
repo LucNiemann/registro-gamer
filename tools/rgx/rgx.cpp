@@ -11,6 +11,8 @@
 //   libkss (Mitsutaka Okazaki / digital-sound-antiques, ISC; emu2149, emu2212, emu2413, emu8950, emu76489, kmz80)
 //     ............................................................................ KSS (MSX, Master System, Game Gear) — só no
 //     programa (RGX_COM_KSS); no site o KSS toca pelo NEZplug. Sem os drivers MGS/MuSICA/MPK/OPX (licença à parte).
+//   Audio Overload SDK (R. Belmont e Richard Bannister, BSD: leitura do formato) + SPU do Highly Experimental (Neill
+//     Corlett, GPL 3) ............................................................ SPU (registro do SPU do PlayStation)
 //   in_wsr (plugin do Winamp que criou o formato; núcleo do Oswan e o NEC V30MZ de Bryan McPhail, a partir do MAME;
 //     versão do audiodecoder.wsr do Team Kodi, GPL 2 ou posterior) ............. WSR (WonderSwan e WonderSwan Color)
 // Importação (Tracker/Studio): rgx_set_log() recebe cada escrita no chip de som — 90 = OPL3 (a = banco<<8 | reg),
@@ -73,6 +75,16 @@ void KSND_RgMute(KPlayer* player, unsigned int mask); int KSND_RgLoopPoint(KSong
 }
 
 extern "C" {
+// SPU do PlayStation do Highly Experimental (Neill Corlett, ../he): para o formato SPU (registro das escritas no SPU)
+int spucore_init(void);
+unsigned spu_get_state_size(unsigned char version);
+void spu_clear_state(void* state, unsigned char version);
+void spu_render(void* state, short* buf, unsigned samples);
+void spu_sh(void* state, unsigned a, unsigned short d);
+void spu_dma(void* state, unsigned core, void* mem, unsigned mem_ofs, unsigned mem_mask, unsigned bytes, int iswrite);
+void spu_enable_main(void* state, unsigned char enable);
+void spu_enable_reverb(void* state, unsigned char enable);
+extern unsigned rg_voice_mask;   // (rgpsx.c no programa; rgx-spu.c no site) vozes que podem tocar
 #include "wsr/wsr_player.h"
 extern void (*wsr_rg_log)(int tipo, int endereco, int valor);
 }
@@ -698,6 +710,83 @@ public:
   int TRK_ATUAL();
 };
 
+// ───────────────────────── SPU (PlayStation, formato do Audio Overload) ─────────────────────────
+// o arquivo é a RAM do SPU (512KB), os registradores (512 bytes em 80000h) e o registro das escritas, por amostra
+// (44100/s). Formato novo (o dos rips): em 80200h o tique final e o inicial, depois eventos [código][dados][próximo tique];
+// formato antigo: 80200h = 44AC0000, número de eventos e eventos de 12 bytes [tique][registrador][valor].
+// Leitura dos eventos a partir do eng_spu.c do Audio Overload SDK (R. Belmont e Richard Bannister, BSD); o som é o SPU
+// do Highly Experimental (o mesmo do PSF). Vozes: as 24 do SPU (calar = o KEY ON dela não passa).
+class SpuEng : public Eng {
+  std::vector<uint8_t> d; std::vector<uint8_t> st; size_t p = 0; uint32_t tick = 0, prox = 0, fimTick = 0, nEv = 0, ev = 0;
+  bool velho = false, fim = false; uint32_t mudo = 0; double frac = 0; int16_t ant[2] = {0, 0}, pos[2] = {0, 0};
+  uint32_t u32(size_t o) { return o + 4 <= d.size() ? (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | ((uint32_t)d[o + 3] << 24)) : 0; }
+  // (texto em Shift-JIS, dos rips japoneses: fica vazio e o player mostra o nome do arquivo)
+  std::string txt(size_t o) { std::string r; for (size_t i = o; i < o + 64 && i < d.size() && d[i]; i++) { if (d[i] >= 0x80) return ""; r += (char)d[i]; } return r; }
+  void reg(uint32_t a, uint16_t v) {
+    if ((a & 0xFFFFFE) == 0x801D88) v &= rg_voice_mask & 0xFFFF;              // KEY ON das vozes 1-16
+    else if ((a & 0xFFFFFE) == 0x801D8A) v &= (rg_voice_mask >> 16) & 0xFF;   // 17-24
+    spu_sh(st.data(), a, v);
+  }
+  void eventos() {   // as escritas do tique atual
+    if (velho) {
+      while (ev < nEv && p + 12 <= d.size() && u32(p) == tick) { reg(u32(p + 4), (uint16_t)(d[p + 8] | (d[p + 9] << 8))); ev++; p += 12; }
+      if (ev >= nEv) fim = true;
+      return;
+    }
+    if (tick >= fimTick) { fim = true; return; }
+    while (tick == prox && p < d.size()) {
+      uint8_t op = d[p++];
+      if (op == 0) { if (p + 10 > d.size()) { fim = true; return; } reg(u32(p), (uint16_t)(d[p + 4] | (d[p + 5] << 8))); prox = u32(p + 6); p += 10; }
+      else if (op == 1) { prox = u32(p + 4); p += 8; }
+      else if (op == 2) { p += 4 + u32(p); prox = u32(p); p += 4; }
+      else if (op == 3) { prox = u32(p + 4); p += 8; }
+      else if (op == 4) { p += 32 + 16384; prox = u32(p); p += 4; }
+      else if (op == 5) { p += 4 + u32(p); prox = u32(p); p += 4; }
+      else { fim = true; return; }
+    }
+  }
+  void uma(int16_t* o) { eventos(); spu_render(st.data(), o, 1); tick++; }
+public:
+  bool abrir(const uint8_t* b, int n) {
+    if (n < 0x80208 || memcmp(b, "SPU", 3)) return false;
+    d.assign(b, b + n);
+    static bool ini = false; if (!ini) { spucore_init(); ini = true; }
+    st.assign(spu_get_state_size(1), 0);
+    return true;
+  }
+  bool start(int) override {
+    spu_clear_state(st.data(), 1); spu_enable_main(st.data(), 1); spu_enable_reverb(st.data(), 1);
+    spu_sh(st.data(), 0x1F801DA6, 0);                                   // endereço da transferência: início da RAM
+    spu_dma(st.data(), 0, d.data(), 0, 0x7FFFF, 0x80000, 1);            // a RAM do SPU
+    for (int i = 0; i < 512; i += 2) spu_sh(st.data(), 0x1F801C00 + i, (uint16_t)(d[0x80000 + i] | (d[0x80001 + i] << 8)));
+    velho = d[0x80200] == 0x44 && d[0x80201] == 0xAC && d[0x80202] == 0 && d[0x80203] == 0;
+    if (velho) { nEv = u32(0x80204); if ((size_t)nEv * 12 + 0x80208 > d.size()) velho = false; else tick = 0; }
+    if (!velho) { fimTick = u32(0x80200); tick = prox = u32(0x80204); }
+    p = 0x80208; ev = 0; fim = false; frac = 0; ant[0] = ant[1] = pos[0] = pos[1] = 0;
+    uma(pos);
+    return true;
+  }
+  void render(int16_t* o, int n) override {
+    double passo = 44100.0 / RATE;   // o SPU gera 44100 amostras/s; outra taxa: interpolação linear
+    for (int i = 0; i < n; i++) {
+      if (fim) { o[i * 2] = o[i * 2 + 1] = 0; continue; }
+      while (frac >= 1.0) { ant[0] = pos[0]; ant[1] = pos[1]; uma(pos); frac -= 1.0; }
+      o[i * 2] = (int16_t)(ant[0] + (pos[0] - ant[0]) * frac); o[i * 2 + 1] = (int16_t)(ant[1] + (pos[1] - ant[1]) * frac);
+      frac += passo;
+    }
+    TEMPO += (double)n / RATE;
+  }
+  bool ended() override { return fim; }
+  Info info(int) override { Info i; if (!velho && fimTick > 0) i.dur = (fimTick - u32(0x80204)) * 1000.0 / 44100.0; return i; }
+  int voices() override { return 24; }
+  std::string voiceName(int v) override { return "Voz " + std::to_string(v + 1); }
+  std::string group() override { return "PlayStation SPU"; }
+  void mute(uint32_t m) override { mudo = m & 0xFFFFFF; rg_voice_mask = ~mudo & 0xFFFFFF; }
+  std::string title() override { std::string t = txt(0x44), g = txt(4); return t.empty() ? g : g.empty() ? t : g + " - " + t; }   // (jogo - música)
+  std::string author() override { return txt(0x84); }
+  std::string system() override { return "PlayStation"; }
+};
+
 // ───────────────────────── escolha pela extensão ─────────────────────────
 static const char* EXT_ADLIB[] = { "hsc", "sng", "imf", "wlf", "adlib", "a2m", "a2t", "amd", "xms", "bam", "cmf", "adl", "d00", "dfm", "hsp", "ksm", "mad",
   "mdy", "ims", "mdi", "sci", "laa", "mkj", "cff", "dmo", "dtm", "mtk", "mtr", "rad", "rac", "raw", "sat", "sa2", "xad", "bmf", "lds", "plx", "rol", "xmi", "xsm",
@@ -724,6 +813,7 @@ RGX_API int rgx_kind(const char* ext) {
   if (e == "kss") return 9;
 #endif
   if (e == "wsr") return 10;
+  if (e == "spu") return 11;
   return 0;
 }
 
@@ -754,6 +844,7 @@ RGX_API int rgx_open(const char* nome, const uint8_t* d, int n, int rate) {
   if (!E && k == 9) { auto p = std::make_unique<KssEng>(); if (p->abrir(d, n, base(nm))) E = std::move(p); }
 #endif
   if (!E && k == 10) { auto p = std::make_unique<WsrEng>(); if (p->abrir(d, n, base(nm))) E = std::move(p); }
+  if (!E && k == 11) { auto p = std::make_unique<SpuEng>(); if (p->abrir(d, n)) E = std::move(p); }
   if (!E) { ERRO = k ? "arquivo inválido" : "formato não suportado"; return -1; }
   if (!E->start(0)) { E.reset(); ERRO = "não iniciou"; return -2; }
   return 0;
