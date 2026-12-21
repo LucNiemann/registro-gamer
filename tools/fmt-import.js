@@ -998,6 +998,7 @@ var RGFMT_MAKE = function (api) {
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x24) return '2sf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x22) return 'gsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x11) return 'ssf';
+    if (tag(b, 0, 3) === 'PSF' && b[3] === 0x12) return 'dsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x41) return 'qsf';
     if (tag(b, 0, 3) === 'PSF' && b[3] === 0x25) return 'ncsf';
     if (tag(b, 0, 3) === 'SPU' && b.length >= 0x80208) return 'spu';   // registro do SPU do PlayStation (Audio Overload)
@@ -1287,6 +1288,19 @@ var RGFMT_MAKE = function (api) {
       }
       var scsp = { blob: R.blob, smp: ssmp };
       info.system = info.system || 'Sega Saturn';
+    } else if (kind === 'dsf') {
+      // Dreamcast: escritas no AICA (rg-rip2.js), "canal liga com o sample n" e "canal desliga"; os samples vão à parte
+      var dsmp = [];
+      for (i = 0; i < n; i++) {
+        var cd = L[i * 4 + 1];
+        if (cd === 42) { var fd = L[i * 4 + 4 + 3]; dsmp[L[i * 4 + 2]] = { off: L[i * 4 + 3], len: L[i * 4 + 4 + 2], loop: fd & 0xFFFF, pcm8: (fd >> 16) & 1, lp: (fd >> 17) & 1 }; i++; continue; }
+        V.at(L[i * 4]);
+        if (cd === 40) { var da = L[i * 4 + 2], dd = L[i * 4 + 3]; V.put(0xF4, da & 255, da >> 8, dd & 255, dd >> 8); }
+        else if (cd === 41) { var di = L[i * 4 + 3]; V.put(0xF5, L[i * 4 + 2], di & 255, di >> 8, 0); }
+        else if (cd === 44) V.put(0xF6, L[i * 4 + 2], 0, 0, 0);
+      }
+      var aica = { blob: R.blob, smp: dsmp };
+      info.system = info.system || 'Sega Dreamcast';
     } else if (kind === 'rgxopl') {
       // AdLib (AdPlug, no rg-extra.wasm): escritas no OPL3; a = banco<<8 | registrador
       V.clock(0x5C, R.chipClock || 14318180);
@@ -1386,7 +1400,7 @@ var RGFMT_MAKE = function (api) {
       info.system = info.system || 'ZX Spectrum';
     }
     V.at(R.seconds || (n ? L[(n - 1) * 4] : 0));
-    return { vgm: V.out(), info: info, rename: typeof rename !== 'undefined' ? rename : null, spc: typeof spc !== 'undefined' ? spc : null, psx: typeof psx !== 'undefined' ? psx : null, scsp: typeof scsp !== 'undefined' ? scsp : null, nds: typeof nds !== 'undefined' ? nds : null, gba: typeof gba !== 'undefined' ? gba : null };
+    return { vgm: V.out(), info: info, rename: typeof rename !== 'undefined' ? rename : null, spc: typeof spc !== 'undefined' ? spc : null, psx: typeof psx !== 'undefined' ? psx : null, scsp: typeof scsp !== 'undefined' ? scsp : null, aica: typeof aica !== 'undefined' ? aica : null, nds: typeof nds !== 'undefined' ? nds : null, gba: typeof gba !== 'undefined' ? gba : null };
   }
 
   // ═════════════ formatos que vêm pelo rg-extra.wasm (motor rgx; só na versão do site) ═════════════

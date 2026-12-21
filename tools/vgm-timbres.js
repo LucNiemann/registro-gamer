@@ -1780,6 +1780,97 @@ var RGVGM = (function () {
       }
       for (var v = 0; v < 32; v++) if (scsps.on[v] && t >= scsps.until[v]) { scsps.ch[v].keyOff(scsps.until[v], true); scsps.on[v] = 0; scsps.ended[v] = 1; }
     }
+    // ── AICA do Dreamcast (vem de DSF): 64 canais de sample PCM (16 ou 8 bits; o ADPCM chega já em 16 bits) ──
+    // comandos próprios: 0xF4 al ah dl dh (escrita no registrador), 0xF5 cc il ih 00 (canal liga com o sample n), 0xF6 cc (canal desliga)
+    // mesma lógica do SCSP acima, nas posições do AICA (canal a cada 0x80, registrador a cada 4 bytes): altura +18, volume TL
+    // (+28, bits 8-15), envelope +10/+14 no instrumento (EX1/EX2, com os bits do SCSP); LFO, saída, DSP, fonte e o filtro
+    // passa-baixa (+28 a +44) viram os efeitos do chip "Sega Dreamcast AICA" do Tracker quando mudam; MVOL, 2C
+    var aicas = null, AICAB = opts && opts.aica;
+    var AICA_FX = [
+      // [registrador, deslocamento, máscara, efeito, invertido]
+      [0x1C, 10, 31, 0x18], [0x1C, 8, 3, 0x19], [0x1C, 5, 7, 0x1A], [0x1C, 3, 3, 0x1B], [0x1C, 0, 7, 0x1C], [0x1C, 15, 1, 0x1D],
+      [0x24, 8, 15, 0x21], [0x24, 0, 31, 0x22], [0x20, 0, 15, 0x25], [0x20, 4, 15, 0x26], [0x00, 10, 1, 0x28],
+      [0x28, 5, 1, 0x30, 1], [0x28, 0, 31, 0x31], [0x2C, 5, 255, 0x32], [0x34, 5, 255, 0x33], [0x40, 8, 31, 0x34], [0x44, 0, 31, 0x35]];
+    var AICA_ENV = [[0x10, 0, 31, 0x10], [0x10, 6, 31, 0x11], [0x10, 11, 31, 0x12], [0x14, 0, 31, 0x13], [0x14, 5, 31, 0x14], [0x14, 10, 15, 0x15], [0x14, 14, 1, 0x17]];
+    function aicaInit() {
+      aicas = { r: new Uint16Array(0xC00), ch: pcmChanSet('AICA', 64, 'Channel'), on: new Uint8Array(64), until: new Float64Array(64), kt: new Float64Array(64).fill(-1e9), ended: new Uint8Array(64),
+        st: [], envPend: new Float64Array(64).fill(-1), envCur: new Uint16Array(128), lp: new Int8Array(64).fill(-1), lpS: new Int8Array(64), mvol: 15 };
+      // (o que o canal do Tracker tem ao começar: saída direta 15, filtro desligado e aberto)
+      for (var i = 0; i < 64; i++) aicas.st.push({ 0x00: 0, 0x1C: 0, 0x20: 0, 0x24: 0x0F00, 0x28: 0x24, 0x2C: 0x1FF8, 0x34: 0x1FF8, 0x40: 0x1F00, 0x44: 0x1F });
+      aicas.ch.forEach(function (c) { c.drumPitch = !(typeof self !== "undefined" && self.RG_NODRUMPITCH); c.pitchEps = 0.004; });
+    }
+    function aicaR(v, k) { return aicas.r[(v * 0x80 + k) >> 2]; }
+    function aicaRate(v) { var p = aicaR(v, 0x18), oc = (p >> 11) & 15; if (oc & 8) oc -= 16; return 44100 * Math.pow(2, oc) * (1024 + (p & 0x3FF)) / 1024; }
+    function aicaVol(v) { return Math.pow(10, -0.375 * ((aicaR(v, 0x28) >> 8) & 255) / 20); }
+    function aicaFx(v, code, val, g) {
+      if (!REC) return;
+      var ch = aicas.ch[v]; if (!ch.seen) { ch.seen = true; mchan(ch.id, ch.chip, ch.label, 'pcm'); }
+      REC.push({ c: ch.id, t: t, k: 'fx', fx: code, v: val & 255, g: !!g });
+    }
+    function aicaSync(v) {
+      var S = aicas.st[v];
+      AICA_FX.forEach(function (f) {
+        var nv = (aicaR(v, f[0]) >> f[1]) & f[2], ov = (S[f[0]] >> f[1]) & f[2];
+        if (nv !== ov) { aicaFx(v, f[3], f[4] ? 1 - nv : nv); S[f[0]] = (S[f[0]] & ~(f[2] << f[1])) | (nv << f[1]); }
+      });
+    }
+    function aicaWrite(a, d) {
+      if (!aicas) aicaInit();
+      a &= 0x3FFC; if (a >= 0x3000) return;
+      aicas.r[a >> 2] = d;
+      if (a < 0x2000) {
+        var v = a >> 7, k = a & 0x7C, on = aicas.on[v], vis = on || aicas.ch[v].seen;
+        if (k === 0x00) {
+          // loop trocado com a nota tocando: 27xx (4 = volta ao do sample)
+          if (on) { var lp = (d >> 9) & 1; var want = lp === aicas.lpS[v] ? -1 : lp; if (want !== aicas.lp[v]) { aicaFx(v, 0x27, want < 0 ? 4 : want); aicas.lp[v] = want; } }
+          if (vis) aicaSync(v);
+        } else if (k === 0x18) { if (on || aicas.ch[v].rel) aicas.ch[v].setRate(aicaRate(v)); }
+        else if (k === 0x28) { if (on) { var vl = aicaVol(v); aicas.ch[v].setVol(vl, vl * 0.02); } if (vis) aicaSync(v); }
+        else if (k === 0x10 || k === 0x14) { if (on && aicas.envPend[v] < 0) aicas.envPend[v] = t; }
+        else if (k >= 0x1C && k <= 0x44) { if (vis) aicaSync(v); }
+      } else if (a === 0x2800) {
+        var mv = d & 15;
+        if (mv !== aicas.mvol) { aicas.mvol = mv; aicaFx(0, 0x2C, mv, true); }
+      }
+    }
+    function aicaKon(v, idx) {
+      if (!aicas) aicaInit();
+      if (!AICAB || !AICAB.smp[idx] || v >= 64) return;
+      var S = AICAB.smp[idx];
+      var s = pcmSample('AICA', 'pcm' + idx, function () {
+        var n = S.len, out = new Float32Array(n), B = AICAB.blob;
+        if (S.pcm8) for (var i = 0; i < n; i++) out[i] = ((B[S.off + i] << 24) >> 24) / 128;
+        else for (var j = 0; j < n; j++) out[j] = ((B[S.off + 2 * j] | (B[S.off + 2 * j + 1] << 8)) << 16 >> 16) / 32768;
+        return { data: out, loop: S.lp ? S.loop : -1, lmode: 0, pcm8: S.pcm8, full: true, long: true };
+      }, 44100);
+      if (!s) return;
+      var rate = aicaRate(v); if (rate <= 0) return;
+      aicaSync(v);
+      aicas.lpS[v] = S.lp; if (aicas.lp[v] !== -1) { aicaFx(v, 0x27, 4); aicas.lp[v] = -1; }
+      if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
+      var e1 = aicaR(v, 0x10) & 0xFFDF, e2 = aicaR(v, 0x14) & 0x7FFF;
+      aicas.ch[v].keyOn(s, rate, aicaVol(v), 0, null, [e1, e2]); aicas.on[v] = 1; aicas.kt[v] = t; aicas.ended[v] = 0;
+      aicas.envCur[v * 2] = e1; aicas.envCur[v * 2 + 1] = e2; aicas.envPend[v] = -1;
+      aicas.until[v] = S.lp ? 1e15 : t + s.len * (s.r0 || s.rate) / s.rate / rate * 44100;
+    }
+    function aicaKoff(v) {
+      if (!aicas || v >= 64) return;
+      if (aicas.on[v]) { aicas.ch[v].keyOff(); aicas.on[v] = 0; }
+      else if (aicas.ended[v] && REC) { REC.push({ c: aicas.ch[v].id, t: t, k: 'off' }); aicas.ended[v] = 0; }
+    }
+    function aicaFrame() {
+      for (var av = 0; av < 64; av++) {
+        var ap = aicas.envPend[av]; if (ap < 0 || t - ap < 44) continue;
+        aicas.envPend[av] = -1;
+        if (aicas.kt[av] >= ap) continue;
+        var tSave = t; t = ap; pcmOutOfOrder = true;
+        var e1 = aicaR(av, 0x10) & 0xFFDF, e2 = aicaR(av, 0x14) & 0x7FFF, o1 = aicas.envCur[av * 2], o2 = aicas.envCur[av * 2 + 1];
+        AICA_ENV.forEach(function (f) { var nv = ((f[0] === 0x10 ? e1 : e2) >> f[1]) & f[2], ov = ((f[0] === 0x10 ? o1 : o2) >> f[1]) & f[2]; if (nv !== ov) aicaFx(av, f[3], nv); });
+        aicas.envCur[av * 2] = e1; aicas.envCur[av * 2 + 1] = e2;
+        t = tSave;
+      }
+      for (var v = 0; v < 64; v++) if (aicas.on[v] && t >= aicas.until[v]) { aicas.ch[v].keyOff(aicas.until[v], true); aicas.on[v] = 0; aicas.ended[v] = 1; }
+    }
     // ── SPU do Nintendo DS (vem de 2SF): 16 canais de sample (PCM8, PCM16, IMA-ADPCM); 8-13 também onda quadrada, 14-15 ruído ──
     // comandos próprios: 0xE4 ss rr lo hi (escrita), 0xE6/E7/E8/E9 (parâmetros, loop, tamanho, timer do KEY ON), 0xE5 cc il ih 00 (canal liga)
     var ndss = null, NDSB = opts && opts.nds, NDS_K = { p: 0, ls: 0, ln: 0, tm: 0 };
@@ -3252,6 +3343,7 @@ var RGVGM = (function () {
         if (sid) sidFrame();
         PSX1.frame(); if (PSX2) PSX2.frame();
         if (scsps) satFrame();
+        if (aicas) aicaFrame();
         if (ndss) ndsFrame();
         if (n163) n163Frame();
         for (var a = 0; a < ays.length; a++) ayFrame(ays[a]);
@@ -3314,6 +3406,9 @@ var RGVGM = (function () {
         if (c === 0xEC) { satWrite(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }   // SCSP do Saturn (vindo de SSF)
         if (c === 0xED) { satKon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
         if (c === 0xEE) { satKoff(b[p + 1]); p += 5; continue; }
+        if (c === 0xF4) { aicaWrite(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }   // AICA do Dreamcast (vindo de DSF)
+        if (c === 0xF5) { aicaKon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
+        if (c === 0xF6) { aicaKoff(b[p + 1]); p += 5; continue; }
         if (c === 0xE2) { PSX1.write(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }     // SPU do PlayStation (vindo de PSF)
         if (c === 0xE3) { PSX1.kon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
         if (c === 0xF2) { if (PSX2) PSX2.write(b[p + 1] | (b[p + 2] << 8), b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }   // PS2: núcleo 1 do SPU2 (vindo de PSF2)
@@ -3518,7 +3613,7 @@ var RGVGM = (function () {
     Object.keys(fm).forEach(function (k) { if (fm[k].used) chips.push(fm[k].chip); });
     Object.keys(opl).forEach(function (k) { if (opl[k].used) chips.push(opl[k].chip); });
     if (sn) chips.push('SN76489'); if (sn2) chips.push('SN76489 #2'); if (nes) chips.push('NES APU'); if (fds && col.list.some(function (tt) { return tt.chip === 'NES FDS'; })) chips.push('NES FDS'); if (gb) chips.push('Game Boy');
-    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); if (x1) chips.push('X1-010');
+    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (aicas) chips.push('AICA'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); if (x1) chips.push('X1-010');
     [[oki, 'OKIM6295'], [oki58, 'OKIM6258'], [spcm, 'SegaPCM'], [k53, 'K053260'], [rf, 'RF5C68'], [rf2, 'RF5C164'], [c352, 'C352'], [qs, 'QSound'], [ymz, 'YMZ280B'], [opl4, 'YMF278B'], [ga20, 'GA20'], [x1, 'X1-010'], [c140, c140 && c140.type === 2 ? 'C219' : 'C140'], [k539, 'K054539'], [mpcm, 'MultiPCM'], [es6, 'ES5506'], [es5, 'ES5505'], [es3, 'ES5503'], [upd, 'uPD7759'], [scsp, 'SCSP']].forEach(function (x) {
       if (x[0] && x[0].ch.some(function (c) { return c.seen || c.nDrum || c.nTone; })) chips.push(x[1]);
     }); if (ay) chips.push(ayName); if (ay2) chips.push(ayName + ' #2');
@@ -3702,7 +3797,7 @@ var RGVGM = (function () {
         // NSF/GBS/KSS/SAP/HES/AY/SPC: o registro das escritas (feito pelo rg-rip.wasm) vira VGM
         if (!opts || !opts.rip) throw new Error('rip');
         var cr = FMT.ripToVGM(rk, b, opts.rip), o2 = {}; for (var ok in opts) if (ok !== 'rip') o2[ok] = opts[ok];
-        o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
+        o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.aica = cr.aica || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
         var rr = parse(cr.vgm, o2);
         rr.format = (opts.rip.formato || rk).toUpperCase();
         // SPC feito pelo exportador do Tracker (rótulo "Registro Gamer"): a velocidade do tique é a do timer do driver
@@ -3715,7 +3810,7 @@ var RGVGM = (function () {
           if (ctl & 1) rr.spcTimerHz = 8000 / (b[0x100 + 0xFA] || 256); else if (ctl & 2) rr.spcTimerHz = 8000 / (b[0x100 + 0xFB] || 256); else if (ctl & 4) rr.spcTimerHz = 64000 / (b[0x100 + 0xFC] || 256);
         }
         // PSF feito pelo exportador do Tracker: a velocidade do tique vem na etiqueta rgtick (o [TAG] fica sem compressão no fim)
-        if (rk === 'psf' || rk === 'ssf') {
+        if (rk === 'psf' || rk === 'ssf' || rk === 'dsf') {
           var tg = -1; for (var ti = b.length - 5; ti >= 16; ti--) if (b[ti] === 0x5B && b[ti + 1] === 0x54 && b[ti + 2] === 0x41 && b[ti + 3] === 0x47 && b[ti + 4] === 0x5D) { tg = ti; break; }
           if (tg >= 0) { var tx = ''; for (var tj = tg; tj < b.length && tj < tg + 4096; tj++) tx += String.fromCharCode(b[tj]); var mt = /\nrgtick=([0-9.]+)/.exec(tx); if (mt && +mt[1] > 0) rr.psfOwnHz = +mt[1]; }
         }

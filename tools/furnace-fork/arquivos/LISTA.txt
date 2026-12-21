@@ -126,7 +126,7 @@ A	extern/dnft-apu/Source/APU/nsfplay/xgm/xtypes.h
 A	extern/dnft-apu/Source/Blip_Buffer/Blip_Buffer.cpp
 A	extern/dnft-apu/Source/Blip_Buffer/Blip_Buffer.h
 A	extern/dnft-apu/Source/Blip_Buffer/LGPL.txt
-A	extern/dnft-apu/Source/Blip_Buffer/blip_buffer.h
+A	extern/dnft-apu/Source/Blip_Buffer/blip_buffer_dn.h
 A	extern/dnft-apu/Source/Common.h
 A	extern/dnft-apu/Source/FamiTracker.h
 A	extern/dnft-apu/Source/RegisterState.cpp
@@ -153,6 +153,8 @@ A	extern/dnft-apu/rgdn.h
 A	extern/dnft-apu/rgdn_unity.cpp
 A	extern/ht-yam/COPYING.txt
 A	extern/ht-yam/LEIAME.txt
+A	extern/ht-yam/aicacore.c
+A	extern/ht-yam/aicacore.h
 A	extern/ht-yam/emuconfig.h
 A	extern/ht-yam/scspcore.c
 A	extern/ht-yam/scspcore.h
@@ -337,6 +339,8 @@ M	src/engine/fileOpsSample.cpp
 M	src/engine/filePlayer.h
 M	src/engine/macroInt.cpp
 M	src/engine/pitchTable.cpp
+A	src/engine/platform/aica.cpp
+A	src/engine/platform/aica.h
 M	src/engine/platform/amiga.h
 M	src/engine/platform/arcade.cpp
 M	src/engine/platform/arcade.h

@@ -155,6 +155,8 @@ static void convert_stereo_send_level(
 // Registro Gamer: canais calados (bit por canal) e registro das escritas nos registradores (importação no Tracker)
 uint64 yam_rg_mute = 0;   // 64 bits: o AICA do Dreamcast tem 64 canais (o SCSP, 32)
 void (*yam_rg_log)(uint32 a, uint32 d, uint32 mask, uint32 odometer) = 0;
+// Registro Gamer: o mesmo aviso para as escritas no AICA do Dreamcast (importação do DSF no Tracker)
+void (*yam_rg_log_aica)(uint32 a, uint32 d, uint32 mask, uint32 odometer) = 0;
 
 sint32 EMU_CALL yam_init(void) {
   return 0;
@@ -1795,6 +1797,7 @@ uint32 EMU_CALL yam_aica_load_reg(void *state, uint32 a, uint32 mask) {
 }
 
 void EMU_CALL yam_aica_store_reg(void *state, uint32 a, uint32 d, uint32 mask, uint8 *breakcpu) {
+  if(yam_rg_log_aica) yam_rg_log_aica(a, d, mask, YAMSTATE->odometer);   // Registro Gamer
   a &= 0xFFFC;
   d &= 0xFFFF & mask;
   if(a <  0x2000) { chan_aica_store_reg(YAMSTATE, a>>7, a&0x7C, d, mask); return; }

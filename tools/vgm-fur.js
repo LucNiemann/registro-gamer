@@ -210,6 +210,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       // PlayStation: sistema próprio do Tracker do blog (ID 0x52, não existe no Furnace oficial)
       // Saturn: sistema próprio do Tracker do blog (ID 0x53): volume = 255 - TL (0,375 dB por passo); panorama pelo efeito 22xx
       case 'SCSP': return { id: 0x53, name: 'Sega Saturn SCSP', ch: chans(seq(32, 'Slot', 'S', pcmFam(4, 255, { db: 0.375, lowNote: 1 }))), at: function (l) { return numOf(l) - 1; } };
+      case 'AICA': return { id: 0x54, name: 'Sega Dreamcast AICA', ch: chans(seq(64, 'Channel', 'C', pcmFam(4, 255, { db: 0.375, lowNote: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'SPU': return { id: 0x52, name: 'Sony PlayStation SPU', ch: chans(seq(24, 'Voice', 'V', pcmFam(4, 127, { pan: 'lr', psx: 1 }))), at: function (l) { return numOf(l) - 1; } };
       case 'NES FDS': return { id: 0x8a, name: 'FDS', ch: chans([['FDS', 'FDS', 'fds']]), at: function () { return 0; } };
       case 'HuC6280': return { id: 0x05, name: 'PC Engine', ch: chans(seq(6, 'Channel', 'C', 'pce')), at: function (l) { return numOf(l) - 1; } };

@@ -279,6 +279,100 @@ EMSCRIPTEN_KEEPALIVE int spurip_len_ms(const uint8_t* d, int n) {
   return a > b ? (int)((a - b) * 1000.0 / 44100.0) : -1;
 }
 
+}
+
+// ── DSF (Dreamcast): o ARM7 e o AICA do Highly Theoretical (../ssf-player/ht, Neill Corlett). Grava as escritas nos
+// registradores do AICA (40: endereço, valor; a palavra de 16 bits inteira, mesmo quando o ARM escreve um byte), "canal
+// liga com o sample n" (41) e "canal desliga" (44), como o SSF do Saturn no rg-rip.js; o sample (copiado da RAM no key on)
+// vai para o BLOB em 16 ou 8 bits (42: id, posição; 43: tamanho em amostras, loop | 8 bits << 16 | loop ligado << 17). O
+// ADPCM do AICA vira 16 bits aqui (o chip do Tracker toca 8/16 bits).
+extern "C" {
+int dcsound_init(void); unsigned dcsound_get_state_size(void); void dcsound_clear_state(void* state);
+void* dcsound_get_yam_state(void* state); unsigned dcsound_getword(void* state, unsigned a);
+void dcsound_upload_to_ram(void* state, unsigned address, void* src, unsigned len);
+int dcsound_execute(void* state, int cycles, short* sound_buf, unsigned* sound_samples);
+int arm_init(void); int yam_init(void); void yam_enable_dry(void* state, unsigned char e); void yam_enable_dsp(void* state, unsigned char e);
+extern void (*yam_rg_log_aica)(unsigned a, unsigned d, unsigned mask, unsigned odometer);
+}
+struct DSmp { unsigned key; int len; uint32_t hash; unsigned loopS; };
+static std::vector<DSmp> DSS;
+static std::vector<uint8_t> DCST; static uint16_t DCR[0x3000 / 4]; static bool DCON[64]; static bool DCINIT = false;
+static uint8_t dc_byte(unsigned a) { unsigned w = dcsound_getword(DCST.data(), a & 0x7FFFFC); return (uint8_t)(w >> (8 * (a & 3))); }
+static void dc_log(unsigned a, unsigned d, unsigned mask, unsigned odo) {
+  a &= 0xFFFC; if (a >= 0x3000) return;
+  uint16_t w = (uint16_t)((DCR[a >> 2] & ~mask) | (d & mask));
+  DCR[a >> 2] = w;
+  double t = odo / 44100.0;
+  if (a < 0x2000 || a == 0x2800) lg(t, 40, a, w);
+  // KYONEX: liga os canais com KYONB que estavam soltos (o AICA ignora key on em canal que não está em release) e solta
+  // os que estão sem KYONB
+  if (!(a < 0x2000 && (a & 0x7C) == 0 && (mask & 0xFF00) && (w & 0x8000))) return;
+  for (int s = 0; s < 64; s++) {
+    uint16_t c0 = DCR[s * 32];
+    if (!(c0 & 0x4000)) { if (DCON[s]) { DCON[s] = false; lg(t, 44, s, 0); } continue; }
+    if (DCON[s]) continue;
+    DCON[s] = true;
+    unsigned sa = ((c0 & 0x7F) << 16) | DCR[s * 32 + 1], lsa = DCR[s * 32 + 2], lea = DCR[s * 32 + 3];
+    int pcms = (c0 >> 7) & 3, lp = (c0 >> 9) & 1, len = lea ? lea : 1, pcm8 = pcms == 1;
+    std::vector<uint8_t> raw;
+    if (pcms == 0) { raw.resize(len * 2); for (int k = 0; k < len * 2; k++) raw[k] = dc_byte(sa + k); }
+    else if (pcms == 1) { raw.resize(len); for (int k = 0; k < len; k++) raw[k] = dc_byte(sa + k); }
+    else {   // ADPCM (4 bits, o nibble baixo primeiro), como o yam.c decodifica
+      static const int esc[8] = { 0xE6, 0xE6, 0xE6, 0xE6, 0x133, 0x199, 0x200, 0x266 };
+      int passo = 0x7F, ant = 0; raw.resize(len * 2);
+      for (int k = 0; k < len; k++) {
+        int n = (dc_byte(sa + (k >> 1)) >> (4 * (k & 1))) & 15, o = (passo * (2 * (n & 7) + 1)) / 8;
+        if (o > 0x7FFF) o = 0x7FFF;
+        o = ant + ((n & 8) ? -o : o); if (o > 0x7FFF) o = 0x7FFF; if (o < -0x8000) o = -0x8000;
+        passo = (passo * esc[n & 7]) >> 8; if (passo > 0x6000) passo = 0x6000; if (passo < 0x7F) passo = 0x7F;
+        ant = o; raw[2 * k] = (uint8_t)o; raw[2 * k + 1] = (uint8_t)(o >> 8);
+      }
+    }
+    uint32_t h = 2166136261u; for (size_t k = 0; k < raw.size(); k++) h = (h ^ raw[k]) * 16777619u;
+    unsigned key = sa | ((unsigned)pcms << 23) | ((unsigned)lp << 25);
+    int id = -1;
+    for (int k = (int)DSS.size() - 1; k >= 0; k--) if (DSS[k].key == key && DSS[k].len == len && DSS[k].hash == h && DSS[k].loopS == lsa) { id = k; break; }
+    if (id < 0) {
+      DSmp sm = { key, len, h, lsa }; size_t off = BLOB.size();
+      BLOB.insert(BLOB.end(), raw.begin(), raw.end());
+      DSS.push_back(sm); id = (int)DSS.size() - 1;
+      lg(t, 42, id, (double)off); lg(t, 43, len, lsa | (pcm8 << 16) | (lp << 17));
+    }
+    lg(t, 41, s, id);
+  }
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE int drip_begin() {
+  if (!DCINIT) { dcsound_init(); arm_init(); yam_init(); DCINIT = true; }
+  DCST.assign(dcsound_get_state_size(), 0);
+  dcsound_clear_state(DCST.data());
+  yam_enable_dry(dcsound_get_yam_state(DCST.data()), 1); yam_enable_dsp(dcsound_get_yam_state(DCST.data()), 1);
+  return 1;
+}
+// uma seção (já descomprimida) do DSF: endereço de carga (32 bits little-endian) e os bytes
+EMSCRIPTEN_KEEPALIVE int drip_section(const uint8_t* b, int len) {
+  if (DCST.empty() || len < 5) return 0;
+  unsigned at = b[0] | (b[1] << 8) | (b[2] << 16) | ((unsigned)b[3] << 24), n = len - 4;
+  if (at >= 0x800000) return 0;
+  if (at + n > 0x800000) n = 0x800000 - at;
+  dcsound_upload_to_ram(DCST.data(), at, (void*)(b + 4), n);
+  return 1;
+}
+EMSCRIPTEN_KEEPALIVE int drip_run(double seconds) {
+  L.clear(); BLOB.clear(); DSS.clear(); memset(DCR, 0, sizeof DCR); memset(DCON, 0, sizeof DCON);
+  if (DCST.empty()) return -1;
+  yam_rg_log_aica = dc_log;
+  static int16_t buf[2 * 4096]; long total = (long)(seconds * 44100);
+  for (long done = 0; done < total; ) {
+    unsigned n = 1024;
+    int rc = dcsound_execute(DCST.data(), 0x7FFFFFFF, buf, &n);
+    if (rc < 0) break;
+    done += n ? n : 1;
+  }
+  yam_rg_log_aica = 0;
+  return (int)(L.size() / 4);
+}
+
 EMSCRIPTEN_KEEPALIVE double* rip_log() { return L.data(); }
 EMSCRIPTEN_KEEPALIVE uint8_t* rip_blob() { return BLOB.data(); }
 EMSCRIPTEN_KEEPALIVE int rip_blob_size() { return (int)BLOB.size(); }

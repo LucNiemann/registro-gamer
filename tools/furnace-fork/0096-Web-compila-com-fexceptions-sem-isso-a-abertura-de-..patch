@@ -1,0 +1,30 @@
+From 5b867635e22814ad839a60eea4fffe337c13b225 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 01:25:16 -0300
+Subject: [PATCH 96/96] Web: compila com -fexceptions (sem isso a abertura de
+ .fur travava no navegador)
+
+---
+ CMakeLists.txt | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b4c7cd1..88d7a83 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -6,6 +6,12 @@ endif()
+ 
+ project(furnace)
+ 
++# Registro Gamer: no navegador o Furnace usa exceções C++ (ao abrir um arquivo ele tenta ler como tabela de onda e captura o
++# erro antes de ler como projeto); sem -fexceptions na compilação o throw não é capturado e a abertura de .fur trava
++if (EMSCRIPTEN)
++  string(APPEND CMAKE_CXX_FLAGS " -fexceptions")
++endif()
++
+ if (APPLE)
+   enable_language(OBJC)
+   enable_language(OBJCXX)
+-- 
+2.43.0
+

@@ -1,4 +1,4 @@
-From 54980f03b685d2e2fcead1ed0895520975486b47 Mon Sep 17 00:00:00 2001
+From 732cccaf6a1f6ba2f4aa19c8b4c458f7d5bb068b Mon Sep 17 00:00:00 2001
 From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 07:40:07 -0300
 Subject: [PATCH] =?UTF-8?q?Web:=20callback=20de=20=C3=A1udio=20via=20wasmT?=
@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/src/audio/emscripten/SDL_emscriptenaudio.c b/src/audio/emscripten/SDL_emscriptenaudio.c
-index 304cabd..c3ed812 100644
+index 304cabd0b..c3ed812f7 100644
 --- a/src/audio/emscripten/SDL_emscriptenaudio.c
 +++ b/src/audio/emscripten/SDL_emscriptenaudio.c
 @@ -310,7 +310,7 @@ static int EMSCRIPTENAUDIO_OpenDevice(_THIS, const char *devname)
