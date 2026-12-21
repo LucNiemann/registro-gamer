@@ -7630,7 +7630,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         return { id: 0xab, name: 'MSM6258', flags: ckOf('okim6258') ? ckFlag('okim6258', 4000000) : 'clockSel=' + opt[0], ch: chans([['ADPCM', 'A', pcmFam(35, 0, { fixed: opt[1], noVol: 1, pan: 'fm' })]]), at: function () { return 0; } };
       }
       case '32X PWM': return { id: 0xc0, name: 'PCM DAC (32X PWM)', ch: chans([['PWM', 'PWM', pcmFam(4, 255)]]), at: function () { return 0; } };
-      case 'SAA1099': return { id: 0x97, name: 'SAA1099', ch: chans(seq(6, 'PSG', 'S', 'saa')), at: function (l) { return numOf(l) - 1; } };
+      // o SAA1099 atual do Furnace (o do SAM Coupé): 3 PSG + timer, 3 PSG + timer (os timers são do Furnace, não vêm do arquivo)
+      case 'SAA1099': return { id: 0xe9, name: 'SAA1099', ch: chans(seq(3, 'PSG', 'S', 'saa').concat([['Timer 1', 'T1', 'saa'], ['PSG 4', 'S4', 'saa'], ['PSG 5', 'S5', 'saa'], ['PSG 6', 'S6', 'saa'], ['Timer 2', 'T2', 'saa']])), at: function (l) { var tm = /Timer\s*(\d)/.exec(l); if (tm) return tm[1] === '1' ? 3 : 7; var n = numOf(l) - 1; return n < 3 ? n : n + 1; } };
       case 'Pokey': return { id: 0x94, name: 'POKEY', ch: chans(seq(4, 'Channel', 'C', 'pokey')), at: function (l) { return numOf(l) - 1; } };
       case 'X1-010': return { id: 0xb0, name: 'X1-010', ch: chans(seq(16, 'Channel', 'C', 'x1')), at: function (l) { return numOf(l) - 1; } };
       // RG: relógio do SegaPCM (Hang-On usa 8 MHz; o Furnace parte de 4 MHz e o delta cru tocava uma oitava abaixo)
