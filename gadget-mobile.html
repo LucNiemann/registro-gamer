@@ -217,7 +217,7 @@
       g('page-'+t).classList.add('show');g('nb-'+t).classList.add('on');
       var sf=g('shelf-filters');if(sf)sf.style.display=t==='shelf'?'block':'none';
       var hdr=g('header');if(hdr)hdr.style.display=t==='chiptune'?'none':'';
-      if(t==='chiptune'){if(window._ctInit)window._ctInit();}if(window.ctUpdateCompact)setTimeout(window.ctUpdateCompact,30);
+      if(t==='chiptune'){if(window.rgCelAbre)window.rgCelAbre();else if(window._ctInit)window._ctInit();}if(window.rgCelTab)window.rgCelTab();if(window.ctUpdateCompact)setTimeout(window.ctUpdateCompact,30);
       if(t==='archive'&&!archiveLoaded)loadArchive(1,[]);
       if(t==='tags'){if(allTags.length)drawTags();else fetchTags();}
       if(window.ctUpdateCompact)setTimeout(window.ctUpdateCompact,30);
@@ -738,6 +738,57 @@
       if(res.length>100){ var mais=document.createElement('div'); mais.className='ct-row'; mais.style.cssText='opacity:.6;cursor:default'; mais.textContent=rgT('\u2026 e mais ','\u2026 and ')+(res.length-100)+rgT(' resultados: digite mais palavras para filtrar',' more results: type more words to narrow down'); list.appendChild(mais); }
     }
     window._ctNavBack=function(){ctNavBack();};
+    // \u2500\u2500 Tela nova da aba Chiptune: a mesma do programa para Android \u2500\u2500
+    // Vem de chiptune-player/celular.html (gerada do gadget do PC) e abre num quadro do pr\u00f3prio blog, ent\u00e3o usa as
+    // mesmas playlists, favoritas e arquivos do aparelho. O quadro fica sempre na p\u00e1gina (a m\u00fasica continua nas outras
+    // abas, com uma barrinha no alto). Se n\u00e3o carregar (sem internet...), vale a tela antiga, que continua aqui embaixo.
+    (function(){
+      var fr=null, pronto=false, falhou=false;
+      function cel(){ try{ return pronto&&fr.contentWindow.rgCel||null; }catch(e){ return null; } }
+      function antiga(){
+        if(falhou) return; falhou=true; pronto=false; if(fr&&fr.parentNode) fr.parentNode.removeChild(fr); fr=null;
+        var b=cg('ct-browser'), e=cg('ct-cel-esp'); if(b) b.style.display=''; if(e) e.style.display='none';
+        window.rgNavCt=navAntigo; if(window._ctInit) window._ctInit();
+      }
+      var navAntigo=null;
+      function monta(html){
+        fr=document.createElement('iframe'); fr.id='ct-cel'; fr.title='Chiptune Player';
+        fr.setAttribute('allow','autoplay; fullscreen; midi; speaker-selection; microphone; clipboard-write');
+        fr.setAttribute('allowfullscreen','');
+        fr.addEventListener('load',function(){
+          var ok=false; try{ ok=!!fr.contentWindow.rgCel; }catch(e){}
+          if(!ok){ antiga(); return; }
+          pronto=true; navAntigo=window.rgNavCt;
+          window.rgNavCt={ ctdir:function(){ var c=cel(); return !!(c&&c.voltar()); }, ctsearch:function(){ return false; }, depth:function(){ var c=cel(); return c?c.nivel():0; } };
+          window.rgCelTab();
+        });
+        fr.srcdoc=html;
+        fr.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;z-index:-1';
+        var app=document.getElementById('rg-mobile'); app.insertBefore(fr,app.firstChild);
+      }
+      window.rgCelAbre=function(){
+        if(falhou){ if(window._ctInit) window._ctInit(); return; }
+        if(window.rgCelAbre.foi) return; window.rgCelAbre.foi=true;
+        var b=cg('ct-browser'); if(b) b.style.display='none';
+        var e=document.createElement('div'); e.id='ct-cel-esp'; e.textContent=rgT('CARREGANDO...','LOADING...');
+        e.style.cssText='padding:40vh 0 0;text-align:center;color:#2a6a2a;font:12px monospace;letter-spacing:2px'; cg('page-chiptune').appendChild(e);
+        var t=setTimeout(antiga,20000);
+        fetch(PLAYER+'celular.html',{cache:'no-cache'}).then(function(r){ if(!r.ok) throw 0; return r.text(); }).then(function(h){ clearTimeout(t); if(!falhou) monta(h); }).catch(function(){ clearTimeout(t); antiga(); });
+      };
+      // tamanho do quadro: a aba inteira (at\u00e9 a barra de baixo), a barrinha nas outras abas ou escondido
+      window.rgCelTab=function(){
+        var c=cel(); if(!c) return;
+        var nv=cg('nav'), aba=window._curtab==='chiptune', st=fr.style;
+        c.mini(!aba);
+        if(aba) st.cssText='position:fixed;left:0;top:0;width:100%;height:calc(100% - '+(nv?nv.offsetHeight:0)+'px);border:0;z-index:15;background:#070d07';
+        else if(c.temMusica()) st.cssText='position:sticky;top:0;display:block;width:100%;height:56px;border:0;z-index:15;background:#070d07';
+        else st.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;z-index:-1';
+      };
+      window.rgCelMusica=function(){ if(window._curtab!=='chiptune') window.rgCelTab(); };
+      window.rgCelNivel=function(n){ if(window.rgNav) rgNav.syncCt(n); };
+      window.addEventListener('resize',function(){ window.rgCelTab(); });
+      try{ rgI18n.on(function(){ var c=cel(); if(c) fr.contentWindow.rgI18n.set(rgI18n.lang); }); }catch(e){}
+    })();
     window.ctUpdateCompact=ctUpdateCompact;
     // bot\u00e3o "voltar" da tela do Chiptune: mesmo caminho do voltar do celular
     function ctNavBack(){

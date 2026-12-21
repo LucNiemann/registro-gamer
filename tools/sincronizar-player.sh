@@ -29,5 +29,7 @@ mkdir -p "$D/player/enc"; cp "$P/audio.html" "$P/rg-skins.js" "$D/player/"; cp "
 cp "$R/gadget-mobile.html" "$D/gadget/gadget-mobile.html"
 [ -n "$G" ] && ! [ "$G" -ef "$D/gadget/chiptune-player.html" ] && cp "$G" "$D/gadget/chiptune-player.html"
 # a página fora do blog (lucniemann.github.io/chiptune-player/app/) é gerada do gadget
+# e a tela da aba Chiptune do gadget do celular também
+python3 "$R/tools/gerar-player-celular.py" "$D/gadget/chiptune-player.html" "$P/celular.html"; cp "$P/celular.html" "$D/player/celular.html"
 mkdir -p "$D/app"; python3 "$R/tools/gerar-player-app.py" "$D/gadget/chiptune-player.html" "$D/app/index.html"
 echo "pronto: $(find "$D/player" "$D/gadget" -type f | wc -l) arquivos em $D"
