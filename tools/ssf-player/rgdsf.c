@@ -8,6 +8,7 @@
 #include <zlib.h>
 #include "ht/emuconfig.h"
 #include "ht/dcsound.h"
+#include "ht/arm.h"
 #include "ht/yam.h"
 
 static void* ds=NULL;   // (estado do Dreamcast)
@@ -21,7 +22,9 @@ static int16_t last[2]={0,0};
 static uint32_t le32(const uint8_t* p) { return p[0]|(p[1]<<8)|(p[2]<<16)|((uint32_t)p[3]<<24); }
 
 void dsf_begin(void) {
-  if (!inited) { dcsound_init(); yam_init(); inited=1; }
+  // (o dcsound_init desta versão do Highly Theoretical é vazio: quem monta a tabela de condições do ARM7 é o arm_init,
+  // chamado pelo sega.c no original)
+  if (!inited) { dcsound_init(); arm_init(); yam_init(); inited=1; }
   if (ds) free(ds);
   ds=malloc(dcsound_get_state_size());
   dcsound_clear_state(ds);

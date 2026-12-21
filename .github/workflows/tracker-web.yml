@@ -18,8 +18,10 @@ jobs:
       - name: Ferramentas
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends emscripten cmake make git python3 nodejs ca-certificates
-          emcc --version | head -1
+          apt-get install -y --no-install-recommends emscripten make git python3 python3-pip nodejs ca-certificates
+          # CMake 3.28 (o 3.25 do Debian escreve $$ no lugar de $ nas opções de ligação: -sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$...)
+          pip install --break-system-packages cmake==3.28.3
+          emcc --version | head -1; cmake --version | head -1
       - name: Fork do Furnace
         run: |
           git clone --depth 1 -b registro-gamer --recursive --shallow-submodules https://github.com/LucNiemann/furnace fur
