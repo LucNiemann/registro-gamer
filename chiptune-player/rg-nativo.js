@@ -53,10 +53,14 @@
     invoke('midia_info', { title: midia.title || 'Chiptune Player', artist: midia.artist || '', album: midia.album || '', playing: midia.playing }).catch(function () {});
   }
   function acao(a) {
+    a = String(a || '');
     if (a === 'toggle') a = midia.playing ? 'pause' : 'play';
-    try { self.parent.postMessage({ type: 'ms-action', action: a }, '*'); } catch (e) {}
+    var m = /^seek:(\d+)$/.exec(a);   // barra de tempo da notificação do Android (arrastada)
+    try { self.parent.postMessage(m ? { type: 'ms-action', action: 'seek', ms: +m[1] } : { type: 'ms-action', action: a }, '*'); } catch (e) {}
   }
   try { self.parent.rgMidiaAcao = acao; } catch (e) {}
+  // posição e duração para a notificação do Android (barra de tempo e o fundo animado do Android 13+)
+  try { self.parent.rgMidiaPos = function () { var e = N.ativo; return e && e._dur > 0 ? { pos: Math.round(e.posMs()), dur: Math.round(e._dur) } : null; }; } catch (e) {}
   listen('rg-midia', function (ev) { acao(String(ev.payload || '')); });
   self.addEventListener('message', function (e) {
     var d = e.data; if (!d || !d.type) return;
