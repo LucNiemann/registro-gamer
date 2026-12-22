@@ -338,6 +338,7 @@ var RGVGM = (function () {
         // RG: parâmetros no meio da nota e na soltura também no OPM (YM2151; antes só no OPN)
         if (chip.kind === 'opn' || chip.kind === 'opm') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
         var onEv = pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj };
+        if (chip.volta) onEv.k = 'volta';   // não é ataque: a nota que estava por baixo do DAC reaparece
         R0push(onEv);
         if (pk0) { (chip.onEv || (chip.onEv = []))[ch] = onEv; }
         chip.mcur[ch] = st;
@@ -830,11 +831,37 @@ var RGVGM = (function () {
       }
       return false;
     }
+    // o DAC religa (ou a tecla do FM 6 muda) em menos de um quadro? então não dá para ouvir a nota de baixo
+    function dacVolta(b, p) {
+      var w = 0, L3 = { 0x4F: 2, 0x50: 2, 0x68: 12, 0x90: 5, 0x91: 5, 0x92: 6, 0x93: 11, 0x94: 2, 0x95: 5 };
+      p += 3;
+      for (var g = 0; g < 4000 && w < 735 && p < b.length; g++) {
+        var c = b[p];
+        if (c === 0x66) return true;
+        if (c === 0x52 && ((b[p + 1] === 0x2B && (b[p + 2] & 0x80)) || (b[p + 1] === 0x28 && (b[p + 2] & 7) === 6))) return true;
+        if (c === 0x67) { p += 7 + (u32(b, p + 3) & 0x7FFFFFFF); continue; }
+        if (c === 0x61) { w += b[p + 1] | (b[p + 2] << 8); p += 3; continue; }
+        if (c === 0x62) { w += 735; p++; continue; }
+        if (c === 0x63) { w += 882; p++; continue; }
+        if (c >= 0x70 && c <= 0x7F) { w += (c & 15) + 1; p++; continue; }
+        if (c >= 0x80 && c <= 0x8F) { w += c & 15; p++; continue; }
+        p += L3[c] || (c >= 0x30 && c <= 0x3F ? 2 : c >= 0x40 && c <= 0x5F ? 3 : c >= 0xA0 && c <= 0xBF ? 3 : c >= 0xC0 && c <= 0xDF ? 4 : c >= 0xE0 ? 5 : 1);
+      }
+      return false;
+    }
     function opnWrite(chip, port, a, d) {
       chip.used = true; chip.lastW = t;
       chip.regs[port][a] = d;
       opnGlob(chip, port, a, d);
-      if (port === 0 && a === 0x2B) chip.dac = !!(d & 0x80);
+      if (port === 0 && a === 0x2B) {
+        // RG: o DAC toca por cima do FM 6 sem soltar a tecla: ao desligar, a nota que ficou por baixo volta a soar (Wiz 'n' Liz,
+        // Puggsy, Lotus II, Zool). A que foi atacada com o DAC ligado entra aqui, quando começa a ser ouvida
+        var dac0 = chip.dac; chip.dac = !!(d & 0x80);
+        if (dac0 && !chip.dac && REC && chip.chip === 'YM2612' && chip.keyed[5] && !dacVolta(b, p)) {
+          var alg6 = chip.regs[1][0xB2] & 7, tl6 = 127; CARRIERS[alg6].forEach(function (o) { tl6 = Math.min(tl6, chip.regs[1][0x40 + OPN_OFF[o] + 2] & 127); });
+          if (tl6 < 0x60 && (chip.regs[1][0xB6] & 0xC0)) { chip.volta = !!chip.mcur[5]; fmKey(chip, 5); chip.volta = false; if (DS) (DS.fm6 = DS.fm6 || []).push(t); }
+        }
+      }
       if (DS && port === 0 && a === 0x2A && chip.chip === 'YM2612' && chip.dac) dsPush(t, d);
       // canal 3 em modo especial (bits 6-7 do 0x27): os 4 operadores viram vozes separadas
       if (port === 0 && a === 0x27) {
@@ -3445,12 +3472,22 @@ var RGVGM = (function () {
     }
     function dacBlocos(D, F, ph) {
       var hz = 22050, regs = [], a = 0, tot = 0, hits = [], list = [];
-      for (var i = 1; i <= D.n; i++) if (i === D.n || D.t[i] - D.t[i - 1] > 2205) { if (i - a > 40) { regs.push([a, i]); tot += D.t[i - 1] - D.t[a]; } a = i; }
+      // (o FM 6 que soa no intervalo entre duas batidas também separa os trechos: um bloco por cima calaria a nota)
+      var v6 = D.fm6 || [], i6 = 0, fm9 = false, fmA = false;
+      function fmNoMeio(a, z) { while (i6 < v6.length && v6[i6] < a) i6++; return i6 < v6.length && v6[i6] <= z; }
+      for (var i = 1; i <= D.n; i++) {
+        var gp0 = i === D.n ? 1e9 : D.t[i] - D.t[i - 1]; if (gp0 <= 400) continue;
+        fm9 = i < D.n && fmNoMeio(D.t[i - 1], D.t[i]); if (gp0 <= 2205 && !fm9) continue;
+        if (i - a > 40) { regs.push([a, i, fmA]); tot += D.t[i - 1] - D.t[a]; fmA = false; }
+        a = i; fmA = fmA || fm9;
+      }
       var tq = Math.max(1, Math.ceil(Math.max(22050, tot / 170) / F));   // tamanho do bloco em tiques
       // no máximo 200 blocos: trechos curtos também gastam um; pausas menores se juntam ao trecho antes
       function conta() { return regs.reduce(function (s, r) { return s + Math.ceil((D.t[r[1] - 1] - D.t[r[0]] + F) / (tq * F)); }, 0); }
       while (conta() > 200) {
-        if (regs.length > 120) { var mg = 1, me = 1e18; for (var g = 1; g < regs.length; g++) { var gp = D.t[regs[g][0]] - D.t[regs[g - 1][1] - 1]; if (gp < me) { me = gp; mg = g; } } regs[mg - 1][1] = regs[mg][1]; regs.splice(mg, 1); }
+        var mg = 1, me = 1e18;   // (juntar por cima de uma nota do FM 6 só em último caso)
+        for (var g = 1; g < regs.length; g++) { var gp = D.t[regs[g][0]] - D.t[regs[g - 1][1] - 1] + (regs[g][2] ? 1e12 : 0); if (gp < me) { me = gp; mg = g; } }
+        if (regs.length > (me < 1e12 ? 120 : 190)) { regs[mg - 1][1] = regs[mg][1]; regs.splice(mg, 1); }
         else tq = Math.ceil(tq * 1.1) + 1;
       }
       regs.forEach(function (r) {

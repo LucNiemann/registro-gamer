@@ -1087,3 +1087,14 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Resultado (mesmo comparador nos dois): 369 -> 100 problemas; sem diferença 56 -> 66; nenhuma música piorou.
 - Regressões: sintéticos Mega Drive 0/47 (60, 120, 250), YM2203 0/26, YM2608/2610/2610B 0/35, arcade 0/49; 21 músicas de outros
   chips com o .fur idêntico (só o Mortal Kombat mudou, pela percussão); NES igual.
+
+## Mega Drive: FM 6 por baixo do DAC (2026-12-22)
+- No chip o DAC só cobre o canal 6: a tecla do FM continua presa e a nota volta a soar quando o DAC desliga. No Furnace a
+  batida soltava a tecla e a nota sumia até o próximo ataque (Lotus II: 60% do tempo; Creepy Clock, de Wiz 'n' Liz: 44%).
+- Fork (genesis.cpp): com nota de FM ativa, a batida não solta a tecla (`fmUnder`); legato (EAxx) para um instrumento de FM
+  desliga o DAC e a nota volta sem ataque. No Furnace oficial o projeto abre, só que essa nota não volta.
+- Leitor: evento `volta` quando o DAC desliga por mais de um quadro com a tecla presa. Nota atacada durante a batida entra com
+  ataque quando o DAC desliga. Conversor: o que acontece com o FM 6 durante a batida não vai para o canal (um OFF ali
+  calava a batida); a `volta` conta na escolha do tamanho da linha; os blocos do DAC não passam por cima dela.
+- `cmpfm6.js`: o que se ouve no canal 6 a cada 5 ms. Nas 84: tudo dentro de 0,2% do tempo. O cmpvgm usa isso para os OFF do FM 6.
+- Totais com este comparador: 372 (conversor antigo) -> 103 -> 73. Sintéticos em zero, outros chips idênticos (44/44).

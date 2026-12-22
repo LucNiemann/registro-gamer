@@ -23,7 +23,7 @@ YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000)
 - Agora: 1 não abre, 586 sem nenhuma diferença, 0,08% em média.
 
 **Mega Drive, músicas reais, em 2026-12-22**: lista nova com 84 músicas (uma por jogo do acervo mais Thunder Force IV,
-`lista-md.txt`): de 369 para 100 problemas, 66 das 84 sem nenhuma diferença (antes 56). Falta o que está em Pendências.
+`lista-md.txt`): de 372 para 73 problemas, 68 das 84 sem nenhuma diferença (antes 56). Falta o que está em Pendências.
 
 Próxima: terminar as pendências do Mega Drive; depois SN76489 sozinho, PC Engine e Game Boy.
 
@@ -41,7 +41,7 @@ Próxima: terminar as pendências do Mega Drive; depois SN76489 sozinho, PC Engi
 | SNES | SPC700/S-DSP (SPC, SNSF) | 34/34 | Torchkas, Sewer Surfin' etc. |
 | PlayStation | SPU (PSF), com reverb | 29/29, reverb 5/5 | conferido no acervo |
 | Sega Saturn | SCSP (SSF) | 0 diferenças / 37 | falta testar SSF de jogos de verdade |
-| Mega Drive | YM2612 + SN76489, DAC, FM 3 especial | 0/47 | 84 reais: 369 → 100, 66 sem diferença |
+| Mega Drive | YM2612 + SN76489, DAC, FM 3 especial | 0/47 | 84 reais: 372 → 73, 68 sem diferença |
 | Arcade Sega | YM2151 + SegaPCM | 0/49 | Golden Axe, Hang-On, After Burner II |
 | OPN e AY | YM2203, YM2608, YM2610, YM2610B, AY-3-8910 | 0 (AY 0/12) | 35/35/35 |
 | OPL | YM2413 (OPLL), YM3812 (OPL2), YMF262 (OPL3) | 0 | as 40 reais sem diferença |
@@ -49,9 +49,9 @@ Próxima: terminar as pendências do Mega Drive; depois SN76489 sozinho, PC Engi
 | NES | 2A03 (VGM e NSF) | não foi feito | 634 reais: 586 sem diferença; NSF: 15 arquivos quase todos em 0 |
 
 ### Pendências dessas famílias
-- Mega Drive, lote real (100 problemas em 18 músicas):
-  - FM 6 que continua soando enquanto o DAC liga e desliga (Lotus II, Bubble and Squeak, Batman Revenge of the Joker, Star
-    Fall Lake): no Furnace a batida do DAC corta a nota do FM 6 e ela não volta.
+- Mega Drive, lote real (73 problemas em 16 músicas):
+  - FM 6 por baixo do DAC: feito (o que se ouve no canal bate nas 84). Resta o ataque: nota pressionada junto com a batida ou
+    no meio dela entra com ataque novo quando a batida acaba, e no chip já entra no meio da queda (Lotus II).
   - Fantasy Area: pan e algumas trocas do modo especial do FM 3. Big Boss e Beach Music: LFO trocado no meio.
   - Title Theme (ruído pela frequência do canal 3), Batman Forever, Elemental Master, Kids in Battle, Mortal Kombat.
 - Thunder Force IV: o tempo é o do Timer B e muda de música para música (85, 79, 66 Hz): agora é achado sozinho. Ficam 5 problemas

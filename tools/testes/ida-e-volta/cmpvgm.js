@@ -1,6 +1,7 @@
 // Compara dois VGM de Mega Drive (A = exportado do projeto de teste, B = ida e volta) seção por seção, canal por canal
 // (registradores do YM2612 e do SN76489). uso: node cmpvgm.js A.vgm B.vgm secoes.json
 'use strict';
+let OUV = null;   // o que se ouve no FM 6 (calculado uma vez)
 const fs = require('fs'), zlib = require('zlib');
 const [fa, fb, fj] = process.argv.slice(2);
 const J = JSON.parse(fs.readFileSync(fj, 'utf8'));
@@ -113,6 +114,7 @@ let nBad = 0;
 const NM = ['FM1', 'FM2', 'FM3', 'FM4', 'FM5', 'FM6', 'SN1', 'SN2', 'SN3', 'RUÍDO'];
 secs.forEach(sc => {
   const prob = [];
+  const ouvido6 = () => OUV || (OUV = require('./cmpfm6.js').compara(process.argv[2], process.argv[3]));
   for (let c = 0; c < NF + NS; c++) {
     const ka = A.kon[c].filter(k => k.t >= sc.t0 && k.t < sc.t1), kb = B.kon[c].filter(k => k.t - lag >= sc.t0 && k.t - lag < sc.t1);
     const C = NM[c] + ' ';
@@ -131,7 +133,10 @@ secs.forEach(sc => {
     if (sBad) prob.push(C + 'instrumento diferente no KEY ON em ' + sBad + ' nota(s) (' + sEx.slice(0, 150) + ')');
     const oa = A.koff[c].filter(t => t >= sc.t0 && t < sc.t1), ob = B.koff[c].map(t => t - lag).filter(t => t >= sc.t0 && t < sc.t1);
     const oA = oa.filter(x => inner(x) && !ob.some(y => Math.abs(y - x) < 0.035)).length, oB = ob.filter(x => inner(x) && !oa.some(y => Math.abs(y - x) < 0.035) && !A.kon.curtas[c].some(y => Math.abs(y - x) < 0.04)).length;
-    if (oA || oB) prob.push(C + 'KEY OFF ' + oa.length + ' x ' + ob.length + ' (sem par: ' + oA + ' no A, ' + oB + ' no B)');
+    // FM 6 com DAC: o OFF que acontece por baixo da batida não se ouve; vale o que se ouve (cmpfm6.js)
+    const f6 = c === 5 && NF === 6 ? ouvido6() : null, f6ok = f6 && f6.dac && !f6.L.some(q => q[1] - q[0] > 0.04 && q[0] < sc.t1 && q[1] > sc.t0);
+    if (f6 && f6.dac && !f6ok) prob.push(C + 'o que se ouve é diferente (cmpfm6.js -v)');
+    if ((oA || oB) && !f6ok) prob.push(C + 'KEY OFF ' + oa.length + ' x ' + ob.length + ' (sem par: ' + oA + ' no A, ' + oB + ' no B)');
     let n = 0, cents = 0, cMax = 0, tMax = 0, vMax = 0, tvMax = 0, vEx = '', onDiff = 0, pD = 0, pX = '', eD = 0, eX = '';
     for (let t = sc.t0; t < sc.t1; t += STEP) {
       const ia = Math.round(t / STEP), ib = ia + lagI; if (ib >= B.S.length || ib < 0 || ia >= A.S.length) break;
