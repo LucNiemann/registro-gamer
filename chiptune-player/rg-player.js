@@ -1379,7 +1379,7 @@
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
   function loadFur() {
-    if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=20').then(function () {
+    if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=21').then(function () {
       return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=20'; } });
     }).then(function (M) {
       if (!M._rgf_init(SR)) throw new Error('Furnace: não iniciou');
@@ -2449,7 +2449,7 @@
         if (d.files) addLocalFiles(d.files);
         if (d.url && d.medir) {   // normalização de volume: mede antes de tocar (o gadget guarda o ganho; da próxima vez já vem pronto)
           var dm = d;
-          medirAntes(dm.url, dm.sub || 0, 30000).then(function (res) {
+          medirAntes(dm.url, dm.sub || 0, 240000).then(function (res) {
             if (res === null) return;   // outro pedido de tocar chegou no meio
             send({ type: 'medido', chave: dm.medir, db: ganhoMedido(res), p90: res && res.p90, peakDb: res && res.peakDb });
             loadTrack(dm.url, Math.max(1, dm.loops || 1), dm.sub || 0, dm.durMs || 0);
@@ -2580,13 +2580,16 @@
     return function (x) { return b(a(x)); };
   }
   // ───────────── normalização de volume (análise prévia, como no Audio Overload) ─────────────
-  // Faixas sem ganho medido (arquivos do aparelho, músicas novas): mede os primeiros segundos sem som, o mais rápido
+  // Faixas sem ganho medido (arquivos do aparelho, músicas novas): mede até 4 minutos da música (no máximo uns 4 s de espera) sem som, o mais rápido
   // possível, com a mesma conta do medir_volume.py (mesmo alvo e mesmos limites do ganhos.json), e só então toca.
   // No programa, quem mede é o motor nativo (nativo_medir), bem mais rápido.
   var ALVO_DB = -13.5, TETO_PICO_DB = 1.5, MAX_GANHO_DB = 15;
   function ganhoMedido(r) {
     if (!r || r.p90 == null || r.peakDb == null) return null;
-    var g = Math.min(ALVO_DB - r.p90, TETO_PICO_DB - r.peakDb);
+    // Música que não coube na medida: o resto pode ser mais alto que o começo (Lights of are Minds começa 3,3 dB mais baixa do
+    // que fica depois: com 30 s medidos o ganho passava do ponto e o som saturava). Fica uma folga no pico
+    var folga = r.inteira || r.secs == null ? 0 : r.secs < 60 ? 4.5 : 1.5;
+    var g = Math.min(ALVO_DB - r.p90 - folga / 3, TETO_PICO_DB - folga - r.peakDb);
     return Math.round(Math.max(-MAX_GANHO_DB, Math.min(MAX_GANHO_DB, g)) * 10) / 10;
   }
   function medirAntes(url, sub, maxMs) {
@@ -2599,14 +2602,14 @@
       stopCurrent();
       return fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
         if (token !== loadToken) return null;
-        return RGNativo.engine(ext, nativoH()).medir(new Uint8Array(buf), name, url, sub, maxMs);
-      }).then(function (r) { return token !== loadToken ? null : r; })
+        return RGNativo.engine(ext, nativoH()).medir(new Uint8Array(buf), name, url, sub, Math.min(maxMs, 120000));
+      }).then(function (r) { if (r && r.secs != null) r.inteira = r.secs < Math.min(maxMs, 120000) / 1000 - 1; return token !== loadToken ? null : r; })
         .catch(function (e) { return token !== loadToken ? null : { erro: String(e && e.message || e) }; }).then(fim);
     }
-    return measureTrack(url, sub, maxMs).then(fim);
+    return measureTrack(url, sub, maxMs, 4000).then(fim);
   }
 
-  function measureTrack(url, sub, maxMs) {
+  function measureTrack(url, sub, maxMs, tetoMs) {   // tetoMs: tempo de espera máximo (mede pelo menos 30 s de música)
     var token = ++loadToken;
     stopCurrent();
     ensureCtx();
@@ -2625,7 +2628,7 @@
     }).then(function (lim) {
       var fL = kFilter(), fR = kFilter();
       var secPow = [], acc = 0, accN = 0, peak = 0, done = 0, total = Math.ceil(lim / 1000 * SR);
-      var l = new Float32Array(CHUNK), r = new Float32Array(CHUNK), silentMs = 0, heard = false, t0 = Date.now();
+      var l = new Float32Array(CHUNK), r = new Float32Array(CHUNK), silentMs = 0, heard = false, t0 = Date.now(), cortada = false;
       return new Promise(function (resolve) {
         function step() {
           if (token !== loadToken) return resolve(null);
@@ -2647,6 +2650,7 @@
             done += CHUNK;
             if ((res && res.ended) || done >= total || (heard && silentMs > SILENCE_END_MS) || (!heard && done > SR * 20)) end = true;
           }
+          if (!end && tetoMs && Date.now() - t0 > tetoMs && done > SR * 30) { end = true; cortada = true; }
           if (!end) return setTimeout(step, 0);
           try { engine.stop(); } catch (x) {}
           if (accN > SR / 4) secPow.push(acc / accN);
@@ -2659,7 +2663,7 @@
           }
           st.sort(function (a, b) { return a - b; });
           var p90 = st.length ? st[Math.min(st.length - 1, Math.floor(st.length * 0.9))] : null;
-          resolve({ p90: p90, peakDb: 20 * Math.log10(peak + 1e-9), secs: done / SR, ms: Date.now() - t0 });
+          resolve({ p90: p90, peakDb: 20 * Math.log10(peak + 1e-9), secs: done / SR, ms: Date.now() - t0, inteira: !cortada });
         }
         step();
       });

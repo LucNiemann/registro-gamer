@@ -367,6 +367,7 @@ M	src/engine/fileOps/xm.cpp
 M	src/engine/fileOpsIns.cpp
 M	src/engine/fileOpsSample.cpp
 M	src/engine/filePlayer.h
+M	src/engine/legacySample.cpp
 M	src/engine/macroInt.cpp
 M	src/engine/pitchTable.cpp
 A	src/engine/platform/aica.cpp

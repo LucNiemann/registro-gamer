@@ -25,7 +25,11 @@ YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000)
 **Mega Drive, músicas reais, em 2026-12-22**: lista nova com 84 músicas (uma por jogo do acervo mais Thunder Force IV,
 `lista-md.txt`): de 372 para 73 problemas, 68 das 84 sem nenhuma diferença (antes 56). Falta o que está em Pendências.
 
-Próxima: terminar as pendências do Mega Drive; depois SN76489 sozinho, PC Engine e Game Boy.
+**2ª rodada (2026-12-22, noite)**: acervo inteiro (1.663): 1.547 sem nenhuma diferença (antes 1.437). Parte disso é a régua, que deixou
+de contar o que não se ouve (ver PROGRESSO.md). O que era erro de verdade e foi corrigido: ruído afinado pelo canal 3, canal calado
+(L/R desligados) que soava, lado e LFO no FM 3 especial, FM 6 da Stage Five (Alien 3), envelope e fim de nota no YM2151.
+
+Próxima: SN76489 sozinho (Master System), PC Engine e Game Boy.
 
 ### Formatos novos na importação (2026-12-16)
 - [x] GYM (Mega Drive, também GYMX e GYMX comprimido) e DRO (DOSBox, v0/v1/v2): viram VGM. Testados (DRO do AdPlug; GYM feito de um VGM do acervo).

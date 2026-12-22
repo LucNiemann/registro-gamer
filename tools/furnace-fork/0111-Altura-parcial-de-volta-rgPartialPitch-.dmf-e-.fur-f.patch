@@ -1,0 +1,360 @@
+From 63328cc5fb939cd2ec36037579d9531721d109b2 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 17:49:05 -0300
+Subject: [PATCH] Altura parcial de volta (rgPartialPitch): .dmf e .fur feitos
+ ate a 0.6.8.3 tocam na altura certa; modo de sample antigo do YM2612 (17xx)
+ com DAC na hora
+
+---
+ src/engine/dispatch.h           |  6 +++++-
+ src/engine/engine.cpp           |  7 ++++++-
+ src/engine/fileOps/dmf.cpp      |  3 ++-
+ src/engine/fileOps/fur.cpp      |  4 +++-
+ src/engine/legacySample.cpp     | 12 +++++++++---
+ src/engine/pitchTable.cpp       | 27 +++++++++++++++++++++++++++
+ src/engine/platform/genesis.cpp | 14 ++++++++++++--
+ src/engine/platform/genesis.h   |  2 ++
+ src/engine/playback.cpp         |  5 +++++
+ src/engine/song.cpp             |  3 +++
+ src/engine/song.h               |  4 ++++
+ src/engine/sysDef.cpp           |  2 +-
+ src/gui/compatFlags.cpp         | 13 ++++++++++++-
+ 13 files changed, 91 insertions(+), 11 deletions(-)
+
+diff --git a/src/engine/dispatch.h b/src/engine/dispatch.h
+index 7f2b0f374..d96b7f889 100644
+--- a/src/engine/dispatch.h
++++ b/src/engine/dispatch.h
+@@ -398,6 +398,10 @@ struct DivPitchTable {
+   // RG: tabela exata nota a nota (como o FamiTracker calcula), usada se rgExact
+   bool rgExact;
+   int rgExactTab[192];
++  // RG: linearidade parcial da altura (ver DivCompatFlags::rgPartialPitch): pitch em 1/128 de semitom aplicado como razão
++  static bool rgPartial, rgPartialMacro;
++  static int rgGlobalPitch;
++  static int rgPartialGet(int base, int pitch1, int pitch2, bool period);
+ 
+   /**
+    * compute the frequency of a note. used by SharedChannel::calcFreq().
+@@ -637,7 +641,7 @@ struct SharedChannel {
+     if (rawFreq) return baseFreq+pitch2;
+     if (pitchTable==NULL) return 0;
+     if (!pitchTable->linearity) {
+-      return pitchTable->get(baseFreq,pitch*pitchMult,pitch2);
++      return pitchTable->get(baseFreq,DivPitchTable::rgPartial?pitch:(pitch*pitchMult) /* RG: no modo parcial a altura fina é uma razão, igual em toda oitava */,pitch2);
+     }
+     if (fixedArp) {
+       return pitchTable->get(baseNoteOverride<<7,pitch,pitch2);
+diff --git a/src/engine/engine.cpp b/src/engine/engine.cpp
+index 6cf32320d..a5cc3b3c3 100644
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -2223,6 +2223,8 @@ int DivEngine::calcFreq(int base, int pitch, int arp, bool arpFixed, bool period
+       return bf;
+     }
+   }
++  // RG: linearidade parcial
++  if (song.compatFlags.rgPartialPitch) return DivPitchTable::rgPartialGet(base,pitch,pitch2,period);
+   // non-linear pitch
+   return period?
+            base-pitch-pitch2:
+@@ -2495,13 +2497,16 @@ void DivEngine::reset() {
+       }
+     }
+   }
++  DivPitchTable::rgPartial=song.compatFlags.rgPartialPitch && !song.compatFlags.linearPitch;
++  DivPitchTable::rgPartialMacro=song.compatFlags.pitchMacroIsLinear;
++  DivPitchTable::rgGlobalPitch=0;
+   for (int i=0; i<DIV_MAX_CHANS; i++) {
+     chan[i]=DivChannelState();
+     if (i<song.chans && song.dispatchChanOfChan[i]>=0) {
+       chan[i].volMax=(disCont[song.dispatchOfChan[i]].dispatch->dispatch(DivCommand(DIV_CMD_GET_VOLMAX,song.dispatchChanOfChan[i]))<<8)|0xff;
+     }
+     chan[i].volume=chan[i].volMax;
+-    if (!song.compatFlags.linearPitch) chan[i].vibratoFine=4;
++    if (!song.compatFlags.linearPitch && !song.compatFlags.rgPartialPitch) chan[i].vibratoFine=4;
+     chan[i].arpSpeed=MAX(1,curSubSong->arpLen);
+     // RG: no vibrato antigo do FamiTracker a fase começa em 48 (vibrato parado = 0)
+     if (song.compatFlags.rgFamiTracker && song.compatFlags.rgFTVibUp) chan[i].vibratoPos=48;
+diff --git a/src/engine/fileOps/dmf.cpp b/src/engine/fileOps/dmf.cpp
+index 84f4ef4ca..f96e3a2c9 100644
+--- a/src/engine/fileOps/dmf.cpp
++++ b/src/engine/fileOps/dmf.cpp
+@@ -173,7 +173,8 @@ bool DivEngine::loadDMF(unsigned char* file, size_t len) {
+     // compatibility flags
+     if (!getConfInt("noDMFCompat",0)) {
+       ds.compatFlags.limitSlides=true;
+-      ds.compatFlags.linearPitch=1;
++      ds.compatFlags.linearPitch=0;
++      ds.compatFlags.rgPartialPitch=true;   // RG: o modo 1 antigo
+       ds.compatFlags.loopModality=0;
+       ds.compatFlags.properNoiseLayout=false;
+       ds.compatFlags.waveDutyIsVol=false;
+diff --git a/src/engine/fileOps/fur.cpp b/src/engine/fileOps/fur.cpp
+index 1c27d9fab..b6e005b79 100644
+--- a/src/engine/fileOps/fur.cpp
++++ b/src/engine/fileOps/fur.cpp
+@@ -2453,7 +2453,9 @@ bool DivEngine::loadFur(unsigned char* file, size_t len, int variantID) {
+     if (ds.compatFlags.linearPitch>1) {
+       ds.compatFlags.linearPitch=1;
+     } else if (ds.version<237 && ds.compatFlags.linearPitch!=0) {
+-      addWarning(_("this song used partial pitch linearity, which has been removed from Furnace. you may have to adjust your song."));
++      // RG: em vez de converter para o modo linear (a música desafinava), liga o modo parcial antigo
++      ds.compatFlags.linearPitch=0;
++      ds.compatFlags.rgPartialPitch=true;
+     }
+     ds.recalcChans();
+ 
+diff --git a/src/engine/legacySample.cpp b/src/engine/legacySample.cpp
+index 7774002ad..340bf9cb4 100644
+--- a/src/engine/legacySample.cpp
++++ b/src/engine/legacySample.cpp
+@@ -334,9 +334,15 @@ bool DivEngine::convertLegacySampleMode() {
+                   } else {
+                     sampleMode=1;
+                   }
+-                  // clear effect
+-                  p->newData[k][DIV_PAT_FX(l)]=-1;
+-                  p->newData[k][DIV_PAT_FXVAL(l)]=-1;
++                  if (song.sysOfChan[i]==DIV_SYSTEM_YM2612 || song.sysOfChan[i]==DIV_SYSTEM_YM2612_EXT || song.sysOfChan[i]==DIV_SYSTEM_YM2612_CSM) {
++                    // RG: no YM2612 ligar/desligar o DAC cala/solta a nota de FM na hora, antes da próxima nota: vira 2F11/2F10
++                    p->newData[k][DIV_PAT_FX(l)]=0x2f;
++                    p->newData[k][DIV_PAT_FXVAL(l)]=fxVal?0x11:0x10;
++                  } else {
++                    // clear effect
++                    p->newData[k][DIV_PAT_FX(l)]=-1;
++                    p->newData[k][DIV_PAT_FXVAL(l)]=-1;
++                  }
+                 }
+                 break;
+               case 0xeb: // set sample bank
+diff --git a/src/engine/pitchTable.cpp b/src/engine/pitchTable.cpp
+index cc29716af..f2346bfd3 100644
+--- a/src/engine/pitchTable.cpp
++++ b/src/engine/pitchTable.cpp
+@@ -68,10 +68,37 @@ DivPitchTableManager::~DivPitchTableManager() {
+ 
+ // DivPitchTable
+ 
++// RG: linearidade parcial: a mesma conta do Furnace até a versão 0.6.8.3
++bool DivPitchTable::rgPartial=false;
++bool DivPitchTable::rgPartialMacro=true;
++int DivPitchTable::rgGlobalPitch=0;
++
++int DivPitchTable::rgPartialGet(int base, int pitch1, int pitch2, bool period) {
++  static int tab[4096], rtab[4096];
++  static bool ready=false;
++  if (!ready) {
++    for (int i=0; i<4096; i++) {
++      rtab[i]=round(1024.0*pow(2.0,(2048.0-(double)i)/(12.0*128.0)));
++      tab[i]=round(1024.0*pow(2.0,((double)i-2048.0)/(12.0*128.0)));
++    }
++    ready=true;
++  }
++  int mult=(1024+(rgGlobalPitch<<6)-(rgGlobalPitch<0?rgGlobalPitch-6:0));
++  if (mult<1) mult=1;
++  if (rgPartialMacro) pitch1+=pitch2;
++  pitch1=CLAMP(pitch1+2048,0,4095);
++  int ret=period?
++            (int)(((int64_t)base*rtab[pitch1])/mult):
++            (int)(((((int64_t)base*tab[pitch1])>>10)*mult)/1024);
++  if (!rgPartialMacro) ret+=period?(-pitch2):pitch2;
++  return ret;
++}
++
+ int DivPitchTable::get(int base, int pitch1, int pitch2) {
+   int offset=base+pitch1+pitch2;
+ 
+   if (!linearity) {
++    if (rgPartial) return rgPartialGet(base,pitch1,pitch2,period);
+     if (period) {
+       return base-pitch1-pitch2;
+     }
+diff --git a/src/engine/platform/genesis.cpp b/src/engine/platform/genesis.cpp
+index 90740ac4a..70a925735 100644
+--- a/src/engine/platform/genesis.cpp
++++ b/src/engine/platform/genesis.cpp
+@@ -941,7 +941,9 @@ void DivPlatformGenesis::tick(bool sysTick) {
+       if (!chan[i].rawFreq) {
+         if (chan[i].freq>0x3fff) chan[i].freq=0x3fff;
+       }
+-      if (i<6) {
++      if (i==5 && chan[5].dacMode && chan[5].legacyDac && !softPCM) {
++        // RG: batida do modo de sample antigo: não mexe na altura do FM 6, que volta a soar quando o DAC desliga
++      } else if (i<6) {
+         immWrite(chanOffs[i]+ADDR_FREQH,chan[i].freq>>8);
+         immWrite(chanOffs[i]+ADDR_FREQ,chan[i].freq&0xff);
+          hardResetElapsed+=2;
+@@ -962,6 +964,8 @@ void DivPlatformGenesis::tick(bool sysTick) {
+         } else {
+           chan[i].freq=parent->calcFreq(chan[i].baseFreq,chan[i].pitch,chan[i].fixedArp?chan[i].baseNoteOverride:chan[i].arpOff,chan[i].fixedArp,false,2,chan[i].pitch2,1,1);
+           chan[i].dacRate=chan[i].freq*off;
++          // RG: no modo antigo a taxa era a do sample, sem afinação nem vibrato
++          if (chan[i].legacyDac && chan[i].dacSample>=0 && chan[i].dacSample<parent->song.sampleLen) chan[i].dacRate=parent->getSample(chan[i].dacSample)->centerRate;
+         }
+         if (chan[i].dacRate<1) chan[i].dacRate=1;
+         if (dumpWrites && !isMuted[i]) addWrite(0xffff0001,chan[i].dacRate);
+@@ -1160,6 +1164,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+         } else if (!chan[c.chan].dacMode && chan[c.chan].active) {
+           chan[c.chan].fmUnder=true;
+         }
++        chan[c.chan].legacyDac=(ins->type==DIV_INS_AMIGA && ins->amiga.useNoteMap && ins->name.compare(0,14,"Legacy Samples")==0);
+         if (ins->type==DIV_INS_AMIGA) {
+           chan[c.chan].dacMode=1;
+           rWrite(0x2b,1<<7);
+@@ -1389,7 +1394,10 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+     }
+     case DIV_CMD_SAMPLE_MODE: {
+       if (c.value2==7) { // RG: 2Fxx
+-        if (c.chan==5) chan[5].underNext=true;
++        if (c.chan==5 && (c.value==0x10 || c.value==0x11)) { // RG: 2F10/2F11: desliga/liga o DAC na hora (17xx antigo)
++          chan[5].dacMode=c.value&1;
++          rWrite(0x2b,(c.value&1)<<7);
++        } else if (c.chan==5) chan[5].underNext=true;
+         break;
+       }
+       if (c.chan<5) c.chan=5;
+@@ -1866,6 +1874,8 @@ void DivPlatformGenesis::softReset() {
+ 
+ void DivPlatformGenesis::reset() {
+   writes.clear();
++  // RG: música do modo de altura antigo (.dmf, .fur até a 0.6.8.3): a mesma constante de afinação da época
++  fmFreqBase=parent->song.compatFlags.rgPartialPitch?9440540.0:9437184.0;
+   memset(regPool,0,512);
+   memset(rgVgeReg,0,512);
+   for (int i=0; i<3; i++) {
+diff --git a/src/engine/platform/genesis.h b/src/engine/platform/genesis.h
+index 89553b7f8..5e244e7a3 100644
+--- a/src/engine/platform/genesis.h
++++ b/src/engine/platform/genesis.h
+@@ -47,6 +47,7 @@ class DivPlatformGenesis: public DivPlatformOPN {
+       bool dacDirection;
+       bool setPos;
+       bool fmUnder; // RG: FM6 note still held under the DAC
++      bool legacyDac; // RG: drum from the old sample mode (17xx)
+       bool underNext, underKey; // RG: 2Fxx
+       int underFreq, dacVol, dacPitch;
+       signed char dacOutput;
+@@ -61,6 +62,7 @@ class DivPlatformGenesis: public DivPlatformOPN {
+         dacDirection(false),
+         setPos(false),
+         fmUnder(false),
++        legacyDac(false),
+         underNext(false),
+         underKey(false),
+         underFreq(0),
+diff --git a/src/engine/playback.cpp b/src/engine/playback.cpp
+index 5ea3a2911..241fe1a1e 100644
+--- a/src/engine/playback.cpp
++++ b/src/engine/playback.cpp
+@@ -1679,6 +1679,9 @@ void DivEngine::processRow(int i, bool afterDelay) {
+         extValuePresent=true;
+         dispatchCmd(DivCommand(DIV_CMD_EXTERNAL,i,effectVal));
+         break;
++      case 0xef: // RG: afinação geral (só na linearidade parcial, como no Furnace antigo)
++        if (song.compatFlags.rgPartialPitch) DivPitchTable::rgGlobalPitch+=(signed char)(effectVal-0x80);
++        break;
+       case 0xf0: // set Hz by tempo
+         // the resulting tick rate is effectVal*2/5
+         // 125 BPM = 50Hz; 150 BPM = 60Hz...
+@@ -2254,6 +2257,8 @@ void DivEngine::nextRow() {
+ // returns whether the song has ended.
+ bool DivEngine::nextTick(bool noAccum, bool inhibitLowLat) {
+   bool ret=false;
++  DivPitchTable::rgPartial=song.compatFlags.rgPartialPitch && !song.compatFlags.linearPitch;   // RG
++  DivPitchTable::rgPartialMacro=song.compatFlags.pitchMacroIsLinear;
+   // prevent a division by zero
+   if (divider<1) divider=1;
+ 
+diff --git a/src/engine/song.cpp b/src/engine/song.cpp
+index 5d8ca3150..aaa672867 100644
+--- a/src/engine/song.cpp
++++ b/src/engine/song.cpp
+@@ -1240,6 +1240,7 @@ void DivCompatFlags::setDefaults() {
+   rgVGMMM=false;
+   rgBT=false;
+   rgBTNative=false;
++  rgPartialPitch=false;
+   rgDnSurvey=false;
+   rgDnVRC7Patch=0;
+   memset(rgDnLevels,0,sizeof(rgDnLevels));
+@@ -1337,6 +1338,7 @@ bool DivCompatFlags::readData(SafeReader& reader) {
+   CHECK_AND_LOAD_BOOL(rgVGMMM);
+   CHECK_AND_LOAD_BOOL(rgBT);
+   CHECK_AND_LOAD_BOOL(rgBTNative);
++  CHECK_AND_LOAD_BOOL(rgPartialPitch);
+   CHECK_AND_LOAD_BOOL(rgDnSurvey);
+   CHECK_AND_LOAD_UNSIGNED_CHAR(rgDnVRC7Patch);
+   if (c.has("rgDnLevels")) {
+@@ -1430,6 +1432,7 @@ void DivCompatFlags::putData(SafeWriter* w) {
+   CHECK_AND_STORE_BOOL(rgVGMMM);
+   CHECK_AND_STORE_BOOL(rgBT);
+   CHECK_AND_STORE_BOOL(rgBTNative);
++  CHECK_AND_STORE_BOOL(rgPartialPitch);
+   CHECK_AND_STORE_BOOL(rgDnSurvey);
+   CHECK_AND_STORE_UNSIGNED_CHAR(rgDnVRC7Patch);
+   if (memcmp(rgDnLevels,defaultFlags.rgDnLevels,sizeof(rgDnLevels))!=0) {
+diff --git a/src/engine/song.h b/src/engine/song.h
+index 25bb1c54c..a5a9f0e20 100644
+--- a/src/engine/song.h
++++ b/src/engine/song.h
+@@ -279,6 +279,10 @@ struct DivCompatFlags {
+   bool rgBT;
+   // RG: música convertida do BambooTracker: tempo, vibrato e slides de nota com a matemática do BambooTracker
+   bool rgBTNative;
++  // RG: linearidade parcial da altura (o modo 1 antigo do Furnace, que todo .dmf e muitos .fur usam: vibrato e afinação
++  // fina lineares, deslizes na frequência do chip). O Furnace tirou esse modo em 2025-10 (29929beea) e as músicas feitas nele
++  // desafinavam. Com ele ligado, linearPitch fica em 0
++  bool rgPartialPitch;
+   // RG: opções de áudio do Dn guardadas no módulo (.dnm): mixagem por hardware, timbres do VRC7, ajustes de nível
+   bool rgDnSurvey;
+   unsigned char rgDnVRC7Patch;
+diff --git a/src/engine/sysDef.cpp b/src/engine/sysDef.cpp
+index 302a6e5fe..be7394395 100644
+--- a/src/engine/sysDef.cpp
++++ b/src/engine/sysDef.cpp
+@@ -519,7 +519,7 @@ void DivEngine::registerSystems() {
+   EffectHandlerMap fmOPN2EffectHandlerMap(fmEffectHandlerMap);
+   fmOPN2EffectHandlerMap.insert({
+     // RG: nota de FM no canal 6 sem interromper a batida do DAC (como no chip)
+-    {0x2f, {DIV_CMD_SAMPLE_MODE, _("2Fxx: Play this FM note under the DAC sample (channel 6 only)"), effectVal, constVal<7>}},
++    {0x2f, {DIV_CMD_SAMPLE_MODE, _("2Fxx: Channel 6: 01 plays this FM note under the DAC sample; 10/11 turns the DAC off/on"), effectVal, constVal<7>}},
+     {0xdf, {DIV_CMD_SAMPLE_DIR, _("DFxx: Set sample playback direction (0: normal; 1: reverse)")}},
+   });
+ 
+diff --git a/src/gui/compatFlags.cpp b/src/gui/compatFlags.cpp
+index 8327cad43..8bb08d09a 100644
+--- a/src/gui/compatFlags.cpp
++++ b/src/gui/compatFlags.cpp
+@@ -320,16 +320,27 @@ void FurnaceGUI::drawCompatFlags() {
+       if (ImGui::BeginTabItem(_("Pitch/Playback"))) {
+         ImGui::Text(_("Pitch linearity:"));
+         ImGui::Indent();
+-        if (ImGui::RadioButton(_("None"),!e->song.compatFlags.linearPitch)) {
++        if (ImGui::RadioButton(_("None"),!e->song.compatFlags.linearPitch && !e->song.compatFlags.rgPartialPitch)) {
+           e->song.compatFlags.linearPitch=0;
++          e->song.compatFlags.rgPartialPitch=false;
+           e->notifyPitchTable();
+           MARK_MODIFIED;
+         }
+         if (ImGui::IsItemHovered()) {
+           ImGui::SetTooltip(_("like ProTracker/FamiTracker"));
+         }
++        if (ImGui::RadioButton(_("Partial"),!e->song.compatFlags.linearPitch && e->song.compatFlags.rgPartialPitch)) {
++          e->song.compatFlags.linearPitch=0;
++          e->song.compatFlags.rgPartialPitch=true;
++          e->notifyPitchTable();
++          MARK_MODIFIED;
++        }
++        if (ImGui::IsItemHovered()) {
++          ImGui::SetTooltip(_("like DefleMask (and older Furnace versions)\nvibrato and fine tune are linear, slides are not"));
++        }
+         if (ImGui::RadioButton(_("Full"),e->song.compatFlags.linearPitch)) {
+           e->song.compatFlags.linearPitch=1;
++          e->song.compatFlags.rgPartialPitch=false;
+           e->notifyPitchTable();
+           MARK_MODIFIED;
+         }
+-- 
+2.43.0
+

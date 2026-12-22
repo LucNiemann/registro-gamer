@@ -53,7 +53,7 @@ function series(f) {
   for (let t = 0; t < SECS; t += STEP) {
     // (como o instrumento ficou até 20 ms depois do KEY ON: o Furnace não troca parâmetro depois da nota na mesma linha e o
     // importador põe essas trocas no instrumento da nota)
-    for (let q = late15.length - 1; q >= 0; q--) { const L = late15[q][0]; (L.sl || (L.sl = [])).push(snap(late15[q][1])); if (t >= L.t + 0.02) late15.splice(q, 1); }
+    for (let q = late15.length - 1; q >= 0; q--) { const L = late15[q][0]; const z9 = snap(late15[q][1]); z9.dt9 = t - L.t; (L.sl || (L.sl = [])).push(z9); if (t >= L.t + 0.045) late15.splice(q, 1); }
     for (; i < V.ev.length && V.ev[i][0] / 44100 <= t; i++) {
       const e = V.ev[i], tt = e[0] / 44100;
       if (e[1] === 'ym') {
@@ -88,7 +88,7 @@ function series(f) {
   for (let c = 0; c < kon.length; c++) {
     const keep = [], dropOff = new Set(); (kon.curtas = kon.curtas || [])[c] = [];
     // e nota de FM que não soa (envelope zerado ou portadoras em TL 127) também
-    kon[c].forEach(k => { const j = koffS[c].findIndex(q => q > k.q); if ((j >= 0 && koff[c][j] - k.t < 0.004) || (c < NF && !audible((S[Math.min(S.length - 1, Math.round((k.t + 0.01) / STEP))] || [])[c] || k.s))   /* 10 ms depois do ataque: o volume pode vir logo após o KEY ON */) { kon.curtas[c].push(k.t); if (j >= 0) dropOff.add(j); } else keep.push(k); });
+    kon[c].forEach(k => { const j = koffS[c].findIndex(q => q > k.q); if ((j >= 0 && (koff[c][j] - k.t < 0.004 || (koff[c][j] - k.t < 0.010 && kon[c].some(z => z.t >= koff[c][j] && z.t - koff[c][j] < 0.006))) /* (e nota de até 10 ms já trocada por outra na mesma rajada: duas trilhas no mesmo canal; só a última soa) */) || (c < NF && !audible((S[Math.min(S.length - 1, Math.round((k.t + 0.01) / STEP))] || [])[c] || k.s))   /* 10 ms depois do ataque: o volume pode vir logo após o KEY ON */) { kon.curtas[c].push(k.t); if (j >= 0) { dropOff.add(j); (koff.fora = koff.fora || {})[c] = (koff.fora[c] || []).concat(koff[c][j]); } } else keep.push(k); });
     kon[c] = keep; koff[c] = koff[c].filter((x, j) => !dropOff.has(j));
   }
   return { S, kon, koff, dacEv, blocks: V.blocks, total: V.total };
@@ -96,7 +96,7 @@ function series(f) {
 const dtz = (s) => s.split(',').map(v => (+v & 0x40) && !(+v & 0x30) ? +v & 0x0F : +v).join(',');   // detune 4 = 0 (os dois são zero)
 const CARR = [[3], [3], [3], [3], [1, 3], [1, 2, 3], [1, 2, 3], [0, 1, 2, 3]];
 // a nota do FM soa? (alguma portadora com TL < 127 e ataque > 0)
-const audible = (s) => { const ar = s.env.split(',').map(x => +x.split('.')[0] & 31); return CARR[s.alg & 7].some(i => s.tl[i] < 127 && ar[i] > 0); };
+const audible = (s) => { const ar = s.env.split(',').map(x => +x.split('.')[0] & 31); return (s.lr & 0xC0) !== 0 /* L e R desligados = calado */ && CARR[s.alg & 7].some(i => s.tl[i] < 127 && ar[i] > 0); };
 const fmHz = (f) => (f & 0x7FF) * Math.pow(2, (f >> 11) & 7);
 const A = series(fa), B = series(fb);
 const first = X => Math.min(...X.kon.map(k => k.length ? k[0].t : 1e9));
@@ -123,18 +123,19 @@ secs.forEach(sc => {
     const unp = (X, Y, sh) => X.filter(x => inner(x - sh) && !Y.some(y => Math.abs(y - x + sh * 2 - sh) < 0.035)).length;
     const ta = ka.map(k => k.t), tb = kb.map(k => k.t - lag);
     const uA = ta.filter(x => inner(x) && !tb.some(y => Math.abs(y - x) < 0.035)).length, uB = tb.filter(x => inner(x) && !ta.some(y => Math.abs(y - x) < 0.035) && !A.kon.curtas[c].some(y => Math.abs(y - x) < 0.02)).length /* (nota de menos de 4 ms no original vira 1 tique) */;
-    if (uA || uB) prob.push(C + 'KEY ON ' + ka.length + ' x ' + kb.length + ' (sem par: ' + uA + ' no A, ' + uB + ' no B)');
+    // FM 6 com DAC: o OFF que acontece por baixo da batida não se ouve; vale o que se ouve (cmpfm6.js)
+    // (uma nota inteira debaixo da batida também não; ataque a mais no exportado continua contando)
+    const f6 = c === 5 && NF === 6 ? ouvido6() : null, f6ok = f6 && f6.dac && !f6.L.some(q => q[1] - q[0] > 0.04 && q[0] < sc.t1 && q[1] > sc.t0);
+    if ((uA && !f6ok) || uB) prob.push(C + 'KEY ON ' + ka.length + ' x ' + kb.length + ' (sem par: ' + uA + ' no A, ' + uB + ' no B)');
     let dtMax = 0, sBad = 0, sEx = '';
     // pareia cada nota do A com a do B mais próxima no tempo (por ordem, uma nota a menos desalinhava todas as seguintes)
     const usedB = new Set();
     ka.forEach((k, j) => { let m = null, bi = -1, bd = 1e9; kb.forEach((x, i) => { const dd = Math.abs(x.t - lag - k.t); if (!usedB.has(i) && dd < bd) { bd = dd; bi = i; } }); if (bi < 0 || bd > 0.1) { if (bd > 0.1 && k.t >= sc.t0 + 0.05 && k.t < sc.t1 - 0.05) dtMax = Math.max(dtMax, Math.min(bd, 1)); return; } usedB.add(bi); m = kb[bi]; dtMax = Math.max(dtMax, Math.abs(m.t - lag - k.t));
-      if (c < NF) { const x = k.s, y = m.s; let dif = ['alg', 'dm', 'env'].filter(q => String(x[q]) !== String(y[q])); if ((x.lr & 0x3F) !== (y.lr & 0x3F)) dif.push('ams/fms'); if (dif.length && k.sl && k.sl.some(z => ['alg', 'dm', 'env'].every(q => String(z[q]) === String(y[q])) && (z.lr & 0x3F) === (y.lr & 0x3F))) dif = []; if (dif.length) { sBad++; sEx = dif.map(q => q + ' ' + (q === 'ams/fms' ? (x.lr & 63) + '/' + (y.lr & 63) : x[q] + ' x ' + y[q])).join('; '); } } });
-    if (dtMax > 0.018) prob.push(C + 'tempo da nota até ' + (dtMax * 1000).toFixed(0) + ' ms');
+      if (c < NF) { const x = k.s, y = m.s; let dif = ['alg', 'dm', 'env'].filter(q => String(x[q]) !== String(y[q])); if ((x.lr & 0x3F) !== (y.lr & 0x3F)) dif.push('ams/fms'); if (dif.length && k.sl && k.sl.some(z => (z.dt9 < 0.021 || (dif.length === 1 && dif[0] === 'ams/fms')) /* só o LFO da nota: até 2 tiques depois não se percebe */ && ['alg', 'dm', 'env'].every(q => String(z[q]) === String(y[q])) && (z.lr & 0x3F) === (y.lr & 0x3F))) dif = []; if (dif.length) { sBad++; sEx = dif.map(q => q + ' ' + (q === 'ams/fms' ? (x.lr & 63) + '/' + (y.lr & 63) : x[q] + ' x ' + y[q])).join('; '); } } });
+    if (dtMax > 0.018 && !f6ok) prob.push(C + 'tempo da nota até ' + (dtMax * 1000).toFixed(0) + ' ms');
     if (sBad) prob.push(C + 'instrumento diferente no KEY ON em ' + sBad + ' nota(s) (' + sEx.slice(0, 150) + ')');
     const oa = A.koff[c].filter(t => t >= sc.t0 && t < sc.t1), ob = B.koff[c].map(t => t - lag).filter(t => t >= sc.t0 && t < sc.t1);
-    const oA = oa.filter(x => inner(x) && !ob.some(y => Math.abs(y - x) < 0.035)).length, oB = ob.filter(x => inner(x) && !oa.some(y => Math.abs(y - x) < 0.035) && !A.kon.curtas[c].some(y => Math.abs(y - x) < 0.04)).length;
-    // FM 6 com DAC: o OFF que acontece por baixo da batida não se ouve; vale o que se ouve (cmpfm6.js)
-    const f6 = c === 5 && NF === 6 ? ouvido6() : null, f6ok = f6 && f6.dac && !f6.L.some(q => q[1] - q[0] > 0.04 && q[0] < sc.t1 && q[1] > sc.t0);
+    const oA = oa.filter(x => inner(x) && !ob.some(y => Math.abs(y - x) < 0.035)).length, oB = ob.filter(x => inner(x) && !oa.some(y => Math.abs(y - x) < 0.035) && !A.kon.curtas[c].concat((A.koff.fora || {})[c] || []).some(y => Math.abs(y - x) < 0.04)).length;
     if (f6 && f6.dac && !f6ok) prob.push(C + 'o que se ouve é diferente (cmpfm6.js -v)');
     if ((oA || oB) && !f6ok) prob.push(C + 'KEY OFF ' + oa.length + ' x ' + ob.length + ' (sem par: ' + oA + ' no A, ' + oB + ' no B)');
     let n = 0, cents = 0, cMax = 0, tMax = 0, vMax = 0, tvMax = 0, vEx = '', onDiff = 0, pD = 0, pX = '', eD = 0, eX = '';
@@ -148,6 +149,10 @@ secs.forEach(sc => {
       if (!a.on || !b.on) continue;
       n++;
       if (c < NF) {
+        // L e R desligados = calado; no Furnace vira volume 0 (TL 127 nas portadoras): os dois são silêncio
+        const cala = x => !(x.lr & 0xC0) || CARR[x.alg & 7].every(o => x.tl[o] >= 127), ca = cala(a), cb = cala(b);
+        if (ca && cb) continue;
+        if (ca !== cb && (!(a.lr & 0xC0) || !(b.lr & 0xC0))) { if (!near(A, ia, cala) && !near(B, ib, cala)) { pD++; pX = 'mudo ' + ca + ' x ' + cb; } continue; }
         const ha = fmHz(a.f), hb = fmHz(b.f);
         if (ha && hb && (ha > 800 || hb > 800) /* abaixo de ~20 Hz é inaudível */ && !near(A, ia, x => x.f) && !near(B, ib, x => x.f)) { const cc = Math.abs(1200 * Math.log2(hb / ha)); cents += cc; if (cc > cMax) { cMax = cc; tMax = t; } }
         if (!near(A, ia, x => x.tl.join()) && !near(B, ib, x => x.tl.join())) {
@@ -165,7 +170,7 @@ secs.forEach(sc => {
         if (!near(A, ia, x => x.vol) && !near(B, ib, x => x.vol)) { const dv = Math.abs(a.vol - b.vol); if (dv > vMax) { vMax = dv; tvMax = t; vEx = a.vol + ' x ' + b.vol; } }
       }
     }
-    if (n && cents / n > 1) prob.push(C + 'altura média ' + (cents / n).toFixed(1) + ' cents (máx ' + cMax.toFixed(0) + ')');
+    if (n && cents / n > 2 /* 1,3 é o arredondamento da tabela de notas do Furnace; ninguém ouve */) prob.push(C + 'altura média ' + (cents / n).toFixed(1) + ' cents (máx ' + cMax.toFixed(0) + ')');
     else if (cMax > 15) prob.push(C + 'altura máx ' + cMax.toFixed(0) + ' cents (em ' + tMax.toFixed(2) + ' s)');
     if (vMax > (c < NF ? 1 : 0)) prob.push(C + 'volume até ' + vMax + (c < NF ? ' passos de TL' : '/15') + ' (em ' + tvMax.toFixed(2) + ' s: ' + vEx + ')');
     if (pD * STEP > 0.03) prob.push(C + 'pan diferente por ' + (pD * STEP * 1000).toFixed(0) + ' ms (' + pX + ')');

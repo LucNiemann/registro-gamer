@@ -3133,6 +3133,7 @@ var RGVGM = (function () {
         if (this.mOn) R.push({ c: this.id, t: ft, k: 'off' });
         var ev = { c: this.id, t: ft, k: 'on', n: w.k === 'noise' ? 0 : midiOf(f), v: v, pan: 64 };
         if (w.k === 'noise') ev.noise = { ck: w.ck, r: w.nrate || 0, m: w.nmode, f: w.tf || 0 };
+        this.mTf = w.k === 'noise' && w.c3 ? w.tf : 0;
         // NES, triângulo: a nota acabou na segunda metade do quadro (contador linear). Se a pausa até a próxima é maior que um
         // quadro, o fim vai para o quadro seguinte (mais perto do original); pausa de um quadro só fica como está
         if (this.offMeio) { if (ft - this.offMeio.t > FRAME * 1.5) { if (this.offN != null && Math.abs(this.offN - this.offA) > 0.008) R.push({ c: this.id, t: this.offMeio.t, k: 'pitch', n: this.offN }); this.offMeio.t += Math.round(FRAME); this.owner.ooo = true; } else if (ft - FRAME - this.offT < FRAME * 0.4) { this.offMeio.t = ft; this.owner.ooo = true; } this.offMeio = null; }   // (pausa de menos de meio quadro: notas emendadas)
@@ -3142,6 +3143,9 @@ var RGVGM = (function () {
         if (v <= 0.001) { var evF = { c: this.id, t: ft, k: 'off' }; R.push(evF); this.mOn = false; this.offMeio = this.meio ? evF : null; this.offT = this.meioT || 0; this.offN = f > 0 ? midiOf(f) : null; this.offA = this.mNote; }
         else {
           if (w && w.k !== 'noise' && f > 0) { var nn = midiOf(f); if (Math.abs(nn - this.mNote) > (w.ck === 'nes' ? 0.008 : 0.02)) { R.push({ c: this.id, t: ft, k: 'pitch', n: nn }); this.mNote = nn; } }
+          // ruído do SN76489 afinado pelo canal 3: a altura muda com o ruído soando (bumbo que desce, ruído que alterna). Evento
+          // próprio ('nzf'): só o Tracker usa; no MIDI o ruído continua sendo bateria
+          if (w && w.c3 && w.tf > 0 && this.mTf > 0 && Math.abs(Math.log2(w.tf / this.mTf)) * 12 > 0.02) { R.push({ c: this.id, t: ft, k: 'nzf', n: midiOf(w.tf) }); this.mTf = w.tf; }
           if (Math.abs(v - this.mV) > 0.01 || (v > 0 && this.mV > 0 && Math.abs(Math.log(v / this.mV)) > 0.05)) { R.push({ c: this.id, t: ft, k: 'vol', v: v }); this.mV = v; }   // passos pequenos no volume baixo (log)
         }
       }
@@ -3336,7 +3340,7 @@ var RGVGM = (function () {
         if (sub != null) {
           // canal 3 expandido: várias notas ao mesmo tempo no mesmo canal (sub = operador)
           st.n = midiOf(ext3Freq(chip, sub)); st.tl0 = snap.ops[sub] ? snap.ops[sub].tl : 0; st.v = ext3Vol(chip, sub, st.tl0);
-          var evS = { c: id, sub: sub, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj }; if (soMod) evS.mod = 1; R0push(evS);
+          var evS = { c: id, sub: sub, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj }; if (st.mute) evS.mute = true; if (soMod) evS.mod = 1; R0push(evS);
           (chip.mext || (chip.mext = []))[sub] = st;
           if (chip.pend) chip.pend[ch] = null;   // (a troca de timbre pendente era desta nota: o modo especial do canal 3 também)
           return;
@@ -3418,7 +3422,7 @@ var RGVGM = (function () {
         var pid = chip.chip + ' · FM ' + (pc + 1);
         // OPM: instrumento inteiro trocado na soltura (mais de 2 parâmetros) = troca de instrumento sem ataque (legato no
         // Furnace, que regrava o timbre todo; efeitos não cabem: são até 8 colunas); 1 quadro depois do OFF, no mínimo
-        if (pd.tb && Object.keys(pd.d).length > (pd.mid ? 8 : 2)) REC.push({ c: pid, t: Math.max(pd.t, (pd.rel || 0) + FRAME), k: 'swap', n: pd.n, tb: pd.tb });
+        if (pd.tb && Object.keys(pd.d).length > (pd.mid ? 6 /* 8 colunas, e a altura e o legato também gastam: com 8 ajustes o último ficava de fora e o envelope seguia errado nas notas seguintes (Golden Axe do arcade, Battle Field) */ : 2)) REC.push({ c: pid, t: Math.max(pd.t, (pd.rel || 0) + FRAME), k: 'swap', n: pd.n, tb: pd.tb });
         else for (var pkk in pd.d) REC.push({ c: pid, t: pd.t, k: 'fx', fx: +pkk, v: pd.d[pkk] });
         pcmOutOfOrder = true; chip.pend[pc] = null;
       }
@@ -6524,8 +6528,9 @@ var RGVGM = (function () {
       }
       regs.forEach(function (r) {
         var k0 = Math.floor((D.t[r[0]] - ph) / F), fim = D.t[r[1] - 1] + 6, j = r[0];
-        for (var t0 = k0 * F + ph; t0 < fim; t0 += tq * F) {
-          var t1 = Math.min(fim, t0 + tq * F + 220), n = Math.max(8, Math.floor((t1 - t0) / 44100 * hz)), o = new Uint8Array(n), q = j, v = 128;
+        for (var t0 = k0 * F + ph, resto = false; t0 < fim && !resto; t0 += tq * F) {
+          resto = fim - (t0 + tq * F) < F * 0.9;   // (sobra de menos de um tique fica neste bloco: um disparo só para ela calava a nota do FM 6 que volta ali; Alien 3, Stage Five)
+          var t1 = resto ? fim : Math.min(fim, t0 + tq * F + 220), n = Math.max(8, Math.floor((t1 - t0) / 44100 * hz)), o = new Uint8Array(n), q = j, v = 128;
           while (q > r[0] && D.t[q] > t0) q--;
           for (var s = 0; s < n; s++) { var ts = t0 + s * 44100 / hz; while (q < r[1] && D.t[q] <= ts) { v = D.v[q]; q++; } o[s] = v; }
           j = Math.max(r[0], q - 1); while (j > r[0] && D.t[j] > t0 + tq * F) j--;
@@ -8714,6 +8719,23 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         .concat(res.dacHits.map(function (h) { return { c: 'YM2612 · DAC', t: h.t, k: 'hit', id: h.id }; }))
         .sort(function (a, b) { return a.t - b.t; });
     }
+    // (ruído do SN76489 afinado pelo canal 3: aqui é altura como a de qualquer nota)
+    if (events.some(function (e) { return e.k === 'nzf'; })) events = events.map(function (e) { return e.k === 'nzf' ? { c: e.c, t: e.t, k: 'pitch', n: e.n } : e; });
+    // canal FM com L e R desligados (YM2612/2608/2610): no Furnace o 0800 desses chips quer dizer "os dois lados", e a nota
+    // calada no original soava (TMNT Hyperstone Heist, Top Gear 2). Vai com volume 0 enquanto os dois lados estão desligados
+    var mudoRe = /^YM(2612|2608|2610B?)\b.* · FM \d$/;
+    if (events.some(function (e) { return e.mute && mudoRe.test(e.c); })) {
+      var mudoSt = {}, evM = [];
+      events.forEach(function (e) {
+        if (!mudoRe.test(e.c) || e.k === 'fx' || e.k === 'off') { evM.push(e); return; }
+        var mk = e.c + (e.sub != null ? '#' + e.sub : ''), ms = mudoSt[mk] || (mudoSt[mk] = { v: 0, m: false }), era = ms.m;
+        if (e.mute != null) ms.m = !!e.mute;
+        if (e.v != null) { ms.v = e.v; if (ms.m) { var ec = Object.assign({}, e); ec.v = 0; e = ec; } evM.push(e); return; }
+        evM.push(e);
+        if (ms.m !== era) evM.push({ c: e.c, t: e.t, k: 'vol', v: ms.m ? 0 : ms.v });
+      });
+      events = evM;
+    }
     // eventos por canal do Furnace
     var per = [], famOfEv = [];
     for (var c = 0; c < L.chans; c++) per.push([]);
@@ -9391,7 +9413,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     function cell(ch, r) { var m = grid[ch], x = m.get(r); if (!x) { x = { fx: {} }; m.set(r, x); } return x; }
     function pos(f) { return rowOf(Math.max(0, f + lead), G); }
 
-    var lfoNow = null, noteMax = 179;
+    var lfoNow = null, noteMax = 179, lfoG = events.some(function (e) { return e.k === 'fx' && e.g && e.fx === 0x10; });
     function clampNote(x) { return Math.max(0, Math.min(noteMax, x)); }
     function panOf(p) { return p < 32 ? 0x10 : p > 96 ? 0x01 : 0x11; }
     // pan exato (8 bits cada lado, lado mais alto = 255), da posição 0-127 que a importação calcula
@@ -9650,15 +9672,16 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       var visit = function (r) {
         var evs = rows.get(r) || [];
         var hasOn = evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; });
-        var lastOffC = false;
+        var lastOffC = false, lastSwap = null;
         var hasPitch = false, hasVol = false, lastPitch = null, lastVol = null, lastPan = null, lastPE = false, lastGlide = null, seenOn = false, rowLen = G[r % G.length];
-        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide || carry.off) ? cell(c, r) : null;
+        var cl = (evs.length || carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide || carry.off || carry.swap) ? cell(c, r) : null;
         // RG: SegaPCM no modo fiel: a altura vai também como frequência crua (20xx, o delta do chip): a tabela de notas do
         // Furnace arredonda o delta para 1 abaixo ou acima, e nos deltas baixos isso é até 1 semitom (ida e volta do arcade)
         var rawUse = F.raw20 && opts.rowMode !== 'editar', rawNote = null, rawPitch = null;
         if (carry.off && !hasOn && cl && cl.note == null) { cl.note = 180; st.playing = false; }
         if (carry.pe && st.porta) endPorta(cl);
         if (carry.glide && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) evs = [{ e: carry.glide, d: 0 }].concat(evs);
+        if (carry.swap && !hasOn) evs = [carry.swap].concat(evs);
         // pan exato (L/R) do fim da linha anterior: entra junto com o volume que também ficou para esta linha
         if (carry.pan && !evs.some(function (x) { return x.e.k === 'on' || x.e.k === 'hit'; })) setPanLR(cl, carry.pan.pan, carry.pan.lr);
         evs.forEach(function (x) {
@@ -9754,7 +9777,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
               if (F.pan === 'lr') setPanLR(cl, e.pan, e.lr);
               else { var pv = F.pan === 'fm' ? (e.mute ? 0x00 : panOf(e.pan)) : panPcm(e.pan); if (pv !== st.pan) { cl.fx[0x08] = pv; st.pan = pv; } }   // FM com L e R desligados: 0800 (mudo)
             }
-            if (!e.fxBase && e.tb && e.tb.type === 'fm' && e.tb.lfo != null && F === FAM.fm) {
+            if (!e.fxBase && !lfoG && e.tb && e.tb.type === 'fm' && e.tb.lfo != null && F === FAM.fm) {   // (com as trocas do LFO na hora certa, a nota não manda a dela por cima: Kid Chameleon)
               var lv = e.tb.lfo < 0 ? 0 : 0x10 | (e.tb.lfo & 7);
               if (lv !== lfoNow) { cl.fx[0x10] = lv; lfoNow = lv; }
             }
@@ -9829,6 +9852,9 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
           } else if (e.k === 'swap') {
             // troca de sample sem novo ataque: instrumento novo com legato (o Furnace reescreve só o diretório do SNES)
             if (x.ins == null || seenOn) return;
+            // OFF nesta mesma linha: a troca (timbre da soltura) fica para a linha seguinte; por cima do OFF ela apagava o fim da
+            // nota, que seguia soando até a próxima (Golden Axe do arcade, Death Adder the Old Enemy: até 1 s a mais)
+            if (cl.note === 180 && r < lastRow) { lastSwap = { e: e, d: 0, ins: x.ins, fixBlk: x.fixBlk, f: x.f }; return; }
             var sm1 = insList[x.ins] && insList[x.ins].x.smp != null ? smpList[insList[x.ins].x.smp] : null;
             if (sm1 && F.pan === 'lr') { snesC4Real = sm1.c4 || sm1.rate; snesC4 = Math.round(snesC4Real * 8363 / 8372); }
             st.oplBlk = x.fixBlk || 0; var psw = splitPitch(e.n + st.add);
@@ -9840,6 +9866,9 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
           } else if (e.k === 'fx') {
             // ajuste do chip na hora (S-DSP): globais guardam o estado do sistema todo; por voz, o do canal
             if (e.force) { cl.fx[e.fx] = e.v; if (st.fx) st.fx[e.fx] = e.v; return; }   // (AY: modo e reinício do envelope valem mesmo repetidos)
+            // (canal 3: o modo especial e o normal guardam lados separados no Furnace; ao trocar de modo o lado é escrito de novo.
+            // Kid Chameleon tocava o canal 3 nos dois lados onde o original toca num só)
+            if (e.fx === 0x18 && L.ext3) st.pan = null;
             if (e.g) { if (!e.gdup) cl.fx[e.fx] = e.v; return; }
             var fst = st.fx;
             if (fst[e.fx] !== e.v) { cl.fx[e.fx] = e.v; fst[e.fx] = e.v; }
@@ -9913,12 +9942,12 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
           if (carry.vol != null && !hasVol && carry.vol !== st.vol) { cl.vol = carry.vol; st.vol = carry.vol; }
         }
         carry.raw = lastPitch != null ? rawPitch : null;
-        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE; carry.glide = lastGlide; carry.off = lastOffC;
+        carry.pitch = lastPitch; carry.vol = lastVol; carry.pan = lastPan; carry.pe = lastPE; carry.glide = lastGlide; carry.off = lastOffC; carry.swap = lastSwap;
       };
       for (var ki = 0; ki < keys.length; ki++) {
         visit(keys[ki]);
         var nx = keys[ki] + 1;
-        if ((carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide || carry.off) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
+        if ((carry.pitch != null || carry.vol != null || carry.pan != null || carry.pe || carry.glide || carry.off || carry.swap) && nx <= lastRow && (ki + 1 >= keys.length || keys[ki + 1] !== nx)) visit(nx);
       }
     }
 
@@ -10166,7 +10195,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
   function furWorker() {
     if (furW) return furW;
     var base = new URL('.', location.href).href;
-    var src = "var M=null,P=null;function TX(q){if(!q)return '';var e=q;while(M.HEAPU8[e])e++;var b=M.HEAPU8.slice(q,e);try{return new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(x){return new TextDecoder('windows-1252').decode(b);}}function ld(){if(!P)P=new Promise(function(ok,no){importScripts('" + base + "rg-furnace.js?v=15');RGFUR({locateFile:function(){return '" + base + "rg-furnace.wasm?v=15';},print:function(){},printErr:function(){}}).then(function(m){M=m;if(!M._rgf_init(44100))throw new Error('init');ok();},no);});return P;}" +
+    var src = "var M=null,P=null;function TX(q){if(!q)return '';var e=q;while(M.HEAPU8[e])e++;var b=M.HEAPU8.slice(q,e);try{return new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(x){return new TextDecoder('windows-1252').decode(b);}}function ld(){if(!P)P=new Promise(function(ok,no){importScripts('" + base + "rg-furnace.js?v=16');RGFUR({locateFile:function(){return '" + base + "rg-furnace.wasm?v=15';},print:function(){},printErr:function(){}}).then(function(m){M=m;if(!M._rgf_init(44100))throw new Error('init');ok();},no);});return P;}" +
       "onmessage=function(ev){var d=ev.data;ld().then(function(){var u=d.u8,p=M._malloc(u.length);M.HEAPU8.set(u,p);var np=M._malloc(256);M.stringToUTF8(d.name,np,256);var ok=M._rgf_load(p,u.length,np);M._free(p);M._free(np);" +
       "if(!ok)return postMessage({id:d.id,err:'load',msg:M.UTF8ToString(M._rgf_error())});" +
       "var ns=M._rgf_subsongs(),names=[];for(var k=0;k<ns;k++)names.push(M._rgf_subsong_name?TX(M._rgf_subsong_name(k)):'');var sb=Math.max(0,Math.min(ns-1,d.sub||0));if(sb>0)M._rgf_subsong(sb);" +

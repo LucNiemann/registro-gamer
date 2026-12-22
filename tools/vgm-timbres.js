@@ -126,6 +126,7 @@ var RGVGM = (function () {
         if (this.mOn) R.push({ c: this.id, t: ft, k: 'off' });
         var ev = { c: this.id, t: ft, k: 'on', n: w.k === 'noise' ? 0 : midiOf(f), v: v, pan: 64 };
         if (w.k === 'noise') ev.noise = { ck: w.ck, r: w.nrate || 0, m: w.nmode, f: w.tf || 0 };
+        this.mTf = w.k === 'noise' && w.c3 ? w.tf : 0;
         // NES, triângulo: a nota acabou na segunda metade do quadro (contador linear). Se a pausa até a próxima é maior que um
         // quadro, o fim vai para o quadro seguinte (mais perto do original); pausa de um quadro só fica como está
         if (this.offMeio) { if (ft - this.offMeio.t > FRAME * 1.5) { if (this.offN != null && Math.abs(this.offN - this.offA) > 0.008) R.push({ c: this.id, t: this.offMeio.t, k: 'pitch', n: this.offN }); this.offMeio.t += Math.round(FRAME); this.owner.ooo = true; } else if (ft - FRAME - this.offT < FRAME * 0.4) { this.offMeio.t = ft; this.owner.ooo = true; } this.offMeio = null; }   // (pausa de menos de meio quadro: notas emendadas)
@@ -135,6 +136,9 @@ var RGVGM = (function () {
         if (v <= 0.001) { var evF = { c: this.id, t: ft, k: 'off' }; R.push(evF); this.mOn = false; this.offMeio = this.meio ? evF : null; this.offT = this.meioT || 0; this.offN = f > 0 ? midiOf(f) : null; this.offA = this.mNote; }
         else {
           if (w && w.k !== 'noise' && f > 0) { var nn = midiOf(f); if (Math.abs(nn - this.mNote) > (w.ck === 'nes' ? 0.008 : 0.02)) { R.push({ c: this.id, t: ft, k: 'pitch', n: nn }); this.mNote = nn; } }
+          // ruído do SN76489 afinado pelo canal 3: a altura muda com o ruído soando (bumbo que desce, ruído que alterna). Evento
+          // próprio ('nzf'): só o Tracker usa; no MIDI o ruído continua sendo bateria
+          if (w && w.c3 && w.tf > 0 && this.mTf > 0 && Math.abs(Math.log2(w.tf / this.mTf)) * 12 > 0.02) { R.push({ c: this.id, t: ft, k: 'nzf', n: midiOf(w.tf) }); this.mTf = w.tf; }
           if (Math.abs(v - this.mV) > 0.01 || (v > 0 && this.mV > 0 && Math.abs(Math.log(v / this.mV)) > 0.05)) { R.push({ c: this.id, t: ft, k: 'vol', v: v }); this.mV = v; }   // passos pequenos no volume baixo (log)
         }
       }
@@ -329,7 +333,7 @@ var RGVGM = (function () {
         if (sub != null) {
           // canal 3 expandido: várias notas ao mesmo tempo no mesmo canal (sub = operador)
           st.n = midiOf(ext3Freq(chip, sub)); st.tl0 = snap.ops[sub] ? snap.ops[sub].tl : 0; st.v = ext3Vol(chip, sub, st.tl0);
-          var evS = { c: id, sub: sub, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj }; if (soMod) evS.mod = 1; R0push(evS);
+          var evS = { c: id, sub: sub, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, tb: tbObj }; if (st.mute) evS.mute = true; if (soMod) evS.mod = 1; R0push(evS);
           (chip.mext || (chip.mext = []))[sub] = st;
           if (chip.pend) chip.pend[ch] = null;   // (a troca de timbre pendente era desta nota: o modo especial do canal 3 também)
           return;
@@ -411,7 +415,7 @@ var RGVGM = (function () {
         var pid = chip.chip + ' · FM ' + (pc + 1);
         // OPM: instrumento inteiro trocado na soltura (mais de 2 parâmetros) = troca de instrumento sem ataque (legato no
         // Furnace, que regrava o timbre todo; efeitos não cabem: são até 8 colunas); 1 quadro depois do OFF, no mínimo
-        if (pd.tb && Object.keys(pd.d).length > (pd.mid ? 8 : 2)) REC.push({ c: pid, t: Math.max(pd.t, (pd.rel || 0) + FRAME), k: 'swap', n: pd.n, tb: pd.tb });
+        if (pd.tb && Object.keys(pd.d).length > (pd.mid ? 6 /* 8 colunas, e a altura e o legato também gastam: com 8 ajustes o último ficava de fora e o envelope seguia errado nas notas seguintes (Golden Axe do arcade, Battle Field) */ : 2)) REC.push({ c: pid, t: Math.max(pd.t, (pd.rel || 0) + FRAME), k: 'swap', n: pd.n, tb: pd.tb });
         else for (var pkk in pd.d) REC.push({ c: pid, t: pd.t, k: 'fx', fx: +pkk, v: pd.d[pkk] });
         pcmOutOfOrder = true; chip.pend[pc] = null;
       }
@@ -3517,8 +3521,9 @@ var RGVGM = (function () {
       }
       regs.forEach(function (r) {
         var k0 = Math.floor((D.t[r[0]] - ph) / F), fim = D.t[r[1] - 1] + 6, j = r[0];
-        for (var t0 = k0 * F + ph; t0 < fim; t0 += tq * F) {
-          var t1 = Math.min(fim, t0 + tq * F + 220), n = Math.max(8, Math.floor((t1 - t0) / 44100 * hz)), o = new Uint8Array(n), q = j, v = 128;
+        for (var t0 = k0 * F + ph, resto = false; t0 < fim && !resto; t0 += tq * F) {
+          resto = fim - (t0 + tq * F) < F * 0.9;   // (sobra de menos de um tique fica neste bloco: um disparo só para ela calava a nota do FM 6 que volta ali; Alien 3, Stage Five)
+          var t1 = resto ? fim : Math.min(fim, t0 + tq * F + 220), n = Math.max(8, Math.floor((t1 - t0) / 44100 * hz)), o = new Uint8Array(n), q = j, v = 128;
           while (q > r[0] && D.t[q] > t0) q--;
           for (var s = 0; s < n; s++) { var ts = t0 + s * 44100 / hz; while (q < r[1] && D.t[q] <= ts) { v = D.v[q]; q++; } o[s] = v; }
           j = Math.max(r[0], q - 1); while (j > r[0] && D.t[j] > t0 + tq * F) j--;

@@ -1112,3 +1112,33 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Medidores: cmpfm6 e cmpdac descontam o atraso constante do começo.
 - Android: a barra da notificação voltava ao começo (a capa animada reenviava a posição gravada no início da música) e não
   existia nos formatos do motor web (`rgUltPos`).
+
+## Mega Drive e arcade: 2ª rodada (2026-12-22)
+- Ruído do SN76489 afinado pelo canal 3 (modo 3): o leitor só mandava a altura no ataque. Evento novo `nzf` (só o Tracker usa).
+- L e R desligados (B4 = 0): no Furnace 0800 no YM2612/2608/2610 quer dizer os dois lados, e a nota calada soava (TMNT Hyperstone
+  Heist, Top Gear 2). Agora vai com volume 0 enquanto durar.
+- FM 3: ao trocar entre o modo especial e o normal o lado é escrito de novo; a nota do modo especial não manda mais o LFO do
+  instrumento por cima das trocas na hora certa (Kid Chameleon).
+- Blocos do DAC: a sobra de menos de um tique fica no bloco anterior (o disparo dela calava o FM 6; Alien 3, Stage Five).
+- YM2151: troca com mais de 6 parâmetros vira troca de instrumento (8 colunas de efeito não cabiam: envelope errado em 8 notas da
+  Battle Field do Golden Axe de arcade); troca de timbre na mesma linha do OFF vai para a linha seguinte (apagava o fim da nota:
+  até 1 s a mais na Death Adder).
+- Régua (cmpvgm.js), o que deixou de contar: até 2 cents de média (arredondamento da tabela de notas), FMS/AMS que entra até 45 ms
+  depois do ataque, nota de até 10 ms trocada por outra na mesma rajada, nota do FM 6 inteira debaixo da batida, silêncio dos dois lados.
+
+## Altura parcial: .dmf e .fur antigos desafinados no Furnace novo (2026-12-22)
+- Achado pelo Luciano (BlueElectric05): o Furnace oficial novo tem o mesmo defeito. O commit 29929beea (2025-10-22, "remove partial
+  pitch linearity") tirou o modo 1 de linearidade, usado por todo .dmf e pelos .fur gravados nele; o valor 1 passou a ser o modo linear
+  e os deslizes (01/02/03/E1/E2) andam em semitons em vez de unidades do chip. Acid Rain: FM 5 fora em 173 de 208 s.
+- Fork: `rgPartialPitch` (compatFlags), com `linearPitch` = 0. Ligado no .dmf e no .fur de versão < 237 com linearPitch = 1. A conta é a
+  da 0.6.8.3 (`DivPitchTable::rgPartialGet`), inclusive o EFxx (afinação geral). Aparece em Compatibilidade > Altura > Parcial.
+- Modo de sample antigo (17xx) no YM2612: vira 2F10/2F11 (DAC desliga/liga na hora); a batida "Legacy Samples" toca na taxa do sample
+  e não mexe na altura do FM 6. Constante de afinação 9440540 nas músicas desse modo.
+- Conferência contra o programa oficial 0.6.8.3: BlueElectric.dmf com todos os registradores iguais; nas outras do acervo sobra só
+  arredondamento de 1 unidade. O TL da Acid Rain difere do 0.6.8.3 porque o nosso segue o VGM do DefleMask (f93d05633).
+- Um .fur antigo que já foi aberto e SALVO no Furnace novo perdeu essa informação: ligar "Parcial" à mão.
+
+## Auto volume (2026-12-22)
+- Faixa sem ganho no ganhos.json: o player media só 30 s. Lights of are Minds começa baixa: ganho 14,5 dB em vez de 11,2 e o som
+  saturava. Mede até 4 min de música (no máximo 4 s de espera) e, se não couber, deixa folga. Chave do ganho guardado: rgAgcQ.
+- medir_volume.py mede também os módulos de tracker. O som do Dn-FamiTracker não mudou (idêntico ao de novembro).
