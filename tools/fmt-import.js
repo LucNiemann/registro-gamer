@@ -1144,14 +1144,24 @@ var RGFMT_MAKE = function (api) {
       V.clock(0x84, clk, ((xf & 4) ? 0x80000000 : 0) | ((xf & 8) ? 0x40000000 : 0));
       if (xf & 2) V.clock(0x10, 3579545, 0x80000000);          // VRC7: YM2413 com os instrumentos do VRC7 (bit 31)
       if (xf & 32) { V.clock(0x74, clk, 0); V.h[0x78] = 0x10; }  // Sunsoft 5B (FME-7): AY/YM2149
-      var nAddr = 0, fmeLatch = 0, vrc7Reg = 0, last4015 = 0, dmcSeen = {};
+      var nAddr = 0, fmeLatch = 0, vrc7Reg = 0, last4015 = 0, dmcMem = new Int16Array(65536).fill(-1), dmcFeito = {};
+      function dmcBloco(i, t) {
+        var a = L[i * 4 + 2], off = L[i * 4 + 3], len = L[i * 4 + 4 + 2], by = R.blob.subarray(off, off + len), novo = false;
+        // compara com o que já está na memória: com troca de banco, um sample pode ter coberto parte de outro (Hellpath)
+        for (var k = 0; k < by.length; k++) if (dmcMem[(a + k) & 65535] !== by[k]) { novo = true; dmcMem[(a + k) & 65535] = by[k]; }
+        if (novo) { V.at(t); V.block(0xC2, a, by); }
+      }
       for (i = 0; i < n; i++) {
         var t = L[i * 4], c = L[i * 4 + 1], a = L[i * 4 + 2], d = L[i * 4 + 3];
         if (c === 14) {   // bytes do DPCM: vira bloco de RAM do NES antes de o sample começar
-          var len = L[i * 4 + 4 + 2], off = d, by = R.blob.subarray(off, off + len), h = 0;
-          for (var k = 0; k < by.length; k++) h = (h * 31 + by[k]) | 0;
-          if (dmcSeen[a] !== h) { dmcSeen[a] = h; V.at(t); V.block(0xC2, a, by); }
+          if (!dmcFeito[i]) dmcBloco(i, t);
           i++; continue;
+        }
+        // o registro traz os bytes logo depois da escrita que dispara o sample: o bloco tem de vir antes dela (senão a
+        // 1ª vez de cada sample saía muda ou com os bytes do anterior)
+        if (c === 1 && a === 0x4015 && (d & 16)) for (var jd = i + 1; jd < n && jd < i + 64 && L[jd * 4] - t < 0.002; jd++) {
+          if (L[jd * 4 + 1] === 14) { dmcFeito[jd] = 1; dmcBloco(jd, t); break; }
+          if (L[jd * 4 + 1] === 1 && L[jd * 4 + 2] === 0x4015) break;
         }
         V.at(t);
         if (c === 1) { if (a >= 0x4000 && a <= 0x4017) V.put(0xB4, a - 0x4000, d); continue; }

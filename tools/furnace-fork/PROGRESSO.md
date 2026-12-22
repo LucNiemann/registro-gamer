@@ -1045,3 +1045,23 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   Final Fight, Mortal Kombat, X68000 SSF2/MDX...): de 651 problemas para 0.
 - Regressões: arcade 0/49, Mega Drive 0/47, OPN 0, OPL 0 (sintético e as 40 reais), PSX 0/29, SNES 0/34, Saturn 0/37.
   Lote real do Mega Drive: de 234 para 222.
+
+## NES: 2A03 (VGM e NSF) (2026-12-22)
+- Testes (tools/testes/ida-e-volta): `cmpnes.js` imita o APU (envelope, sweep, contadores, DPCM) a partir das escritas e
+  confere volume, altura, timbre e sample de cada canal a cada 5 ms; `rodar-nes-reais.sh` para o lote; `nsffull.js` faz o
+  caminho do NSF (rg-rip -> VGM -> .fur). O DPCM é lido quando o tempo anda, porque o Furnace grava a troca de banco
+  depois do disparo, no mesmo instante. Driver acima de 200 Hz acusa diferença que é só da grade de 5 ms (hopeless).
+- Leitor (vgm-timbres.js, fmt-import.js):
+  - canais ligados no começo (vários VGMs não escrevem o $4015): 82 músicas não abriam.
+  - sequenciador de quadros do 2A03 no tempo certo (quartos e meios, sweep, contador linear e de duração).
+  - `nesGrid`: acha a velocidade e a fase reais do driver (60,0988 Hz e não 60); NSF com velocidade própria usa a do
+    cabeçalho (70, 224, 400 Hz).
+  - período exato na tabela de altura; ruído com troca de taxa/modo no meio da nota; envelope do próprio chip vira 15xx/16xx.
+  - DPCM com os bytes originais e a taxa na nota; o bloco que vem depois do disparo no mesmo instante é lido antes (a 1ª
+    batida saía muda); no NSF, sample que cobre parte de outro por troca de banco é reenviado.
+- Conversor (vgm-fur.js): volume exato (macro arredonda para cima, pico na coluna); fim de nota do triângulo; NSF segue
+  as mesmas regras exatas do VGM; no NES o período do loop automático é o que tem mais ataques no quadro exato (sobrava
+  ou faltava 1 quadro) e a volta é conferida quadro a quadro.
+- Resultado nos 634 VGMs do acervo: não abrem 82 -> 1; sem diferença 26 -> 586; problemas 194195 -> 480; tempo diferente
+  23,9% -> 0,08%.
+- Regressão: 55 músicas de outros chips nos dois modos, .fur idêntico byte a byte (110/110).

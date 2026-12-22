@@ -18,7 +18,11 @@ YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000)
 - Sintético: 0 diferenças em 44 a 60, 120 e 250 Hz, nos dois chips.
 - 35 músicas reais (Street Fighter II, Final Fight, Mortal Kombat, X68000…): de 651 problemas para 0.
 
-Próxima família: **NES** (2A03 e expansões), escolhida em 2026-12-21.
+**NES (2A03) ficou pronto em 2026-12-22**, com os 634 VGMs do acervo:
+- Antes: 82 nem abriam, 26 sem diferença, 23,9% do tempo diferente em média.
+- Agora: 1 não abre, 586 sem nenhuma diferença, 0,08% em média.
+
+Próxima: **Mega Drive, músicas reais** (os 222 problemas do lote real; pedido do Luciano).
 
 ### Formatos novos na importação (2026-12-16)
 - [x] GYM (Mega Drive, também GYMX e GYMX comprimido) e DRO (DOSBox, v0/v1/v2): viram VGM. Testados (DRO do AdPlug; GYM feito de um VGM do acervo).
@@ -39,15 +43,20 @@ Próxima família: **NES** (2A03 e expansões), escolhida em 2026-12-21.
 | OPN e AY | YM2203, YM2608, YM2610, YM2610B, AY-3-8910 | 0 (AY 0/12) | 35/35/35 |
 | OPL | YM2413 (OPLL), YM3812 (OPL2), YMF262 (OPL3) | 0 | as 40 reais sem diferença |
 | OPM com OKI | YM2151 + OKIM6295 / OKIM6258 | 0/44 | 35 reais: 651 → 0 |
+| NES | 2A03 (VGM e NSF) | não foi feito | 634 reais: 586 sem diferença; NSF: 15 arquivos quase todos em 0 |
 
 ### Pendências dessas famílias
 - Mega Drive, lote real: ainda 222 problemas.
 - Thunder Force IV: 7 problemas. O driver roda a ~51 Hz fora da grade; a 120 Hz some, mas piora outras músicas.
 - Splash Wave (YM2151): +1,9 dB. Ficou como limite do tracker (fase de 1 ms entre canais).
 - Modo "Para editar": avaliar com músicas reais.
+- NES: PCM direto pelo $4011 não é importado (Battletoads "Title"/"Level Complete", "20 Pause Beat"); sweep do hardware
+  anda a 120 Hz e o tracker a 60 (jingles curtos); limite de 255 instrumentos ("36 Ending (OST Edit)"); sequenciador de
+  5 passos não é imitado; falta o projeto sintético e conferir a exportação para NSF.
 
 ### Famílias que ainda não passaram pela ida e volta completa (candidatas para a próxima)
-- **NES**: 2A03 e expansões VRC6, VRC7, N163, MMC5, FDS e Sunsoft 5B. Exporta NSF, mas falta o teste de ida e volta.
+- **Expansões do NES**: VRC6, VRC7, N163, MMC5, FDS e Sunsoft 5B. Importam; o VGM do Furnace não leva todas, então a
+  comparação tem de ser pelo NSF exportado.
 - **Game Boy**: GBS / VGM DMG.
 - **SN76489 sozinho**: Master System, Game Gear.
 - **PC Engine**: HuC6280 (HES).

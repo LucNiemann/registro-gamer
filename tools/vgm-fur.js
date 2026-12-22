@@ -64,8 +64,8 @@
     ay8930:{ ins: 'psg', it: 7, nOff: 48, vmax: 31, vol: dbV(31, 0.75) },
     gb:    { ins: 'psg', it: 2, nOff: 48, vmax: 15, vol: linV(15) },
     gbW:   { ins: 'psg', it: 2, nOff: 60, vmax: 15, vol: linV(15) },
-    nes:   { ins: 'psg', it: 34, nOff: 36, vmax: 15, vol: linV(15) },
-    nesT:  { ins: 'psg', it: 34, nOff: 48, vmax: 15, vol: linV(15) },
+    nes:   { ins: 'psg', it: 34, nOff: 36, vmax: 15, vol: linV(15), nes: 1, early: 1 },
+    nesT:  { ins: 'psg', it: 34, nOff: 48, vmax: 15, vol: linV(15), nes: 2, early: 1 },
     pce:   { ins: 'psg', it: 5, nOff: 36, vmax: 31, vol: dbV(31, 1.5) },
     scc:   { ins: 'psg', it: 18, nOff: 36, vmax: 15, vol: linV(15) },
     vsu:   { ins: 'psg', it: 16, nOff: 48, vmax: 15, vol: linV(15) },
@@ -95,6 +95,8 @@
   };
   // canais de sample: tipo de instrumento do chip, volume máximo e se o chip toca numa taxa fixa (o sample é refeito nessa taxa)
   function pcmFam(it, vmax, opt) { opt = opt || {}; return { ins: 'smp', it: it, nOff: opt.nOff || 48, vmax: vmax, vol: opt.noVol ? function () { return -1; } : opt.db ? dbV(vmax, opt.db) : linV(vmax), fixed: opt.fixed || 0, pan: opt.pan ? (opt.pan === 'lr' ? 'lr' : opt.pan === 'fm' ? 'fm' : 'pcm') : null, psx: !!opt.psx, raw20: !!opt.raw20, lowNote: !!opt.lowNote }; }
+  // RG: DPCM do NES: o sample vai nos bytes originais e a nota é a taxa do chip (C-4 = taxa 0 ... D#5 = taxa F)
+  FAM.nesD = pcmFam(4, 15); FAM.nesD.dpcm = 1;
   // canal 2 do WonderSwan: onda ou PCM (modo voz), conforme o timbre da nota
   FAM.ws2 = { ins: 'psg', it: 22, nOff: 36, vmax: 15, vol: linV(15), alt: pcmFam(4, 15, { nOff: 48 }) };
 
@@ -196,7 +198,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       case 'AY8930': return { id: 0x9a, name: 'AY8930', ch: chans(seq(3, 'PSG', 'S', 'ay8930')), at: function (l) { var m = /SSG ([ABC])/.exec(l); return m ? 'ABC'.indexOf(m[1]) : null; } };
       case 'Game Boy': return { id: 0x04, name: 'Game Boy', ch: chans([['Pulse 1', 'S1', 'gb'], ['Pulse 2', 'S2', 'gb'], ['Wave', 'WA', 'gbW'], ['Noise', 'NO', 'gb']]),
         at: function (l) { return /Ruído/.test(l) ? 3 : /Onda/.test(l) ? 2 : numOf(l) - 1; } };
-      case 'NES APU': return { id: 0x06, name: 'NES', ch: chans([['Pulse 1', 'S1', 'nes'], ['Pulse 2', 'S2', 'nes'], ['Triangle', 'TR', 'nesT'], ['Noise', 'NO', 'nes'], ['DPCM', 'DMC', pcmFam(4, 15)]]),
+      case 'NES APU': return { id: 0x06, name: 'NES', ch: chans([['Pulse 1', 'S1', 'nes'], ['Pulse 2', 'S2', 'nes'], ['Triangle', 'TR', 'nesT'], ['Noise', 'NO', 'nes'], ['DPCM', 'DMC', 'nesD']]), flags: Math.abs(ckOf('nes') - 1662607) < 5000 ? 'clockSel=1' : '',
         at: function (l) { return /DPCM/.test(l) ? 4 : /Ruído/.test(l) ? 3 : /Tri/.test(l) ? 2 : numOf(l) - 1; } };
       case 'VRC6': return { id: 0x88, name: 'VRC6', ch: chans([['Pulse 1', 'V1', 'vrc6'], ['Pulse 2', 'V2', 'vrc6'], ['Saw', 'VS', 'vrc6S']]), at: function (l) { return /Serra/.test(l) ? 2 : numOf(l) - 1; } };
       case 'N163': {
@@ -388,8 +390,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     if (!mac.length) return;
     w.tag('MA'); var a = w.n; w.s(0); w.s(8);
     mac.forEach(function (m) {
-      var big = m[2] === 2;
-      w.c(m[0]); w.c(m[1].length); w.c(255); w.c(255); w.c(0); w.c(big ? 0x80 : 0); w.c(0); w.c(1);
+      var big = m[2] === 2, sg = m[2] === 1;   // (1: 8 bits com sinal)
+      w.c(m[0]); w.c(m[1].length); w.c(255); w.c(255); w.c(0); w.c(big ? 0x80 : sg ? 0x40 : 0); w.c(0); w.c(1);
       m[1].forEach(function (v) { if (big) w.s(v); else w.c(v); });
     });
     w.c(255);
@@ -484,7 +486,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       var vols = envRs(t.env || [1]).slice(0, 255).map(function (v) { return t.chipKind === 'sn' ? snVol(v) : t.chipKind === 'ay' ? Math.max(0, Math.min(15, 15 - Math.round(dB(v) / 1.5))) : Math.max(0, Math.min(vmax, Math.round(v * vmax))); });
       while (vols.length > 1 && vols[vols.length - 1] === vols[vols.length - 2]) vols.pop();
       var mac = [];
-      if (!(vols.length === 1 && vols[0] === vmax)) mac.push([0, vols]);
+      if (x.hw) mac.push([14, [1]]);   // NES com envelope de hardware: sem macro de volume; o recomeço de fase faz o Furnace religar o envelope
+      else if (!(vols.length === 1 && vols[0] === vmax)) mac.push([0, vols]);
       if (t.wave === 'pulse' && (t.chipKind === 'nes' || t.chipKind === 'gb' || t.chipKind === 'ay8930' || t.chipKind === 'vrc6')) {
         var a89 = t.chipKind === 'ay8930', v6 = t.chipKind === 'vrc6';  // AY8930: largura do pulso de 0 a 8 vai no macro EX1 do Furnace; VRC6: 0 a 7
         var d = envRs(t.duty || []).slice(0, 255).map(function (v) { return v < 0 ? (a89 ? 4 : v6 ? 7 : 2) : (a89 ? Math.min(8, v) : v6 ? v & 7 : v & 3); });
@@ -494,6 +497,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       // SN76489: o macro "duty" é o modo inteiro do ruído (bit 0 = branco, bit 1 = usa a frequência do canal 3); sem o
       // bit 1 o macro desfazia o 20 1x da nota (ruído na frequência do canal 3 virava taxa fixa)
       if (t.wave === 'noise' && (t.chipKind === 'sn' || t.chipKind === 'nes')) mac.push([2, [(t.nmode === 'periodic' ? (t.chipKind === 'sn' ? 0 : 1) : (t.chipKind === 'sn' ? 1 : 0)) | (t.chipKind === 'sn' && t.c3 ? 2 : 0)]]);
+      // RG: ruído do NES: taxa (arpejo) e modo que mudam durante a batida
+      if (t.wave === 'noise' && t.chipKind === 'nes') { if (t.na) mac.push([1, envRs(t.na).slice(0, 255), 1]); if (t.nmm) mac[mac.length - (t.na ? 2 : 1)][1] = envRs(t.nmm).slice(0, 255); }
       if (x.wave != null && type !== 17) mac.push([3, [x.wave]]);
       if (type === 20) mac.push([3, [t.wave === 'noise' ? (t.nmode === 'periodic' ? 2 : 0) : 5]]); // POKEY: 5 = tom puro
       if (type === 7) mac.push([3, [t.wave === 'noise' ? 2 : 1]]);                                    // AY8930: 1 = tom, 2 = ruído
@@ -509,7 +514,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
   function sampleBlock(w, s) {
     var at = w.block('SMP2');
     w.str(s.name);
-    var n = s.brr ? Math.floor(s.brr.length / 9) * 16 : s.raw ? s.raw.length * 2 : s.data.length;
+    var n = s.brr ? Math.floor(s.brr.length / 9) * 16 : s.raw ? s.raw.length * (s.rawK === 1 ? 8 : 2) : s.data.length;
     // RG: o módulo sai na versão 228, e o Furnace liga para ela a "taxa central antiga" (C-4 = 8363 Hz em vez de 8372):
     // sem compensar, todo sample tocava 1,86 cent agudo (medido no SPC do Torchkas: +1,6 a +2,1 cents em todas as vozes)
     w.i(n); w.i(Math.round(s.rate)); w.i(Math.round((s.c4 || s.rate) * 8363 / 8372));
@@ -903,6 +908,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       }
     }
     var spt = 44100 / hz;
+    // (NSF passa pelas mesmas regras do VGM: as escritas são as do chip, sem perda; antes ia pelas do SPC/PSF)
+    var fmtV = !res.format || res.format === 'VGM' || /^NSFE?$/.test(res.format);
     envScale = res.envHz ? hz / res.envHz : 1; if (Math.abs(envScale - 1) < 0.01) envScale = 1;
     var pcmData = (typeof RGVGM !== 'undefined' && RGVGM.pcmData) ? RGVGM.pcmData : function () { return null; };
     var pcmBrr = (typeof RGVGM !== 'undefined' && RGVGM.pcmBrr) ? RGVGM.pcmBrr : function () { return null; };
@@ -964,7 +971,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     per.forEach(function (l) { l.sort(function (a, b) { return a.f - b.f; }); });
     // RG: nota de duração zero (KEY ON e OFF no mesmo instante, como a inicialização dos canais no Comix Zone) não soa: sai
     // (antes, com o OFF indo para a linha seguinte, virava uma nota de 1 quadro audível)
-    if (!res.format || res.format === 'VGM') per.forEach(function (l, ch) {
+    if (fmtV) per.forEach(function (l, ch) {
       for (var i = 0; i + 1 < l.length; i++) {
         var a0 = l[i]; if (a0.e.k !== 'on') continue;
         var j = i + 1; while (j < l.length && l[j].e.k !== 'on' && l[j].e.k !== 'off' && l[j].e.k !== 'hit' && l[j].e.t - a0.e.t < 88) j++;
@@ -973,7 +980,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     });
     // RG: ajuste de parâmetro (FM) menos de meio quadro depois do ataque vai na linha da nota (Thunder Force IV zera o FMS
     // 4 ms depois do KEY ON; com a hora da última escrita do quadro ele caía na linha seguinte)
-    if (!res.format || res.format === 'VGM') per.forEach(function (l) {
+    if (fmtV) per.forEach(function (l) {
       var onX = null;
       l.forEach(function (x) {
         if (x.e.k === 'on' || x.e.k === 'hit') onX = x;
@@ -984,7 +991,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // RG: OFF e o ataque seguinte com mais de meio quadro entre eles que o arredondamento juntou no mesmo quadro (o driver
     // escreve no meio do quadro): a pausa sumiria (Gauntlet IV, PSG). Adianta o OFF 1 quadro se o anterior está livre
     // de notas do canal; senão atrasa o ataque (e o que vem junto com ele naquele quadro)
-    if ((!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_NOGAPFIX)) per.forEach(function (l) {   // só VGM (SPC/PSF já validados de ouvido)
+    if ((fmtV) && !(typeof self !== 'undefined' && self.RG_NOGAPFIX)) per.forEach(function (l) {   // só VGM (SPC/PSF já validados de ouvido)
       for (var i = 0; i + 1 < l.length; i++) {
         var a1 = l[i], b1 = l[i + 1];
         if (a1.e.k !== 'off' || a1.e.auto || (b1.e.k !== 'on' && b1.e.k !== 'hit') || a1.f !== b1.f) continue;
@@ -1036,6 +1043,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       return addSample('p' + t.pcmId + ':' + (fam.fixed || 0), function () {
         var d = pcmData(t.pcmId); if (!d || !d.length) return null;
         var rate = t.rate, loop = t.loop;
+        if (fam.dpcm) { var rd = pcmRaw(t.pcmId); if (rd && rd.k === 1) return { data: d, raw: rd.b, rawK: 1, rate: rate, c4: rate, loop: loop, name: 'DPCM ' + (smpList.length + 1) }; }
         // RG: ADPCM-A/B com os bytes originais (o Furnace usa direto); o ADPCM-A toca na taxa fixa do chip, que é a mesma
         var raw = (fam.it === 37 || fam.it === 38 || fam.it === 35 || fam.it === 36) ? pcmRaw(t.pcmId) : null;
         if (raw && raw.k !== (fam.it === 37 ? 5 : fam.it === 38 ? 6 : 10)) raw = null;
@@ -1091,7 +1099,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
           // voz tocando o gerador de ruído do SNES (NON): ruído ligado (bit 0 do especial) e a frequência dele no macro duty
           if (t.env[4]) envMac.push([2, [t.env[5] || 0], 0]);
         }
-        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', it: fam.it, smp: si2, mac: envMac, sn: snEnv } }); }
+        if (insBy[key] == null) { insBy[key] = insList.length; insList.push({ t: t, name: nameFor(t.base == null ? tr('Bateria', 'Drum') : 'Sample', t), x: { kind: 'smp', dpcm: !!(fam.dpcm && smpList[si2].rawK === 1), it: fam.dpcm && smpList[si2].rawK === 1 ? 34 : fam.it, smp: si2, mac: envMac, sn: snEnv } }); }
         return insBy[key];
       }
       if (fam.ins === 'rhythm') {
@@ -1113,12 +1121,12 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       // PSG
       if (t.type !== 'psg') return null;
       var wi = t.wave === 'wave' && !fam.lynx ? waveIdx(t) : null;
-      key = 'g' + fam.it + '|' + t.wave + '|' + t.nmode + (t.c3 ? ':c3' : '') + '|' + (wi == null ? '' : wi) + '|' + (t.mk && fam.lynx ? t.mk.duty + ':' + t.mk.lfsr : '') + '|' + (t.env || []).map(function (v) { return Math.round(v * fam.vmax); }).join(',') + '|' + (t.duty || []).join(',');
+      key = 'g' + fam.it + '|' + t.wave + '|' + t.nmode + (t.c3 ? ':c3' : '') + (t.na ? ':na' + t.na.join(',') : '') + (t.nmm ? ':nm' + t.nmm.join('') : '') + '|' + (wi == null ? '' : wi) + '|' + (t.mk && fam.lynx ? t.mk.duty + ':' + t.mk.lfsr : '') + '|' + (fam.nes && fixBlk === 'hw' ? 'hw' : (t.env || []).map(function (v) { return Math.round(v * fam.vmax); }).join(',')) + '|' + (t.duty || []).join(',');
       if (insBy[key] == null) {
         insBy[key] = insList.length;
         // Lynx: o som vem do LFSR (realimentação no macro de duty, valor inicial no EX1), não de uma wavetable
         var lx = fam.lynx && t.mk ? [[2, [t.mk.duty], 2], [5, [t.mk.lfsr], 2]] : null;
-        insList.push({ t: t, name: nameFor(t.wave === 'noise' ? tr('Ruído', 'Noise') : t.wave === 'wave' ? tr('Onda', 'Wave') : 'PSG', t), x: { it: fam.it, wave: lx ? null : wi, vmax: fam.vmax, mac: lx } });
+        insList.push({ t: t, name: nameFor(t.wave === 'noise' ? tr('Ruído', 'Noise') : t.wave === 'wave' ? tr('Onda', 'Wave') : 'PSG', t), x: { it: fam.it, wave: lx ? null : wi, vmax: fam.vmax, mac: lx, hw: !!(fam.nes && fixBlk === 'hw') } });
       }
       return insBy[key];
     }
@@ -1152,7 +1160,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     for (c = 0; c < L.chans; c++) { var curTb = null, curFix = 0; per[c].forEach(function (x) {
       var e = x.e;
       if (e.k === 'hit') x.ins = hitIns(e.id);
-      else if (e.k === 'on' || e.k === 'swap') { x.fixBlk = oplFixBlk(c, e); x.ins = insFor(e.tb, L.fam[c], c, x.fixBlk); curTb = e.tb; curFix = x.fixBlk; }
+      else if (e.k === 'on' || e.k === 'swap') { x.fixBlk = oplFixBlk(c, e); x.hw = !!(e.hw && L.fam[c].nes && opts.rowMode !== 'editar'); x.ins = insFor(e.tb, L.fam[c], c, x.hw ? 'hw' : x.fixBlk); curTb = e.tb; curFix = x.fixBlk; }
       else if (e.k === 'pitch' && curTb && e.fn != null && oplSysOf[c] && !oplBlkOk(c, e, curFix)) {
         var nf = oplFixBlk(c, e);
         x.e = Object.assign({}, e, { k: 'swap', tb: curTb }); x.fixBlk = nf; x.ins = insFor(curTb, L.fam[c], c, nf); curFix = nf;
@@ -1281,6 +1289,23 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       // notas escorregam até 2 quadros de uma volta para a outra e o loop nunca era achado)
       var lp1 = detectLoop(per, nF0, hz, opts.dbgLoop, false), lp2 = detectLoop(per, nF0, hz, opts.dbgLoop, true);
       autoLoop = !lp1 ? lp2 : (lp2 && lp2.end < lp1.end - hz) ? lp2 : lp1;   // a de ±2 só se termina bem antes
+      // RG: NES: confere a volta quadro a quadro (nota e volume de cada canal) no que foi gravado depois dela; se mais de
+      // 3% não bate, não é loop (Heroes of the Lance: a música seguia diferente e era cortada aos 28 s)
+      if (autoLoop && L.fam.some(function (f) { return f && f.nes; })) {
+        // a busca aceita ±1 quadro e empata períodos vizinhos: fica o que tem mais ataques exatamente no lugar
+        var onS = {}, melhorP = 0, melhorN = -1, P0 = autoLoop.end - autoLoop.start;
+        per.forEach(function (l, ch) { l.forEach(function (x) { if (x.e.k === 'on' || x.e.k === 'hit') onS[ch + '|' + x.f] = 1; }); });
+        [0, -1, 1, -2, 2].forEach(function (dP) { var n9 = 0; per.forEach(function (l, ch) { l.forEach(function (x) { if ((x.e.k === 'on' || x.e.k === 'hit') && x.f >= autoLoop.start && onS[ch + '|' + (x.f + P0 + dP)]) n9++; }); }); if (n9 > melhorN) { melhorN = n9; melhorP = P0 + dP; } });
+        autoLoop.end = autoLoop.start + melhorP;
+        var ruim = 0, visto = 0, vo = autoLoop.end - autoLoop.start, ate = Math.min(nF0, autoLoop.end + vo);
+        if (ate - autoLoop.end > 2 * hz) per.forEach(function (l) {
+          var N9 = new Float64Array(ate + 2).fill(-1), f9 = 0, cur9 = -1;
+          l.forEach(function (x) { while (f9 < x.f && f9 < ate) N9[f9++] = cur9; var k9 = x.e.k; if (k9 === 'on') cur9 = x.e.noise ? 200 + (x.e.noise.r || 0) : Math.round(x.e.n); else if (k9 === 'hit') cur9 = 300; else if (k9 === 'pitch') { if (cur9 >= 0 && cur9 < 200) cur9 = Math.round(x.e.n); } else if (k9 === 'off') cur9 = -1; });
+          while (f9 < ate) N9[f9++] = cur9;
+          for (var g9 = autoLoop.end; g9 < ate; g9++) { visto++; var z9 = N9[g9]; if (N9[g9 - vo] !== z9 && N9[g9 - vo - 1] !== z9 && N9[g9 - vo + 1] !== z9 && N9[g9 - vo - 2] !== z9 && N9[g9 - vo + 2] !== z9) ruim++; }
+        });
+        if (visto && ruim > visto * 0.03) autoLoop = null;
+      }
     }
     var totalF = Math.ceil((res.totalSamples || 0) / spt);
     per.forEach(function (l) { if (l.length) totalF = Math.max(totalF, l[l.length - 1].f + 1); });
@@ -1315,7 +1340,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         var last = -1, cc = 0;
         l.forEach(function (f) { var r = rowOf(f + ld, G).r; if (r === last) cc++; last = r; });
         cc -= base1[ci]; if (cc < 0) cc = 0;
-        if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_NOGAPS)) gaps[ci].forEach(function (g) { if (rowOf(g[0] + ld, G).r === rowOf(g[1] + ld, G).r) cc++; });
+        if (rowMode === 'fiel' && (fmtV) && !(typeof self !== 'undefined' && self.RG_NOGAPS)) gaps[ci].forEach(function (g) { if (rowOf(g[0] + ld, G).r === rowOf(g[1] + ld, G).r) cc++; });
         col += cc; if (l.length >= 20) worst = Math.max(worst, cc / l.length);
       });
       return worst > 0.01 ? 1e9 : col;
@@ -1348,7 +1373,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // (só canais de sample: altura e volume vêm direto dos registradores da voz; nos de FM/PSG o volume passa por macros
     // e envelopes do instrumento, e testando com o libvgm linhas menores pioraram alguns)
     // VGM no modo fiel: FM (altura e volume, que agora vão direto do registrador) e PSG (altura) também contam
-    var contVGM = opts.rowMode !== 'editar' && (!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_VGMCONT20);
+    var contVGM = opts.rowMode !== 'editar' && (fmtV) && !(typeof self !== 'undefined' && self.RG_VGMCONT20);
     var cont = per.map(function (l, ch) {
       var o = { pitch: [], vol: [] }, Fc = L.fam[ch]; if (!Fc) return o;
       var useP = Fc.ins === 'smp' || (contVGM && (Fc.ins === 'fm' || Fc.ins === 'opl' || Fc.ins === 'psg')), useV = Fc.ins === 'smp' || (contVGM && (Fc.ins === 'fm' || Fc.ins === 'opl'));   // (RG: OPL/OPLL também; faltavam)
@@ -1358,19 +1383,20 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       if (!useP && !useV && !useVp) return o;
       l.forEach(function (x) {
         if (x.e.k === 'on') { f0 = x.f; Lm = x.e.tb && x.e.tb.env ? x.e.tb.env.length * envR : 1e9; }
-        if ((x.e.k === 'pitch' && !x.e.rel && useP) || (x.e.k === 'vol' && (useV || (useVp && x.f - f0 >= Lm)))) o[x.e.k].push(x.f);
+        if ((x.e.k === 'pitch' && !x.e.rel && useP) || (x.e.k === 'vol' && (useV || (useVp && x.f - f0 >= Lm)))) o[x.e.k].push(Fc.nes ? Math.max(0, x.f - Fc.early) : x.f);
       }); return o;
     });   /* altura na soltura (PSX) não decide a linha */
     var nCont = 0; cont.forEach(function (o) { nCont += o.pitch.length + o.vol.length; });
     var contLim = 0, cont1 = 0;
-    var contAll = opts.rowMode !== 'editar' && (!res.format || res.format === 'VGM') && !(typeof self !== 'undefined' && self.RG_VGMCONT20);
+    var contAll = opts.rowMode !== 'editar' && (fmtV) && !(typeof self !== 'undefined' && self.RG_VGMCONT20);
+    var temNes = opts.rowMode !== 'editar' && L.fam.some(function (f) { return f && f.nes; });   // (NES: toda mudança no quadro certo)
     function contLoss(Rr, p) {
       if (nCont < 200 && !contAll) return 0;   // (RG: VGM no modo fiel conta sempre: Doom Title Screen, música curta, perdia a curva da altura)
       var ld = (Rr - p % Rr) % Rr, lost = 0;
       cont.forEach(function (o) {
         // (RG: no modo fiel também conta a mudança que cai longe do começo da linha: ela vale no começo, adiantada — mais de
         // 18 ms já se ouve; Mortal Kombat "Shang Tsung" ia em linhas de 16 tiques com o volume 100 ms antes)
-        ['pitch', 'vol'].forEach(function (k) { var last = -1; o[k].forEach(function (f) { var r = Math.floor((f + ld) / Rr); if (r === last) lost++; else if (contAll && ((f + ld) % Rr) / hz > 0.018) lost++; last = r; }); });
+        ['pitch', 'vol'].forEach(function (k) { var last = -1; o[k].forEach(function (f) { var r = Math.floor((f + ld) / Rr); if (r === last) lost++; else if (contAll && ((f + ld) % Rr) / hz > (temNes ? 0.001 : 0.018)) lost++; last = r; }); });
       });
       return lost;
     }
@@ -1386,7 +1412,9 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     if (rowMode === 'editar' && nCont >= 200) contLim = cont1 + Math.max(20, nCont * 0.3);
     // VGM no modo fiel: no máximo 2% das mudanças contínuas perdidas (com 20% o deslize rápido do Mortal Kombat saía em
     // degraus de 3 quadros, até 2,7 semitons fora). SPC/PSF ficam como estavam (validados de ouvido)
-    if (rowMode === 'fiel' && (!res.format || res.format === 'VGM') && nCont > 0 && !(typeof self !== 'undefined' && self.RG_VGMCONT20)) { if (nCont < 200) cont1 = contLoss(Rb, 0); contLim = cont1 + (nCont >= 200 || !contAll ? Math.max(5, nCont * 0.02) : 0); if (typeof self !== 'undefined' && self.RG_VGMCONT0) contLim = 0; }   // (RG: música curta: nenhuma perda — Mortal Kombat "Shang Tsung", 3 s, ia em linhas de 16 tiques)
+    if (rowMode === 'fiel' && (fmtV) && nCont > 0 && !(typeof self !== 'undefined' && self.RG_VGMCONT20)) { if (nCont < 200) cont1 = contLoss(Rb, 0); contLim = cont1 + (nCont >= 200 || !contAll ? Math.max(5, nCont * 0.02) : 0); if (typeof self !== 'undefined' && self.RG_VGMCONT0) contLim = 0; }   // (RG: música curta: nenhuma perda — Mortal Kombat "Shang Tsung", 3 s, ia em linhas de 16 tiques)
+    // NES no modo fiel: nenhuma mudança perdida (o driver escreve altura e volume a cada quadro)
+    if (rowMode === 'fiel' && temNes && (fmtV)) contLim = Math.min(contLim, cont1);
     var maxCand = rowMode === 'editar' ? Math.max(16, Math.min(64, Math.round(hz * 0.08))) : 16;
     if (opts.dbgF) per[opts.dbgF[0]].forEach(function (x) { if (x.f >= opts.dbgF[1] && x.f <= opts.dbgF[2]) console.log('ev', x.f, x.e.k, x.e.n != null ? x.e.n.toFixed(2) : '', x.e.auto ? 'auto' : ''); });
     var R = opts.rowFrames || 0, phase = 0, G;
@@ -1445,7 +1473,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
             // RG: entre as fases quase empatadas (a tolerância de 1 quadro deixa 3 vizinhas com a mesma conta), a que tem mais
             // notas exatamente no começo da linha: senão tudo saía com atraso ED05 (ida e volta do arcade, modo para editar)
             var bex = -1;
-            if (!res.format || res.format === 'VGM') for (var ph2 = 0; ph2 < P; ph2++) { if (scs[ph2] < bsc * 0.95) continue; var ex = 0; Gq.st.forEach(function (o) { ex += h[(ph2 + o) % P]; }); if (ex > bex) { bex = ex; bph = ph2; } }
+            if (fmtV) for (var ph2 = 0; ph2 < P; ph2++) { if (scs[ph2] < bsc * 0.95) continue; var ex = 0; Gq.st.forEach(function (o) { ex += h[(ph2 + o) % P]; }); if (ex > bex) { bex = ex; bph = ph2; } }
             var Rq = P / n;
             if (opts.dbgRows > 1 && bsc >= allOn.length * 0.3) console.log('  grade', P, n, Rq.toFixed(3), (bsc / allOn.length).toFixed(3));
             if (bsc >= allOn.length * 0.9 && (!best || Rq > best.R + 0.25 || (Math.abs(Rq - best.R) <= 0.25 && bsc > best.sc))) best = { R: Rq, P: P, n: n, sc: bsc, ph: bph };
@@ -1620,13 +1648,13 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // Razão relógio/divisor do sistema: YM2203 3579545/16, YM2608 e YM2610 8 MHz/32, AY 1789772,5/8. A nota e o E5 dão
     // o período original exato (ida e volta do YM2203 e do YM2608: as notas agudas saíam com o período 1 abaixo)
     var ayTabs = {};
-    function ayTab(R) {
-      if (ayTabs[R]) return ayTabs[R];
+    function ayTab(R, mx) {
+      var ky = mx ? R + ':' + mx : R; if (ayTabs[ky]) return ayTabs[ky];
       var sh = 0, i, p = [], d = [];
-      while (sh < 14) { if (Math.round(R / (27.5 * Math.pow(2, ((sh - 4) * 12 + 3) / 12))) <= 0xfff) break; sh++; }
+      while (sh < 14) { if (Math.round(R / (27.5 * Math.pow(2, ((sh - 4) * 12 + 3) / 12))) <= (mx || 0xfff)) break; sh++; }
       for (i = 0; i <= 12; i++) p.push(Math.round(R / (27.5 * Math.pow(2, (i + (sh - 5) * 12 + 3) / 12))));
       for (i = 0; i < 12; i++) d.push(p[i + 1] - p[i]);
-      return (ayTabs[R] = { p: p, d: d, sh: sh });
+      return (ayTabs[ky] = { p: p, d: d, sh: sh });
     }
     var AY_R = { 0x8d: 3579545 / 16, 0xb6: 3579545 / 16, 0x8e: 8000000 / 32, 0xb7: 8000000 / 32, 0xa5: 8000000 / 32, 0xa6: 8000000 / 32, 0x9e: 8000000 / 32, 0xde: 8000000 / 32, 0x80: 1789772.5 / 8 }, ayR = 0;
     function ayGet(T, off) {
@@ -1711,6 +1739,17 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         }
         return baE < 1e6 ? ba : q;   // (sem período exato possível: fica a conta normal)
       }
+      // RG: NES: período exato (a tabela do Furnace vai até 800h e o chip recebe o valor menos 1); no triângulo o tom sai
+      // uma oitava abaixo do período
+      if (nesR && !st.snFixed && isFinite(n) && !(typeof self !== 'undefined' && self.RG_NOPTAB)) {
+        var Tn = ayTab(nesR, 0x800), wantN = Math.round(nesR / (F.nes * 440 * Math.pow(2, (n - 69) / 12))), bn = q, bnE = 1e9, qn0 = q.b * 128 + q.f;
+        for (var bb5 = q.b - 1; bb5 <= q.b + 1; bb5++) for (var ff5 = -127; ff5 <= 127; ff5++) {
+          var Pn = ayGet(Tn, ((bb5 + st.nOff) << 7) + ff5); if (Pn < 0) continue;
+          var er5 = Math.abs(Pn - wantN) * 1e6 + Math.abs(bb5 * 128 + ff5 - qn0);
+          if (er5 < bnE) { bnE = er5; bn = { b: bb5, f: ff5 }; }
+        }
+        return bnE < 1e9 ? bn : q;
+      }
       // RG: SegaPCM: delta de 8 bits tirado da mesma tabela do Furnace (freq, divisor 32768, máximo FFh, relógio 4 MHz):
       // a nota e o E5 que dão o delta original (no modo para editar; no fiel o 20xx já leva o delta cru)
       if (F.raw20 && snesC4 && isFinite(n) && !(typeof self !== 'undefined' && self.RG_NOPTAB)) {
@@ -1730,7 +1769,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       }
       return best;
     };
-    var snesC4Real = 0;
+    var snesC4Real = 0, nesR = 0;
     for (c = 0; c < L.chans; c++) {
       fineScale = L.fam[c] === FAM.opm ? 0.5 : 1;
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
@@ -1740,6 +1779,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       oplOn = F.ins === 'opl' ? chOpl[c] : null;
       if (fmOn) { var fc = chFm[c] || { ck: 315000000 / 88 * 15 / 7, fb: 9437184, pre: 144 }; fmCk = fc.ck; fmFb = fc.fb; fmPre = fc.pre; }
       ayR = F === FAM.ay ? (chAyR[c] || AY_R[chSys[c]] || 0) : 0;
+      nesR = F.nes ? (Math.abs((res.clocks && res.clocks.nes || 0) - 1662607) < 5000 ? 1662607 : 1789772.727) / 16 : 0;
       var isAY = F === FAM.ay || F === FAM.ay8930;
       // no Furnace o PSG (SN76489) soa 2 oitavas acima do FM para a mesma nota escrita (convenção herdada do DefleMask):
       // escreve 2 oitavas abaixo para soar na altura original
@@ -1752,7 +1792,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         var P = pos(F.early && x.f > 0 ? x.f - 1 : x.f);
         if (P.r > lastRow) return;
         var l = rows.get(P.r); if (!l) rows.set(P.r, l = []);
-        l.push({ e: x.e, d: P.d, ins: x.ins, f: x.f, fixBlk: x.fixBlk });
+        l.push({ e: x.e, d: P.d, ins: x.ins, f: x.f, fixBlk: x.fixBlk, hw: x.hw });
       });
       var keys = Array.from(rows.keys()).sort(function (a, b) { return a - b; });
       var carry = { pitch: null, vol: null };
@@ -1819,6 +1859,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
                 // sample "bateria" tocado fora da altura natural: vira nota com a altura certa (C-4 = altura natural)
                 if (drum && tb && tb.type === 'pcm' && !G.fixed && G.ins !== 'rhythm' && e.dn != null && Math.abs(e.dn) > 0.01) { drum = false; n = 60 + e.dn; }
                 vol = G.vol(e.v);
+                if (G.dpcm && e.dmc != null && insList[ins] && insList[ins].x.dpcm) { drum = false; n = 60 + e.dmc; }
               } else if (e.noise && isSN) {
                 var nm = (e.noise.r === 3 ? 0x10 : 0) | (e.noise.m === 'white' ? 1 : 0);
                 if (nm !== st.noise) { cl.fx[0x20] = nm; st.noise = nm; }
@@ -1828,6 +1869,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
                 n = 60;   // bateria do modo ritmo do OPL/OPLL: cada peça tem o seu canal
               } else if (e.noise && F.c64) {
                 n = midiOfHz(e.noise.f || 440);   // ruído do SID: a altura é a frequência da voz
+              } else if (e.noise && F.nes) {
+                n = 75 - (e.noise.r & 15); fixedNoise = true;   // ruído do NES: taxa = 15 - (nota & 15); a taxa sai exata
               } else if (e.noise && F.lynx) {
                 n = midiOfHz(e.noise.f || 440);   // Lynx: a "nota" é o relógio do LFSR
               } else if (e.noise) {
@@ -1849,6 +1892,12 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
                 // PSG: o envelope (macro) já começa no nível do 1º quadro; o volume da nota é o pico
                 var e0 = isEnv && tb && tb.env && tb.env.length ? tb.env[0] : 1;
                 vol = isEnv ? F.vol(e0 > 0.01 ? Math.min(1, e.v / e0) : e.v) : F.vol(e.v);
+                if (F.nes && e.pk) vol = e.pk;
+                if (F.nes === 1) {   // modo do envelope (15xx) e contador de duração (16xx) da nota
+                  st.nhw = !!x.hw; var nmd = x.hw ? e.hw.m : 3, nln = x.hw ? e.hw.l : 31; if (x.hw) vol = e.hw.p;
+                  if ((st.nmd == null ? 3 : st.nmd) !== nmd) { cl.fx[0x15] = nmd; st.nmd = nmd; }
+                  if ((st.nln == null ? 31 : st.nln) !== nln) { cl.fx[0x16] = nln; st.nln = nln; }
+                }
               }
             }
             st.snFixed = fixedNoise;
@@ -1900,12 +1949,14 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
             // no PSG o envelope do timbre (macro de volume) já faz essas mudanças durante a nota; depois do último passo
             // do macro o volume volta a valer pela coluna, relativo a esse último passo (o macro guarda até 90 passos: a
             // 250 Hz são só 0,36 s e o resto da queda se perdia; ida e volta do Mega Drive, coluna de volume F a 0)
+            if (st.nhw && st.playing) return;   // NES: o envelope é do chip
             var vRel = e.v;
             if (isEnv && st.playing) {
               if (!st.envLen || x.f == null || x.f - st.onF < st.envLen) return;
               vRel = st.envLast > 0.001 ? Math.min(1, e.v / st.envLast) : e.v;
             }
             var v2 = (st.G || F).vol(vRel); if (v2 < 0) return;
+            if (F.nes && isEnv && st.playing) { var ln = Math.round(st.envLast * 15); if (ln > 0) v2 = Math.min(15, Math.ceil(Math.round(e.v * 15) * 15 / ln - 1e-9)); }
             // volume gravado junto com o ataque (menos de 2 ms depois: World Series grava o TL logo após o KEY ON) é o volume
             // da própria nota (antes ia para a linha seguinte e a nota começava no volume antigo)
             if (seenOn && !hasVol && !isEnv && st.onT != null && e.t - st.onT < 88 && e.t >= st.onT) { if (v2 !== st.vol) { cl.vol = v2; st.vol = v2; } hasVol = true; return; }

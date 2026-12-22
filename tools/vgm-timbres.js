@@ -96,15 +96,22 @@ var RGVGM = (function () {
     var start = false;
     if (audible) {
       if (this.trig) start = true;
+      // RG: NES: triângulo já soando e regravado no mesmo período não é ataque (muitos jogos regravam o canal a cada quadro)
+      if (start && w.ck === 'nes' && w.k === 'tri' && this.rec && this.prevVol > 0.001 && this.prevFreq === f) start = false;
+      else if (start) start = true;
       else if (!this.rec) start = true;
       else if (this.prevVol <= 0.001) start = true;
       else if (v - this.prevVol > 0.25) start = true;
       else if (this.prevFreq > 0 && f > 0 && Math.abs(Math.log2(f / this.prevFreq)) > 0.045 && this.rec.v.length >= Math.max(4, Math.round(4 * 735 / FRAME)) && w.k !== 'noise') start = true;   // 4/60 s em qualquer tique (a 250 Hz eram 16 ms e o arpejo virava notas)
     }
-    this.trig = false;
+    // RG: NES com o envelope do próprio chip (reg 0 sem o bit 4): a volta do envelope em laço não é nota nova, e a nota guarda
+    // modo, período e duração para o conversor usar o envelope de hardware (a queda anda a 240 Hz, 4 passos por quadro)
+    if (w && w.hw && this.rec && this.rec.hw && w.hw.k === this.rec.hw.k && !this.trig) start = false;
+    if (this.rec && !start && audible && this.rec.hw && !(w.hw && w.hw.k === this.rec.hw.k)) this.rec.hw = null;
+    var tg = this.trig; this.trig = false;
     if (start) {
       this.finish();
-      this.rec = { w: w, v: [], d: [], note: w.k === 'noise' ? (w.nrate || 0) : midiOf(f) };
+      this.rec = { w: w, hw: tg && w.hw || null /* (só se o envelope recomeçou aqui) */, v: [], d: [], note: w.k === 'noise' ? (w.nrate || 0) : midiOf(f) };
     }
     if (this.REC) {
       // notas para o MIDI: início, fim, afinação e volume a cada quadro
@@ -119,18 +126,25 @@ var RGVGM = (function () {
         if (this.mOn) R.push({ c: this.id, t: ft, k: 'off' });
         var ev = { c: this.id, t: ft, k: 'on', n: w.k === 'noise' ? 0 : midiOf(f), v: v, pan: 64 };
         if (w.k === 'noise') ev.noise = { ck: w.ck, r: w.nrate || 0, m: w.nmode, f: w.tf || 0 };
+        // NES, triângulo: a nota acabou na segunda metade do quadro (contador linear). Se a pausa até a próxima é maior que um
+        // quadro, o fim vai para o quadro seguinte (mais perto do original); pausa de um quadro só fica como está
+        if (this.offMeio) { if (ft - this.offMeio.t > FRAME * 1.5) { if (this.offN != null && Math.abs(this.offN - this.offA) > 0.008) R.push({ c: this.id, t: this.offMeio.t, k: 'pitch', n: this.offN }); this.offMeio.t += Math.round(FRAME); this.owner.ooo = true; } else if (ft - FRAME - this.offT < FRAME * 0.4) { this.offMeio.t = ft; this.owner.ooo = true; } this.offMeio = null; }   // (pausa de menos de meio quadro: notas emendadas)
         R.push(ev); this.rec.evOn = ev;
         this.mOn = true; this.mNote = ev.n; this.mV = v;
       } else if (this.mOn) {
-        if (v <= 0.001) { R.push({ c: this.id, t: ft, k: 'off' }); this.mOn = false; }
+        if (v <= 0.001) { var evF = { c: this.id, t: ft, k: 'off' }; R.push(evF); this.mOn = false; this.offMeio = this.meio ? evF : null; this.offT = this.meioT || 0; this.offN = f > 0 ? midiOf(f) : null; this.offA = this.mNote; }
         else {
-          if (w && w.k !== 'noise' && f > 0) { var nn = midiOf(f); if (Math.abs(nn - this.mNote) > 0.02) { R.push({ c: this.id, t: ft, k: 'pitch', n: nn }); this.mNote = nn; } }
+          if (w && w.k !== 'noise' && f > 0) { var nn = midiOf(f); if (Math.abs(nn - this.mNote) > (w.ck === 'nes' ? 0.008 : 0.02)) { R.push({ c: this.id, t: ft, k: 'pitch', n: nn }); this.mNote = nn; } }
           if (Math.abs(v - this.mV) > 0.01 || (v > 0 && this.mV > 0 && Math.abs(Math.log(v / this.mV)) > 0.05)) { R.push({ c: this.id, t: ft, k: 'vol', v: v }); this.mV = v; }   // passos pequenos no volume baixo (log)
         }
       }
     }
     if (this.rec) {
-      if (this.rec.v.length < 240) { this.rec.v.push(v); this.rec.d.push(w ? (w.duty == null ? -1 : w.duty) : -1); }
+      if (this.rec.v.length < 240) {
+        this.rec.v.push(v); this.rec.d.push(w ? (w.duty == null ? -1 : w.duty) : -1);
+        // RG: ruído do NES: a taxa e o modo mudam no meio da batida (tambores com queda): viram macros do instrumento
+        if (w && w.k === 'noise' && w.ck === 'nes') { var RN = this.rec; if (!RN.nr) { RN.nr = []; RN.nm = []; } var iN = RN.nr.length; RN.nr.push(v > 0.001 || !iN ? w.nrate : RN.nr[iN - 1]); RN.nm.push(v > 0.001 || !iN ? (w.nmode === 'periodic' ? 1 : 0) : RN.nm[iN - 1]); }
+      }
       if (v <= 0.001 && this.rec.v.length > 1) { var z = 0, a = this.rec.v; for (var i = a.length - 1; i >= 0 && a[i] <= 0.001; i--) z++; if (z > 12) this.finish(); }
     }
     this.prevVol = v; this.prevFreq = f;
@@ -161,16 +175,32 @@ var RGVGM = (function () {
     // volume da música (dinâmica) não muda o timbre: normaliza o pico para 1
     var pk = 0; v.forEach(function (x) { if (x > pk) pk = x; });
     if (pk <= 0.001) return;
+    var w = r.w, nr = r.nr, nm = r.nm;
+    if (w.ck === 'nes') {
+      // RG: NES: o Furnace faz volume = piso(coluna x macro / 15). Com a coluna no pico da nota e o macro arredondado para
+      // cima, a conta devolve o volume original exato em todos os passos (antes metade dos degraus saía 1 abaixo)
+      var pi = Math.max(1, Math.round(pk * 15)); if (r.evOn) { r.evOn.pk = pi; if (r.hw && !(nr && nr.some(function (x) { return x !== nr[0]; }))) r.evOn.hw = r.hw; }   // (taxa do ruído mudando: o Furnace religaria o envelope a cada passo)
+      v = v.map(function (x) { return Math.min(15, Math.ceil(Math.round(x * 15) * 15 / pi - 1e-9)) / 15; });
+      while (v.length > 1 && v[v.length - 1] <= 0.001 && v[v.length - 2] <= 0.001) { v.pop(); d.pop(); }
+      while (v.length > 1 && v[v.length - 1] === v[v.length - 2] && d[d.length - 1] === d[d.length - 2] && !(nr && (nr[v.length - 1] !== nr[v.length - 2] || nm[v.length - 1] !== nm[v.length - 2]))) { v.pop(); d.pop(); }
+      if (w.k === 'tri') while (v.length > 1 && v[v.length - 1] <= 0.001) { v.pop(); d.pop(); }   // (quem termina a nota é o OFF, no tempo certo)
+      if (w.k === 'tri') while (v.length > 1 && v[v.length - 1] === v[v.length - 2]) { v.pop(); d.pop(); }
+      if (nr) { nr = nr.slice(0, v.length); nm = nm.slice(0, v.length); }
+    } else {
     v = v.map(function (x) { return x / pk; });
     while (v.length > 1 && v[v.length - 1] <= 0.001 && v[v.length - 2] <= 0.001) { v.pop(); d.pop(); }
     while (v.length > 1 && q(v[v.length - 1]) === q(v[v.length - 2]) && d[d.length - 1] === d[d.length - 2]) { v.pop(); d.pop(); }
     if (v.length > 90) { v.length = 90; d.length = 90; }
-    var w = r.w;
+    }
+    // (macro da taxa do ruído: diferença para a da nota; só quando muda)
+    var na = null, nmm = null;
+    if (nr && nr.some(function (x) { return x !== nr[0]; })) na = nr.map(function (x) { return nr[0] - x; });
+    if (nm && nm.some(function (x) { return x !== nm[0]; })) nmm = nm;
     var key = ch.chip + '|' + w.k + '|' + (w.k === 'wave' ? w.tbl.join('') : '') + '|' + (w.nmode || '') + (w.c3 ? ':c3' : '') + '|' + (w.mk ? w.mk.duty + ':' + w.mk.lfsr + '|' : '') + (w.sd ? w.sd.ad + ':' + w.sd.sr + ':' + w.sd.wf + ':' + w.sd.ring + w.sd.sync + '|' : '') +
-      v.map(w.ck === 'ay' ? qAy : q).join(',') + '|' + d.join(',');
+      v.map(w.ck === 'ay' ? qAy : q).join(',') + '|' + d.join(',') + (na ? '|na' + na.join(',') : '') + (nmm ? '|nm' + nmm.join('') : '');
     var env = v.map(function (x) { return Math.round(x * 1000) / 1000; });
     return this.add(key, function () {
-      return { type: 'psg', wave: w.k, chipKind: w.ck, tbl: w.tbl || null, nmode: w.nmode || '', c3: !!w.c3, env: env, duty: d, raw: w.raw || null, rmax: w.rmax || 15, mk: w.mk || null, np: w.np || null, sd: w.sd || null };
+      return { type: 'psg', wave: w.k, chipKind: w.ck, tbl: w.tbl || null, nmode: w.nmode || '', c3: !!w.c3, env: env, duty: d, raw: w.raw || null, rmax: w.rmax || 15, mk: w.mk || null, np: w.np || null, sd: w.sd || null, na: na || undefined, nmm: nmm || undefined };
     }, ch.label, r.note, ch.chip);
   };
 
@@ -869,24 +899,39 @@ var RGVGM = (function () {
     var LEN = [10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30];
     var NNOISE = [4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068];
     if (clk.nes) {
-      nes = { clock: clk.nes, r: new Uint8Array(32), en: 0, ch: [], env: [], len: [0, 0, 0, 0], lin: 0, linReload: false };
+      // (os canais começam ligados: o Legacy of the Wizard nunca escreve em $4015 e saía "sem notas")
+      nes = { clock: clk.nes, r: new Uint8Array(32), en: 15, ch: [], env: [], len: [0, 0, 0, 0], lin: 0, linReload: false, per: [0, 0], sw: [{ r: false, d: 0 }, { r: false, d: 0 }], q: 0,
+        qs: Math.abs(clk.nes - 1662607) < 5000 ? 220.5 : 183.75, tq: Math.abs(clk.nes - 1662607) < 5000 ? 220.5 : 183.75 };
       ['Pulso 1', 'Pulso 2', 'Triângulo', 'Ruído NES'].forEach(function (l) { var pc = new PSGChan(col, l, 'NES APU', REC); mchan(pc.id, pc.chip, l, /Ruído/.test(l) ? 'noise' : 'psg'); nes.ch.push(pc); chans.push(pc); });
-      for (var k = 0; k < 4; k++) nes.env.push({ v: 15, acc: 0 });
+      for (var k = 0; k < 4; k++) nes.env.push({ v: 0, d: 0, s: false });
     }
     // DMC: samples de 1 bit (delta) lidos da memória do NES (bloco de dados 0xC2 do VGM)
     var DMC_RATE = [428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54];
     var nesRam = null, dmcCh = null, dmcUntil = 0;
+    function nesBloco(b, p, bsz) { if (!nesRam) nesRam = new Uint8Array(0x10000); var na = b[p + 7] | (b[p + 8] << 8); nesRam.set(b.subarray(p + 9, p + 7 + bsz).subarray(0, 0x10000 - na), na); }
+    // muitos VGMs trazem os bytes do sample logo DEPOIS da escrita que o dispara, no mesmo instante (o chip só os lê
+    // conforme toca): sem olhar à frente, a 1ª batida saía muda ou com o sample anterior
+    function nesBlocoDepois(b, p) {
+      for (var q = 0; q < 12; q++) {
+        if (b[p] === 0x67) { var z = u32(b, p + 3) & 0x7FFFFFFF; if (b[p + 2] === 0xC2 && z > 2) nesBloco(b, p, z); p += 7 + z; }
+        else if (b[p] === 0xB4 && b[p + 1] !== 0x15) p += 3;
+        else break;
+      }
+    }
     function dmcStart() {
       if (!nesRam) return;
       var st = 0xC000 + nes.r[0x12] * 64, len = nes.r[0x13] * 16 + 1, lvl = nes.r[0x11] & 127, loop = !!(nes.r[0x10] & 0x40);
       var rate = nes.clock / DMC_RATE[nes.r[0x10] & 15];
       if (!dmcCh) dmcCh = pcmChanSet('NES APU', 1, 'DPCM')[0];
-      var s = pcmSample('NES APU', st + ':' + len + ':' + (nes.r[0x10] & 0x4F), function () {
+      // RG: os bytes originais (o Furnace usa direto como DPCM: refazer a partir do som decodificado mudava o sample); a
+      // identidade é o conteúdo (o jogo pode trocar o banco de memória no mesmo endereço) e a taxa vai na nota
+      var raw = new Uint8Array(len), hh = 5381; for (var ri = 0; ri < len; ri++) { var ra = st + ri; if (ra > 0xFFFF) ra -= 0x8000; raw[ri] = nesRam[ra]; hh = ((hh * 33) ^ raw[ri]) >>> 0; }
+      var s = pcmSample('NES APU', len + ':' + hh + ':' + (nes.r[0x10] & 0x40), function () {
         var out = new Float32Array(len * 8), v = lvl, o = 0;
-        for (var i = 0; i < len; i++) { var by = nesRam[(st + i) & 0xFFFF]; for (var k = 0; k < 8; k++) { if ((by >> k) & 1) { if (v <= 125) v += 2; } else if (v >= 2) v -= 2; out[o++] = (v - 64) / 64; } }
-        return { data: out, loop: loop ? 0 : -1 };
+        for (var i = 0; i < len; i++) { var by = raw[i]; for (var k = 0; k < 8; k++) { if ((by >> k) & 1) { if (v <= 125) v += 2; } else if (v >= 2) v -= 2; out[o++] = (v - 64) / 64; } }
+        return { data: out, loop: loop ? 0 : -1, raw: raw, rawK: 1 };
       }, rate);
-      dmcCh.keyOn(s, rate, 1);
+      dmcCh.keyOn(s, rate, 1); if (s && dmcCh.lastEv) dmcCh.lastEv.dmc = nes.r[0x10] & 15;
       dmcUntil = loop ? 1e15 : t + len * 8 / rate * 44100;
     }
     // ── canal extra do Famicom Disk System (FDS): onda desenhada de 64 passos (6 bits) com envelope de volume ──
@@ -921,54 +966,68 @@ var RGVGM = (function () {
       var tbl = []; for (var i = 0; i < 32; i++) tbl.push(Math.round((fds.w[i * 2] + fds.w[i * 2 + 1]) / 2 * 15 / 63));
       pc.wave = { k: 'wave', ck: 'fds', tbl: tbl, duty: null, raw: Array.prototype.slice.call(fds.w), rmax: 63 };
     }
+    // RG: o APU anda no tempo certo (contador de quadro a 240 Hz, zerado pelo $4017): envelope, contador de duração, contador
+    // linear e o sweep de hardware, que antes não existia aqui (deslizes por hardware saíam como nota parada)
+    function nesHw(c, b0) { var r0 = nes.r[b0]; if (r0 & 0x10) return null; var m = (r0 >> 4) & 2, l = m ? 1 : nes.r[b0 + 3] >> 3; return { m: m, p: r0 & 15, l: l, k: m + ':' + (r0 & 15) + ':' + l + ':' + (c < 2 ? nes.per[c] >> 8 : '') }; }
+    function nesAlvo(c) { var s = nes.r[c * 4 + 1], ch = nes.per[c] >> (s & 7); return (s & 8) ? nes.per[c] - ch - (c === 0 ? 1 : 0) : nes.per[c] + ch; }
+    function nesQuarto() {
+      for (var c = 0; c < 4; c++) { if (c === 2) continue; var e = nes.env[c], r0 = nes.r[c * 4]; if (e.s) { e.s = false; e.v = 15; e.d = r0 & 15; } else if (e.d-- <= 0) { e.d = r0 & 15; if (e.v) e.v--; else if (r0 & 0x20) e.v = 15; } }
+      if (nes.linReload) nes.lin = nes.r[8] & 127; else if (nes.lin > 0 && !--nes.lin) nes.linT = nes.tq;
+      if (!(nes.r[8] & 0x80)) nes.linReload = false;
+    }
+    function nesMeio() {
+      for (var c = 0; c < 4; c++) if (!(c === 2 ? nes.r[8] & 0x80 : nes.r[c * 4] & 0x20) && nes.len[c] > 0) nes.len[c]--;
+      for (c = 0; c < 2; c++) {
+        var s = nes.r[c * 4 + 1], w = nes.sw[c];
+        if (w.d === 0 && (s & 0x80) && (s & 7) && nes.per[c] >= 8 && nesAlvo(c) <= 0x7FF) nes.per[c] = Math.max(0, nesAlvo(c));
+        if (w.d === 0 || w.r) { w.d = (s >> 4) & 7; w.r = false; } else w.d--;
+      }
+    }
+    // meio do quadro: envelope, duração e contador linear do hardware mudam até 4 vezes por quadro. No fim do quadro uma batida
+    // curta já tinha sumido (e a nota se perdia); o valor do meio é o que melhor representa o quadro
+    function nesFoto() { nes.em = [0, 1, 2, 3].map(function (c) { return { v: c === 2 ? 0 : nes.env[c].s ? 15 : nes.env[c].v, l: nes.len[c] > 0, t: nes.lin > 0 || (nes.linReload && (nes.r[8] & 127) > 0) }; }); }
+    function nesAnda(T, fimQ) { var mid = fimQ - FRAME * 0.5; if (!nes.em && T >= mid) { nesAnda0(mid); nesFoto(); } nesAnda0(T); }
+    function nesAnda0(T) { while (nes.tq <= T) { nesQuarto(); if (nes.q & 1) nesMeio(); nes.q = (nes.q + 1) & 3; nes.tq += nes.qs; } }
     function nesWrite(a, d) {
       if (a >= 0x20) { fdsWrite(a, d); return; }
       if (a > 0x17) return;
+      nesAnda(t, nextFrame);
       if (a === 0x15) { if (!(d & 0x10)) { if (dmcCh) dmcCh.keyOff(); dmcUntil = 0; } else if (t >= dmcUntil) { nes.r[0x15] = d; dmcStart(); } }
       nes.r[a] = d;
       var ch = a >> 2;
-      if (a === 0x15) { nes.en = d; for (var i = 0; i < 4; i++) if (!(d & (1 << i))) nes.len[i] = 0; return; }
+      if (a === 0x15) { if (nes.em) nes.em = [null, null, null, null]; nes.en = d; for (var i = 0; i < 4; i++) if (!(d & (1 << i))) nes.len[i] = 0; return; }
+      if (a === 0x17) { nes.q = 0; nes.tq = t + nes.qs; if (d & 0x80) { nesQuarto(); nesMeio(); } return; }
+      if (a < 8) { if ((a & 3) === 1) nes.sw[ch].r = true; else if ((a & 3) === 2) nes.per[ch] = (nes.per[ch] & 0x700) | d; else if ((a & 3) === 3) nes.per[ch] = (nes.per[ch] & 0xFF) | ((d & 7) << 8); }
       if (ch < 4 && (a & 3) === 3) {
+        if (nes.em) nes.em[ch] = null;   // religado depois do meio: vale o estado do fim
         if (nes.en & (1 << ch)) nes.len[ch] = LEN[d >> 3];
-        nes.env[ch].v = 15; nes.env[ch].acc = 0;
-        if (ch === 2) nes.linReload = true;
+        if (ch === 2) nes.linReload = true; else nes.env[ch].s = true;
         nes.ch[ch].trig = true;
       }
     }
     function nesFrame() {
-      // 4 "quartos de quadro" (240 Hz) e 2 "meios" (120 Hz) por quadro de 60 Hz
-      for (var c = 0; c < 4; c++) {
-        if (c === 2) continue;
-        var base = c * 4, r0 = nes.r[base], e = nes.env[c];
-        if (!(r0 & 0x10)) {
-          e.acc += 4;
-          var per = (r0 & 15) + 1;
-          while (e.acc >= per) { e.acc -= per; if (e.v > 0) e.v--; else if (r0 & 0x20) e.v = 15; }
-        }
-        if (!(r0 & 0x20) && nes.len[c] > 0) nes.len[c] = Math.max(0, nes.len[c] - 2);
-      }
-      var r8 = nes.r[8];
-      if (nes.linReload) { nes.lin = r8 & 127; } else if (nes.lin > 0) nes.lin = Math.max(0, nes.lin - 4);
-      if (!(r8 & 0x80)) nes.linReload = false;
-      if (!(r8 & 0x80) && nes.len[2] > 0) nes.len[2] = Math.max(0, nes.len[2] - 2);
+      nesAnda(col.ft, col.ft);
+      // (envelope religado ou contador linear recarregado que ainda não chegou ao próximo quarto de quadro: já vale)
+      var c;
       for (c = 0; c < 4; c++) {
-        var pc = nes.ch[c], b0 = c * 4, on = (nes.en & (1 << c)) && nes.len[c] > 0;
+        var pc = nes.ch[c], b0 = c * 4, em = c !== 2 && nes.em && nes.em[c], on = (nes.en & (1 << c)) && (em ? em.l : nes.len[c] > 0);
         if (c < 2) {
-          var t = nes.r[b0 + 2] | ((nes.r[b0 + 3] & 7) << 8);
-          var vv = (nes.r[b0] & 0x10) ? (nes.r[b0] & 15) : nes.env[c].v;
-          pc.vol = (on && t >= 8) ? vv / 15 : 0; pc.freq = nes.clock / (16 * (t + 1));
-          pc.wave = { k: 'pulse', ck: 'nes', duty: nes.r[b0] >> 6 };
+          var t = nes.per[c];
+          var vv = (nes.r[b0] & 0x10) ? (nes.r[b0] & 15) : em ? em.v : nes.env[c].s ? 15 : nes.env[c].v;
+          pc.vol = (on && t >= 8 && ((nes.r[b0 + 1] & 8) || nesAlvo(c) <= 0x7FF)) ? vv / 15 : 0; pc.freq = nes.clock / (16 * (t + 1));
+          pc.wave = { k: 'pulse', ck: 'nes', duty: nes.r[b0] >> 6, hw: nesHw(c, b0) }; if (pc.wave.hw && on && pc.vol === 0 && (nes.r[b0] & 0x20) && t >= 8) pc.vol = 1 / 15;
         } else if (c === 2) {
           var tt = nes.r[10] | ((nes.r[11] & 7) << 8);
-          pc.vol = (on && nes.lin > 0 && tt >= 2) ? 1 : 0; pc.freq = nes.clock / (32 * (tt + 1));
-          pc.wave = { k: 'tri', ck: 'nes', duty: null };
+          pc.vol = (on && (nes.lin > 0 || (nes.linReload && (nes.r[8] & 127))) && tt >= 2) ? 1 : 0; pc.freq = nes.clock / (32 * (tt + 1));
+          pc.wave = { k: 'tri', ck: 'nes', duty: null }; pc.meioT = nes.linT || 0; pc.meio = !!(nes.em && nes.em[2] && nes.em[2].t && nes.em[2].l && (nes.en & 4) && tt >= 2);
         } else {
-          var nv = (nes.r[12] & 0x10) ? (nes.r[12] & 15) : nes.env[3].v;
+          var nv = (nes.r[12] & 0x10) ? (nes.r[12] & 15) : em ? em.v : nes.env[3].s ? 15 : nes.env[3].v;
           pc.vol = on ? nv / 15 : 0;
-          pc.wave = { k: 'noise', ck: 'nes', nmode: (nes.r[14] & 0x80) ? 'periodic' : 'white', nrate: nes.r[14] & 15 };
+          pc.wave = { k: 'noise', ck: 'nes', nmode: (nes.r[14] & 0x80) ? 'periodic' : 'white', nrate: nes.r[14] & 15, hw: nesHw(3, 12) }; if (pc.wave.hw && on && pc.vol === 0 && (nes.r[12] & 0x20)) pc.vol = 1 / 15;
           pc.freq = nes.clock / NNOISE[nes.r[14] & 15];
         }
       }
+      nes.em = null;
     }
 
     // ── Game Boy (DMG) ──
@@ -3316,7 +3375,7 @@ var RGVGM = (function () {
     // RG: VGM gravado numa grade própria (os do PC-98 vêm a 100/s): todas as escritas caem em múltiplos de 1/100 s e o
     // tique de 1/60 misturava as notas do SSG (na grade de 60) com as do FM (na de 100): nenhuma taxa encaixava e as notas
     // saíam até 18 ms fora. Lê na grade do arquivo (o conversor usa a mesma)
-    var GRIDO = FRAME === 735 && !(opts && opts.frame60) && !(typeof self !== 'undefined' && self.RG_NOGRID) ? writeGrid(b, hdrLen) : null, GRID = GRIDO ? GRIDO.F : 0;
+    var GRIDO = FRAME === 735 && !(opts && opts.frame60) && !(typeof self !== 'undefined' && self.RG_NOGRID) ? (clk.nes && nesGrid(b, hdrLen, opts && opts.nesHz)) || writeGrid(b, hdrLen) : null, GRID = GRIDO ? GRIDO.F : 0;
     if (GRID) FRAME = GRID;
     // RG: fase do tique do jogo. O driver escreve tudo de um tique em rajada, mas a rajada nem sempre começa na fronteira
     // de 1/60 s do VGM: no Sonic 1 ela começa 0,6 ms antes, e a fronteira cortava o tique ao meio (o volume do 2º quadro do
@@ -3528,7 +3587,7 @@ var RGVGM = (function () {
         if (c === 0x58 || c === 0x59) { aa = b[p + 1]; if (fm.ym2610) { if (c === 0x58 && aa >= 0x10 && aa < 0x20) y10b.write(aa - 0x10, b[p + 2]); else if (c === 0x59 && aa < 0x30) y10aWrite(aa, b[p + 2]); if (c === 0x58 && aa < 0x10) { ssg.ym2610.r[aa] = b[p + 2]; if (aa === 13) ssg.ym2610.envW = (ssg.ym2610.envW || 0) + 1; } else if (aa >= 0x20) opnWrite(fm.ym2610, c - 0x58, aa, b[p + 2]); } p += 3; continue; }
         if (c === 0xA0) { aa = b[p + 1]; if (aa & 0x80) { if (ay2) ayW(ay2, aa, b[p + 2]); } else if (ay) ayW(ay, aa, b[p + 2]); p += 3; continue; }
         if (c === 0xB3) { aa = b[p + 1]; if (gb && !(aa & 0x80)) gbWrite(aa & 0x7F, b[p + 2]); p += 3; continue; }
-        if (c === 0xB4) { aa = b[p + 1]; if (nes && !(aa & 0x80)) nesWrite(aa & 0x7F, b[p + 2]); p += 3; continue; }
+        if (c === 0xB4) { aa = b[p + 1]; if (nes && aa === 0x15 && (b[p + 2] & 0x10)) nesBlocoDepois(b, p + 3); if (nes && !(aa & 0x80)) nesWrite(aa & 0x7F, b[p + 2]); p += 3; continue; }
         if (c === 0x61) { advance(b[p + 1] | (b[p + 2] << 8)); p += 3; continue; }
         if (c === 0x62) { advance(735); p++; continue; }
         if (c === 0x63) { advance(882); p++; continue; }
@@ -3622,7 +3681,7 @@ var RGVGM = (function () {
           if (PCM && btype === 0x00) { PCM.blocks.push({ start: pcmLen, len: bsz }); PCM.bank.push(b.subarray(p + 7, p + 7 + bsz)); pcmLen += bsz; }
           if (btype === 0x90 && bsz > 8) { var esa = u32(b, p + 11); romPut('es' + ((esa >>> 28) & 3), Math.min(u32(b, p + 7), 0x800000), esa & 0x0FFFFFFF, b.subarray(p + 15, p + 7 + bsz)); } // ES5506: 4 bancos
           else if (btype >= 0x80 && btype < 0xC0 && bsz > 8) romPut(btype, u32(b, p + 7), u32(b, p + 11), b.subarray(p + 15, p + 7 + bsz));
-          if (btype === 0xC2 && nes && bsz > 2) { if (!nesRam) nesRam = new Uint8Array(0x10000); var na = b[p + 7] | (b[p + 8] << 8); nesRam.set(b.subarray(p + 9, p + 7 + bsz).subarray(0, 0x10000 - na), na); }
+          if (btype === 0xC2 && nes && bsz > 2) nesBloco(b, p, bsz);
           if (btype === 0xE0 && bsz > 4) romPut('scsp', 0x80000, u32(b, p + 7), b.subarray(p + 11, p + 7 + bsz));
           if (btype === 0xE1 && es3 && bsz > 4) { var e3a = u32(b, p + 7); es3.ram.set(b.subarray(p + 11, p + 7 + bsz).subarray(0, Math.max(0, 0x20000 - e3a)), e3a & 0x1FFFF); }
           var rfB = btype === 0xC0 ? rf : btype === 0xC1 ? rf2 : null;
@@ -3882,6 +3941,8 @@ var RGVGM = (function () {
         if (!opts || !opts.rip) throw new Error('rip');
         var cr = FMT.ripToVGM(rk, b, opts.rip), o2 = {}; for (var ok in opts) if (ok !== 'rip') o2[ok] = opts[ok];
         o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.aica = cr.aica || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; o2.rgrom = cr.rgrom || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
+        // (NSF: velocidade própria no cabeçalho, em microssegundos: 70, 224, 400 Hz...)
+        if (rk === 'nsf' && b.length > 0x80) { var us = b[0x6E] | (b[0x6F] << 8); if (us > 1010 && Math.abs(1e6 / us - 60) > 2) o2.nesHz = 1e6 / us; }
         var rr = parse(cr.vgm, o2);
         rr.format = (opts.rip.formato || rk).toUpperCase();
         // SPC feito pelo exportador do Tracker (rótulo "Registro Gamer"): a velocidade do tique é a do timer do driver
@@ -4010,6 +4071,43 @@ var RGVGM = (function () {
     if (!top || top.f < 0.9) return null;
     var hh = Math.round(top.h * 1000) / 1000;
     return { F: 44100 / hh, ph: top.ph * 44100 / hh };
+  }
+  // RG: NES: o quadro do console é 60,0988 Hz (PAL 50,007), e muitos VGM guardam o tempo real das escritas: na grade de
+  // 60,00 a fronteira vai atravessando a rajada do jogo e uma vez a cada 10 s um passo de volume some ou dobra. Acha a taxa
+  // e a fase do próprio arquivo e põe a fronteira logo antes da rajada
+  function nesGrid(b, p, dica) {
+    var L = { 0x4F: 2, 0x50: 2, 0x61: 3, 0x62: 1, 0x63: 1, 0x68: 12, 0x90: 5, 0x91: 5, 0x92: 6, 0x93: 11, 0x94: 2, 0x95: 5 };
+    var ts = [], bs = [], t = 0, lastT = -1e9, guard = 0, end = b.length;
+    while (p < end && guard++ < 6000000) {
+      var c = b[p];
+      if (c === 0x66) break;
+      if (c === 0x67) { p += 7 + ((b[p + 3] | (b[p + 4] << 8) | (b[p + 5] << 16) | (b[p + 6] << 24)) & 0x7fffffff); continue; }
+      if (c === 0x61) { t += b[p + 1] | (b[p + 2] << 8); p += 3; continue; }
+      if (c === 0x62) { t += 735; p++; continue; }
+      if (c === 0x63) { t += 882; p++; continue; }
+      if (c >= 0x70 && c <= 0x7F) { t += (c & 15) + 1; p++; continue; }
+      if (c >= 0x80 && c <= 0x8F) { t += c & 15; p++; continue; }
+      if (c === 0xB4 && t !== lastT && b[p + 1] !== 0x11) { if (t - lastT > (dica ? 44100 / dica * 0.3 : 150)) bs.push(t); ts.push(t); lastT = t; }
+      p += L[c] || (c >= 0x30 && c <= 0x3F ? 2 : c >= 0x40 && c <= 0x5F ? 3 : c >= 0xA0 && c <= 0xBF ? 3 : c >= 0xC0 && c <= 0xDF ? 4 : c >= 0xE0 ? 5 : 1);
+    }
+    if (bs.length < 8) return dica ? { F: 44100 / dica, ph: 0 } : null;
+    function fit(a, n, h) { var cs = 0, sn = 0; for (var k = 0; k < n; k++) { var x = 2 * Math.PI * a[k] / 44100 * h; cs += Math.cos(x); sn += Math.sin(x); } return Math.sqrt(cs * cs + sn * sn) / n; }
+    var T = bs[bs.length - 1] / 44100, h, q, best = { f: 0 }, T1 = Math.min(T, 8), n1 = bs.length; while (n1 > 8 && bs[n1 - 1] / 44100 > T1) n1--;
+    // (as taxas de verdade primeiro: 60, 60,0988 e PAL; outra só se encaixar bem melhor)
+    [60, 60.0988, 50, 50.007].forEach(function (x) { q = fit(bs, bs.length, x); if (q > best.f + 0.01) best = { h: x, f: q }; });
+    if (dica) { best = { f: 0 }; for (h = dica * 0.998; h <= dica * 1.002; h += 0.03 / T) { q = fit(bs, bs.length, h); if (q > best.f) best = { h: h, f: q }; } if (best.f < 0.5) best = { h: dica, f: 1 }; }
+    else if (best.f < 0.97) {
+      var b2 = { f: 0 };
+      for (h = 48; h <= 62; h += 0.1 / T1) { q = fit(bs, n1, h); if (q > b2.f) b2 = { h: h, f: q }; }
+      if (b2.h) { var b3 = { f: 0 }, d = 0.15 / T1; for (h = b2.h - d; h <= b2.h + d; h += 0.03 / T) { q = fit(bs, bs.length, h); if (q > b3.f) b3 = { h: h, f: q }; } if (b3.f > best.f + 0.03) best = b3; }
+    }
+    if (best.f < 0.75) return null;
+    var F = 44100 / best.h, NB = 60, H = new Float64Array(NB), s0;
+    for (var i = 0; i < ts.length; i++) H[Math.floor((ts[i] % F) / F * NB) % NB]++;
+    var lim = ts.length * 0.004, bk = 0, be = -1;
+    for (s0 = 0; s0 < NB; s0++) { var k = 0; while (k < NB && H[(s0 + k) % NB] <= lim) k++; if (k > bk) { bk = k; be = (s0 + k) % NB; } }
+    if (be < 0 || bk < NB / 6) return best.h === 60 ? null : { F: F, ph: 0 };
+    return { F: F, ph: be * F / NB };
   }
   function tickPhase(b, p, FR) {
     if (FR !== 735) return 0;   // só VGM comum de 60/s (o do Furnace já escreve na fronteira do tique)
