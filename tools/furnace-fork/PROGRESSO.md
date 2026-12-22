@@ -1164,3 +1164,14 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   que não se ouve). Altura do FM: zero diferença nas duas, menos 0,5 s no FM 2 da Acid Rain (arpejo durante o 03xx).
 - Medidores: tools/testes/deflemask (nivel.py, altura.py, quadrados.py). `furnace -furout x.fur y.dmf` salva .fur pela linha de comando.
 - O player pedia rg-furnace.wasm com número de versão separado do .js, e ele não subiu na publicação anterior: agora é um só (FUR_V).
+
+## Mega Drive no "Para editar": efeitos como um músico escreveria (2026-12-22)
+- Ideia do Luciano: usar os projetos do BlueElectric05 (com o VGM exportado na época) como gabarito. Só YM2612 com ou sem SN76489 e só no
+  "Para editar"; no fiel e nos outros chips o .fur sai igual (50 e 69 músicas conferidas byte a byte).
+- `edFM` em tools/vgm-fur.js: grade escolhida pelas notas e pelo resto (OFF, volume, lado, começo de deslize); altura parcial no .fur
+  (01/02/03 andam em unidades do chip); `edEscreve` simula o Furnace linha a linha e fica com o mais barato entre manter o deslize, mudar a
+  velocidade, parar, 03xx até a nota ou nota em legato; `edVolume` (0Axy); `edTimbres` (instrumentos quase iguais viram um, com 12xx etc.).
+- `edAcerta`: a grade encosta notas no começo da linha depois do edPrepara; sem isso saía uma nota a mais (Kids in Battle, Not Much Time).
+- 84 músicas: tempo com altura fora >20 cents 1.962 -> 1.738 s, efeitos 215 mil -> 183 mil, diferenças 1.468 -> 1.337. Acid Rain: 145 -> 43
+  instrumentos, som 1,57 -> 0,75 dB por faixa; Blue Electric: 130 -> 58, 1,23 -> 0,80 dB, mesma linha do autor (3/2 tiques).
+- Ainda fracas: Fuze, Little Money Avenue e Boss Theme 1 (motores rápidos).

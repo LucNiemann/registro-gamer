@@ -7548,6 +7548,9 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // 50 Hz, 240 Hz, ou por tempo. Procura a taxa em que os ataques das notas caem em quadros inteiros
     // (ex.: Warp Room do Crash 3 roda a 50 Hz; a 60 Hz as notas tremiam até 8 ms).
     var hzPhase = 0;
+    // "Para editar" no Mega Drive (YM2612, com ou sem SN76489): altura parcial (o modo do DefleMask e dos .fur antigos) e deslizes do
+    // chip recuperados como 01xx/02xx/03xx (edPrepara/edEscreve). Molde: projetos do BlueElectric05 com o VGM exportado na época
+    var edFM = opts.rowMode === 'editar' && !opts.semDeslize && L.sys.length > 0 && L.sys.every(function (q) { return q.id === 0x83 || q.id === 0xa0 || q.id === 0x03; }) && L.sys.some(function (q) { return q.id !== 0x03; });
     if (!opts.hz && res.psfOwnHz) hz = res.psfOwnHz;
     else if (!opts.hz && res.gridHz) { hz = res.gridHz; hzPhase = res.gridPh || 0; }   // VGM numa grade própria (PC-98 a 100/s): a mesma do leitor   // PSF do exportador do Tracker: a taxa vem na etiqueta
     // (RG: até 1000 Hz: o IMF do DOS — Wolfenstein 3-D a 700 Hz — tem notas de 5 ms que a 60 Hz viravam outras)
@@ -7567,7 +7570,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // onde caem os KEY ON e os KEY OFF; só troca se essas notas curtas passam de 2%
     // (não quando o tique do cabeçalho foi usado: o VGM do Furnace a 120 Hz tem notas cortadas dentro do tique e virava 240;
     // IMF convertido com rate=700 no cabeçalho mas fora da grade ainda precisa da busca)
-    if (!opts.hz && !(res.rateHz > 60 && hz === res.rateHz) && (!res.format || res.format === 'VGM') && res.midi && res.midi.events && !(typeof self !== 'undefined' && self.RG_NOFASTHZ)) (function () {
+    if (!opts.hz && !(edFM && res.hzCerto60 && hz === 60) && !(res.rateHz > 60 && hz === res.rateHz) && (!res.format || res.format === 'VGM') && res.midi && res.midi.events && !(typeof self !== 'undefined' && self.RG_NOFASTHZ)) (function () {
       var lastOn = {}, nOn2 = 0, nShort = 0, tsA = [], lt = -1;
       res.midi.events.forEach(function (e) {
         if (e.k === 'on') { lastOn[e.c] = e.t; nOn2++; }
@@ -7956,7 +7959,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       var Fv = L.fam[ch]; if (!Fv) return;
       // RG: no modo "para editar" também o FM do OPN (Mystic Cave do Sonic 2: vibrato do driver quadro a quadro virava degraus
       // de linha de ~6 quadros); no fiel a linha é de 1 quadro e as mudanças já saem como estão
-      if (Fv.ins !== 'smp' && !(Fv === FAM.fm && opts.rowMode === 'editar' && !(typeof self !== 'undefined' && self.RG_NOFMVIB))) return;
+      if (Fv.ins !== 'smp' && !(edFM && Fv === FAM.sn) && !(Fv === FAM.fm && opts.rowMode === 'editar' && !(typeof self !== 'undefined' && self.RG_NOFMVIB))) return;
       var out = [], i = 0;
       while (i < l.length) {
         var x = l[i]; out.push(x);
@@ -8048,6 +8051,271 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       }
       per[ch] = out;
     });
+    // ── "Para editar" no Mega Drive: a curva de altura de cada nota vira os efeitos que um músico usaria ──
+    // Linha a linha, simula o Furnace (altura parcial: nota -> F-Num/bloco, 01/02 andam no F-Num a cada tique, na troca de oitava o
+    // bloco muda) e fica com o que chega mais perto da curva original gastando menos efeitos: manter o deslize, mudar a velocidade,
+    // parar, 03xx até a nota, ou nota nova em legato.
+    var edSegs = null, edPausa = false;
+    function edPrepara() {
+      edSegs = [];
+      per.forEach(function (l, ch) {
+        edSegs.push([]); if (L.fam[ch] !== FAM.fm) return;
+        var i = 0, out = [];
+        while (i < l.length) {
+          var x = l[i];
+          if (x.e.k !== 'on' || !(x.e.n > 0) || x.e.noise || !x.e.tb || x.e.tb.type !== 'fm') { out.push(x); i++; continue; }
+          var j = i + 1, ok = true, offF = null;
+          while (j < l.length && l[j].e.k !== 'on' && l[j].e.k !== 'hit') {
+            var k = l[j].e.k; if (k === 'off') { if (offF == null) offF = l[j].f; } else if (k !== 'pitch' && k !== 'vol' && k !== 'pan' && k !== 'fx') ok = false; j++;
+          }
+          if (!ok) { while (i < j) out.push(l[i++]); continue; }
+          var f1 = j < l.length ? l[j].f : (offF != null ? offF + 1 : x.f + 1), pts = [{ f: x.f, n: x.e.n }];
+          out.push(x);
+          for (var q = i + 1; q < j; q++) { if (l[q].e.k === 'pitch') { if (l[q].f <= pts[pts.length - 1].f) pts[pts.length - 1].n = l[q].e.n; else pts.push({ f: l[q].f, n: l[q].e.n }); } else out.push(l[q]); }
+          if (offF != null && f1 > offF + Math.round(hz * 0.25)) f1 = offF + Math.round(hz * 0.25);   // (soltura: um quarto de segundo basta)
+          var vp = [{ f: x.f, v: x.e.v }];
+          for (q = i + 1; q < j; q++) if (l[q].e.k === 'vol' && (offF == null || l[q].f < offF)) { if (l[q].f <= vp[vp.length - 1].f) vp[vp.length - 1].v = l[q].e.v; else vp.push({ f: l[q].f, v: l[q].e.v }); }
+          edSegs[ch].push({ f0: x.f, f1: Math.max(f1, x.f + 1), off: offF, pts: pts, vp: vp, x: x, xo: l.slice(i + 1, j).find(function (y) { return y.e.k === 'off'; }), nx: j < l.length ? l[j] : null });
+          i = j;
+        }
+        per[ch] = out;
+      });
+    }
+    // a grade pode encostar notas no começo da linha depois do edPrepara: segue a posição final
+    function edAcerta() {
+      edSegs.forEach(function (sg, ch) {
+        var em = new Map(); per[ch].forEach(function (x) { em.set(x.e, x.f); });   // (o ajuste cria itens novos, o evento é o mesmo)
+        var de = function (x) { return x && em.has(x.e) ? em.get(x.e) : null; };
+        sg.forEach(function (g) {
+          var a = de(g.x), o = de(g.xo), n = de(g.nx); if (a == null) return;
+          g.pts[0].f = Math.min(a, g.pts[0].f); g.vp[0].f = Math.min(a, g.vp[0].f);
+          g.f0 = a; if (o != null) g.off = Math.max(a, o);
+          if (n != null && (g.f1 === g.nx.f || g.f1 > n)) g.f1 = n;
+          g.f1 = Math.max(g.f1, a + 1);
+        });
+      });
+    }
+    function edEscreve() {
+      var CLK = 0; L.sys.forEach(function (q) { if (q.id !== 0x03) CLK = (q.fm && q.fm.ck) || 7670454; });
+      var XT = 32 * 9437184 / CLK, D0 = 9440540 / CLK, bot = Math.floor(440 * Math.pow(2, 0.25) * D0), top = Math.floor(880 * Math.pow(2, 0.25) * D0);
+      function hzDe(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+      var baseT = {};
+      function base(b) {
+        if (baseT[b] != null) return baseT[b];
+        var N = b + 48, bf = Math.floor(440 * Math.pow(2, (N - 57) / 12) * D0 + 1e-6), blk = Math.max(0, Math.min(7, Math.floor((N - 60) / 12)));
+        bf >>= blk; while (bf > 0 && bf < bot && blk > 0) { bf <<= 1; blk--; } while (blk < 7 && bf > top) { bf >>= 1; blk++; } if (bf > 2047) bf = 2047;
+        return (baseT[b] = bf | (blk << 11));
+      }
+      function raz(f) { return Math.round(1024 * Math.pow(2, f / 1536)); }
+      function X(s) { return ((s.b & 0x7ff) * raz(s.f) >> 10) * Math.pow(2, s.b >> 11); }   // (F-Num << bloco)
+      function anda(s) {   // um tique de deslize
+        if (s.p != null) { s.b = s.p; s.p = null; s.pp = 1; }
+        if (!s.v) return;
+        var nb, v = Math.abs(s.v), dest = s.dest != null ? base(s.dest) : (s.v > 0 ? 0x3fff : edPausa ? base(12) : 20), up = dest > s.b;
+        if (s.dest == null) up = s.v > 0;
+        if (s.dest == null && (up ? s.b >= dest : s.b <= dest)) return;
+        nb = up ? s.b + v : s.b - v; if (s.dest == null && !up && nb < dest) { s.b = dest; return; }
+        if (s.dest != null && (up ? nb >= dest : nb <= dest)) { s.b = dest; s.v = 0; s.dest = null; s.n = s.nd; return; }
+        if (nb < 0) nb = 0; if (nb > 0x3fff) nb = 0x3fff;
+        if (!s.pp) {
+          if ((nb & 0x7ff) > top && (nb & 0xf800) < 0x3800) { if (edPausa) { s.p = bot | ((nb + 0x800) & 0xf800); return; } nb = ((nb & 0x7ff) >> 1) | ((nb + 0x800) & 0xf800); }
+          if ((nb & 0x7ff) < bot && (nb & 0xf800) > 0) { if (edPausa) { s.p = (top - 1) | ((nb - 0x800) & 0xf800); return; } nb = ((nb & 0x7ff) << 1) | ((nb - 0x800) & 0xf800); }
+        }
+        s.pp = 0; s.b = nb;
+      }
+      function cp(s) { return { b: s.b, f: s.f, v: s.v, n: s.n, dest: s.dest, nd: s.nd, p: s.p, pp: s.pp }; }
+      function rowT0(r) { return Math.floor(r / G.length) * G.P + G.st[r % G.length] - lead; }
+      function canal(ch, segs, grava) {
+        var S = { b: base(60), f: 0, v: 0, n: 60, dest: null, p: null, pp: 0 }, custoT = 0, feitos = [], usadas = {};
+        segs.forEach(function (sg) {
+          var P0 = pos(sg.f0), P1 = pos(Math.max(sg.f0, sg.f1 - 1)), T = [], a = 0, i;
+          for (i = sg.f0; i < sg.f1; i++) { while (a + 1 < sg.pts.length && sg.pts[a + 1].f <= i) a++; T.push(hzDe(sg.pts[a].n) * XT); }
+          var offR = sg.off != null ? pos(sg.off).r : 1e9;
+          for (var r = P0.r; r <= Math.min(P1.r, lastRow); r++) {
+            var c0 = grid[ch].get(r), on = r === P0.r, d0 = on ? (c0 && c0.fx[0xED] || 0) : 0, t0 = on ? sg.f0 : Math.max(sg.f0, rowT0(r)), nx = rowT0(r + 1);
+            var t1 = Math.min(sg.f1, nx), t2 = Math.min(sg.f1, rowT0(r + 2)); if (t1 <= t0) continue;
+            if (!on && c0 && c0.note != null && c0.note !== 180 && c0.fx[0xEA] !== 0xFF) break;   // (linha do ataque seguinte)
+            var ouve = sg.off == null || t0 < sg.off;   // (depois do OFF vale pouco)
+            var livre = on || (ouve && r !== offR && !(c0 && c0.note != null));   // (linha com OFF ou outra coisa: só dá para mexer no deslize)
+            function erro(s, x0) {   // média dos cents nesta linha, com um peso da próxima
+              var e = 0, w = 0, mx = 0;
+              for (var t = x0; t < t2; t++) { anda(s); if (t === t1 - 1) s.fim = cp(s); var u = t - sg.f0, x9 = Math.max(1, X(s)), c = Math.abs(1200 * Math.log2(x9 / T[u]));
+                // no meio de um deslize rápido, 1 tique antes ou depois não se ouve: deixa escrever a nota redonda
+                if (c > 6 && u + 1 < T.length) {
+                  var g0 = u ? Math.log2(T[u] / T[u - 1]) * 1200 : 0, g1 = Math.log2(T[u + 1] / T[u]) * 1200;
+                  if (g0 * g1 >= 0 && Math.max(Math.abs(g0), Math.abs(g1)) > 30 && (u || Math.abs(g1) > 30)) {   // (a troca de oitava segura a altura por 1 tique)
+ if (u) c = Math.min(c, 5 + Math.abs(1200 * Math.log2(x9 / T[u - 1]))); c = Math.min(c, 5 + Math.abs(1200 * Math.log2(x9 / T[u + 1]))); if (!u) c *= 0.12; /* o 1º tique do ataque já escorregando */ }
+                } else if (c > 6 && u && u + 1 === T.length && Math.abs(Math.log2(T[u] / T[u - 1])) * 1200 > 30) c = Math.min(c, 5 + Math.abs(1200 * Math.log2(x9 / T[u - 1])));
+                c = Math.min(400, c); var q = (t < t1 ? 1 : 0.35) * (sg.off != null && t >= sg.off ? 0.15 : 1); if (T[t - sg.f0] < 30 * XT && T[t - sg.f0] < T[0] * 0.8) c *= T[t - sg.f0] < 24 * XT ? 0.04 : 0.3;   /* deslize que já caiu abaixo de 30 Hz: não se ouve a altura */ if (c < 2.5) c = 0; e += c * q; w += q; if (t < t1 && q === 1 && c > mx) mx = c; }
+              return e / Math.max(w, 1e-9) + mx * 0.15;
+            }
+            var L0 = 2.2, best = null;
+            function tenta(s, x0, efx, info) { var z = cp(s), e = erro(z, x0) + efx * L0; if (!best || e < best.e - 1e-6) best = { e: e, s: z.fim || z, i: info }; }
+            var i0 = t0 - sg.f0, vels = {};
+            function velDe(b, ini) {   // velocidades prováveis a partir de um F-Num/bloco
+              var blk = Math.pow(2, b >> 11), nT = [t1 - ini, t2 - ini, Math.min(2, t1 - ini)];
+              nT.forEach(function (m) { if (m < 1) return; var z = (T[ini - sg.f0 + m - 1] / blk / (raz(S.f) / 1024) - (b & 0x7ff)) / m; [Math.round(z), Math.floor(z), Math.ceil(z)].forEach(function (v) { if (v && Math.abs(v) <= 255) vels[v] = 1; }); });
+              for (var u in usadas) if (usadas[u] > 1) vels[u] = 1;
+              if (T.length > ini - sg.f0 + 1) { var dd = Math.round((T[ini - sg.f0 + 1] - T[ini - sg.f0]) / blk); if (dd && Math.abs(dd) <= 255) vels[dd] = 1; }
+            }
+            if (!on) {
+              tenta(S, t0, 0, { k: 'fica' });
+              if (S.v) { var z0 = cp(S); z0.v = 0; z0.dest = null; tenta(z0, t0, 1, { k: 'vel', v: 0 }); }
+              if (best.e > 1.5) {
+                velDe(S.b, t0);
+                Object.keys(vels).forEach(function (v) { v = +v; if (v === S.v && S.dest == null) return; var z = cp(S); z.v = v; z.dest = null; tenta(z, t0, 1, { k: 'vel', v: v }); });
+              }
+            }
+            if (livre && (on || best.e > 4)) {
+              vels[0] = 1; var x0s = [t0];
+              if (!on) { var mj = 0, tj = 0; for (i = t0 + 1; i < t1; i++) { var jj = Math.abs(Math.log2(T[i - sg.f0] / T[i - 1 - sg.f0])); if (jj > mj) { mj = jj; tj = i; } } if (mj * 1200 > 50) x0s.push(tj); }
+              x0s.forEach(function (x0) {
+                var T0 = T[x0 - sg.f0], nb = Math.round(69 + 12 * Math.log2(T0 / XT / 440));
+                if (on) { vels = { 0: 1 }; velDe(base(nb), x0); }
+                Object.keys(vels).forEach(function (v) {
+                  v = +v; if (!on && x0 > t0 && v) return;
+                  // a altura no 1º tique já tem um passo do deslize: a nota escrita é um passo antes
+                  var alvo = T0 - v * Math.pow(2, base(Math.ceil(69 + 12 * Math.log2(T0 / XT / 440) - 0.02)) >> 11); if (alvo < 40) return;
+                  var y = 69 + 12 * Math.log2(alvo / XT / 440), n0 = Math.round(y), ns9 = [n0];
+                  // (ataque na divisa da oitava com deslize: a nota vizinha com E5 fica no bloco certo e não perde o 1º tique)
+                  if (on && v && (base(n0) >> 11) !== (base(n0 - 1) >> 11)) ns9.push(n0 - 1); else if (on && v && (base(n0) >> 11) !== (base(n0 + 1) >> 11)) ns9.push(n0 + 1);
+                  ns9.forEach(function (n) { [0, 1].forEach(function (q) {
+                    var f = q ? Math.round((y - n) * 128) : S.f, custo = (n !== n0 ? 1 : 0) + (f !== S.f ? 1 : 0) + (v || (S.v && !v) ? 1 : 0) + (on ? 0 : 2) + (x0 > t0 ? 1 : 0);
+                    if ((q && f === S.f) || f > 127 || f < -128) return;
+                    [f].concat(f !== 0 && S.f !== 0 && q === 0 ? [0] : []).forEach(function (f2) {
+                      var z = { b: base(n), f: f2, v: v, n: n, dest: null, p: null, pp: 0 }, s1 = z, e0 = 0;
+                      if (x0 > t0) { var o = cp(S); for (var t = t0; t < x0; t++) { anda(o); e0 += Math.min(400, Math.abs(1200 * Math.log2(Math.max(1, X(o)) / T[t - sg.f0]))); } e0 /= (t1 - t0); }
+                      tenta(s1, x0, custo + (f2 !== f && f2 !== S.f ? 1 : 0) + e0 / L0, { k: 'nota', n: n, f: f2, v: v, d: x0 - t0, on: on });
+                    });
+                  }); });
+                });
+              });
+              // 03xx: desliza e para sozinho na nota de destino
+              if (!on && ouve) {
+                var Tf = T[Math.min(t2, sg.f1) - 1 - sg.f0], nd = Math.round(69 + 12 * Math.log2(Tf / XT / 440)), cf = Math.abs(1200 * Math.log2(hzDe(nd) * XT * raz(S.f) / 1024 / Tf));
+                if (cf < 12 && nd !== S.n) { Object.keys(vels).concat(['255']).forEach(function (v) { v = Math.abs(+v); if (!v) return; var z = cp(S); z.dest = nd; z.nd = nd; z.v = base(nd) > S.b ? v : -v; var z9 = cp(z), k9 = 0; while (z9.v && k9 < sg.f1 - t0) { anda(z9); k9++; } if (z9.v) return; tenta(z, t0, 1.4, { k: 'porta', n: nd, v: v }); }); }
+              }
+            }
+            custoT += best.e * (t1 - t0);
+            var I = best.i;
+            if (I.v) usadas[I.v] = (usadas[I.v] || 0) + 1;
+            if (grava && I.k !== 'fica') feitos.push({ r: r, i: I, antes: { v: S.v, f: S.f } });
+            else if (grava && on) feitos.push({ r: r, i: I, antes: { v: S.v, f: S.f } });
+            var fS = I.k === 'nota' ? I.f : S.f;
+            S = best.s; S.f = fS;
+          }
+        });
+        return { c: custoT, l: feitos };
+      }
+      var cT = [0, 0];
+      [false, true].forEach(function (pz, q) { edPausa = pz; edSegs.forEach(function (sg, ch) { if (sg.length) cT[q] += canal(ch, sg, false).c; }); });
+      edPausa = cT[1] < cT[0];
+      if (opts.dbgEd) console.log('custo sem/com pausa', cT.map(Math.round));
+      edSegs.forEach(function (sg, ch) {
+        if (!sg.length) return;
+        // o que o escritor deixou de afinação nas notas que não passaram por aqui (vibrato, troca de timbre): guarda o valor dele
+        var wf = 0, wv = new Map(), rs = Array.from(grid[ch].keys()).sort(function (a, b) { return a - b; }), dono = new Map();
+        rs.forEach(function (r) { var x = grid[ch].get(r); if (x.fx[0xE5] != null) wf = x.fx[0xE5]- 0x80; wv.set(r, wf); });
+        var res9 = canal(ch, sg, true).l; res9.forEach(function (q) { dono.set(q.r, q); });
+        var linhas = Array.from(new Set(rs.concat(res9.map(function (q) { return q.r; })))).sort(function (a, b) { return a - b; });
+        var fine = 0, leg = false, vel = 0, naMao = false;
+        linhas.forEach(function (r) {
+          var q = dono.get(r), x = grid[ch].get(r), ataque = x && x.note != null && x.note !== 180 && x.fx[0xEA] !== 0xFF;
+          if (q) {
+            x = cell(ch, r); delete x.fx[0xE5]; naMao = true; var I = q.i;
+            if (I.k === 'nota') {
+              if (I.on) { if (leg) { x.fx[0xEA] = 0; leg = false; } }
+              else { if (!leg) { x.fx[0xEA] = 0xFF; leg = true; } if (I.d) { x.fx[0xED] = I.d; x.d = I.d; } }
+              x.note = clampNote(I.n + L.fam[ch].nOff);
+              if (I.f !== fine) { x.fx[0xE5] = 0x80 + I.f; fine = I.f; }
+              if (I.v) { x.fx[I.v > 0 ? 1 : 2] = Math.abs(I.v); vel = I.v; } else if (vel) { x.fx[vel > 0 ? 1 : 2] = 0; vel = 0; }
+            } else if (I.k === 'vel') { if (I.v) { x.fx[I.v > 0 ? 1 : 2] = Math.abs(I.v); vel = I.v; } else { x.fx[vel > 0 ? 1 : 2] = 0; vel = 0; } }
+            else if (I.k === 'porta') { x.fx[3] = I.v; x.note = clampNote(I.n + L.fam[ch].nOff); vel = 0; }
+          } else {
+            if (ataque) { naMao = false; if (leg) { x.fx[0xEA] = 0; leg = false; } if (vel) { x.fx[vel > 0 ? 1 : 2] = 0; vel = 0; } }
+            if (!naMao) { delete x.fx[0xE5]; if (x.fx[0xEA] === 0xFF) leg = true; else if (x.fx[0xEA] === 0) leg = false; if (wv.get(r) !== fine && (x.note == null || x.note !== 180)) { fine = wv.get(r); x.fx[0xE5] = 0x80 + fine; } }
+            else delete x.fx[0xE5];
+          }
+          if (!Object.keys(x.fx).length && x.note == null && x.ins == null && x.vol == null) grid[ch].delete(r);
+        });
+      });
+    }
+    // volume que sobe ou desce aos poucos: 0Axy (1/4 de passo por tique) no lugar de um número por linha
+    function edVolume() {
+      edSegs.forEach(function (segs, ch) {
+        var F9 = L.fam[ch], vs = 0;
+        segs.forEach(function (sg) {
+          var r0 = pos(sg.f0).r, fim = sg.off != null ? sg.off : sg.f1, r1 = Math.min(lastRow, pos(Math.max(sg.f0, fim - 1)).r), c0 = grid[ch].get(r0); if (!c0) return;
+          var para = function () { if (vs) { c0.fx[0x0A] = 0; vs = 0; } };
+          if (sg.vp.length < 4 || c0.vol == null) return para();
+          var V = [], a = 0, t, r; for (t = sg.f0; t < fim; t++) { while (a + 1 < sg.vp.length && sg.vp[a + 1].f <= t) a++; V.push(F9.vol(sg.vp[a].v)); }
+          var t0r = function (r9) { return Math.floor(r9 / G.length) * G.P + G.st[r9 % G.length] - lead; };
+          var S = null, plano = [], efs = 0;
+          for (r = r0; r <= r1; r++) {
+            var t0 = r === r0 ? sg.f0 : t0r(r), t1 = Math.min(fim, t0r(r + 1)), t2 = Math.min(fim, t0r(r + 3)); if (t1 <= t0) continue;
+            var best = null, prova = function (v0, m, custo, info) {
+              var v = v0, e = 0, w = 0, vf = v0; for (var q = t0; q < t2; q++) { v = Math.max(0, Math.min(0x7fff, v + m * 64)); if (q === t1 - 1) vf = v; var k = q < t1 ? 1 : 0.5; e += Math.abs((v >> 8) - V[q - sg.f0]) * k; w += k; }
+              e = e / w + custo; if (!best || e < best.e - 1e-9) best = { e: e, v: vf, m: m, i: info };
+            };
+            var alvo = V[t0 - sg.f0], ds = {}, z;
+            [t1, t2].forEach(function (tt) { z = (V[tt - 1 - sg.f0] - alvo) * 4 / Math.max(1, tt - 1 - t0); [Math.floor(z), Math.round(z), Math.ceil(z)].forEach(function (m) { if (m && Math.abs(m) <= 15) ds[m] = 1; }); });
+            if (S) { prova(S.v, S.m, 0, 'fica'); if (S.m) prova(S.v, 0, 0.5, 'm'); Object.keys(ds).forEach(function (m) { if (+m !== S.m) prova(S.v, +m, 0.6, 'm'); }); }
+            var ini = alvo << 8;
+            prova(ini, 0, S ? (S.m ? 1 : 0.45) : (vs ? 0.5 : 0), 'v'); Object.keys(ds).forEach(function (m) { prova(Math.min(0x7fff, ini + 0xff), +m, (S ? 0.9 : 0.5), 'v'); prova(ini, +m, (S ? 0.9 : 0.5), 'v'); });
+            plano.push({ r: r, i: best.i, m: best.m, m0: S ? S.m : vs, vol: alvo }); if (best.m !== (S ? S.m : vs)) efs++;
+            S = best;
+          }
+          var usa = plano.some(function (q) { return q.m; }); if (!usa) return para();
+          for (r = r0 + 1; r <= r1; r++) { var x = grid[ch].get(r); if (x && x.vol != null) { delete x.vol; if (!Object.keys(x.fx).length && x.note == null && x.ins == null) grid[ch].delete(r); } }
+          plano.forEach(function (q) {
+            if (q.i === 'fica') return; var x = cell(ch, q.r); if (q.i === 'v') x.vol = q.vol;
+            if (q.m !== vs || (q.r === r0 && q.m)) { x.fx[0x0A] = q.m > 0 ? q.m << 4 : -q.m; vs = q.m; }
+          });
+        });
+      });
+    }
+    // instrumentos que só diferem em um ou dois ajustes viram um só, com o ajuste em efeito na nota (12xx a 15xx e outros)
+    function edTimbres() {
+      var DT9 = null, CAR9 = [[3], [3], [3], [3], [1, 3], [1, 2, 3], [1, 2, 3], [0, 1, 2, 3]];
+      function par(t) {
+        var p = {}; p[0x11] = t.fb; p[0x61] = t.alg; p[0x62] = t.fms; p[0x63] = t.ams;
+        t.ops.forEach(function (o, m) { var j = m + 1, J = j * 256; p[0x12 + m] = o.tl; p[0x1A + m] = o.ar; p[0x57 + m] = o.d1r; p[0x5C + m] = o.d2r; p[0x16 + J] = (j << 4) | o.mul; p[0x50 + J] = (j << 4) | o.am; p[0x51 + J] = (j << 4) | o.sl; p[0x52 + J] = (j << 4) | o.rr; p['dt' + j] = o.dt; p[0x54 + J] = (j << 4) | o.ks; p['ssg' + j] = o.ssg || 0; });
+        return p;
+      }
+      var fmCh = [], uso = {}; L.fam.forEach(function (f, ch) { if (f === FAM.fm) fmCh.push(ch); });
+      fmCh.forEach(function (ch) { grid[ch].forEach(function (x) { if (x.ins != null) uso[x.ins] = (uso[x.ins] || 0) + 1; }); });
+      var ids = Object.keys(uso).map(Number).filter(function (i) { var t = insList[i] && insList[i].t; return t && t.type === 'fm' && t.ops && t.ops.length === 4 && t.fms != null; }), P9 = {};
+      ids.forEach(function (i) { P9[i] = par(insList[i].t); });
+      ids.sort(function (a, b) { return uso[b] - uso[a]; });
+      var bases = [], para = {};
+      ids.forEach(function (i) {
+        var bom = null, car = CAR9[insList[i].t.alg & 7];
+        bases.forEach(function (b) {
+          var n = 0, pa = P9[i], pb = P9[b]; for (var k in pa) if (pa[k] !== pb[k]) { n += isNaN(+k) || +k === 0x61 || (+k >= 0x12 && +k <= 0x15 && car.indexOf(+k - 0x12) >= 0) ? 9 : 1; }
+          if (n <= 2 && (!bom || n < bom.n)) bom = { b: b, n: n };
+        });
+        if (bom) para[i] = bom.b; else bases.push(i);
+      });
+      if (!Object.keys(para).length) return;
+      fmCh.forEach(function (ch) {
+        var cur = null, est = null;
+        Array.from(grid[ch].keys()).sort(function (a, b) { return a - b; }).forEach(function (r) {
+          var x = grid[ch].get(r), k;
+          if (x.ins != null) {
+            var i = x.ins; if (!P9[i]) { cur = null; est = null; return; }
+            var b = para[i] != null ? para[i] : i; if (b !== cur) { cur = b; est = Object.assign({}, P9[b]); }
+            for (k in P9[i]) if (!isNaN(+k)) { if (x.fx[k] != null) { est[k] = x.fx[k]; continue; } if (est[k] !== P9[i][k]) { x.fx[k] = P9[i][k]; est[k] = P9[i][k]; } }
+            x.ins = b;
+          } else if (est) for (k in x.fx) if (est[k] != null) est[k] = x.fx[k];
+        });
+      });
+      // a lista sem os que sobraram
+      var usado = {}; grid.forEach(function (m) { m.forEach(function (x) { if (x.ins != null) usado[x.ins] = 1; }); });
+      var novo = [], de = {}; insList.forEach(function (it, i) { if (usado[i]) { de[i] = novo.length; novo.push(it); } });
+      grid.forEach(function (m) { m.forEach(function (x) { if (x.ins != null) x.ins = de[x.ins]; }); });
+      insList.length = 0; novo.forEach(function (it) { insList.push(it); });
+    }
+    if (edFM) edPrepara();
     var autoLoop = null;
     if (!(res.loopSamples > 0) && res.format && res.format !== 'S98' && res.format !== 'VGM' && !opts.noAutoLoop) {
       var nF0 = 0; per.forEach(function (l) { if (l.length) nF0 = Math.max(nF0, l[l.length - 1].f + 1); });
@@ -8219,7 +8487,45 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // tiques, notas entre 35 e 38); acha a maior linha (fracionária) em que quase todos os intervalos entre notas caem
     // perto de um múltiplo dela e depois encosta as notas no começo da linha (até ~10 ms)
     var snapTol = 0, gridPh = null;
-    if (rowMode === 'editar' && !opts.rowFrames) {
+    // Mega Drive a 50/60 Hz: sem folga de 1 quadro (numa linha de 5 tiques ela aceitava qualquer coisa). A linha é a maior em que as
+    // notas caem no começo e o resto (OFF, volume, lado, ajustes, começo de deslize) também
+    var edGrade = false;
+    if (edFM && !opts.rowFrames) {
+      var tolE = Math.floor(hz * 0.006);   // (motor rápido: até 6 ms de folga)
+      var ntE = [], ouE = [];
+      per.forEach(function (l, ch) { l.forEach(function (x) { if (x.e.k === 'on' || x.e.k === 'hit') ntE.push(x.f); else if (L.fam[ch] === FAM.fm && !x.e.g) ouE.push(x.f); }); });
+      edSegs.forEach(function (sg) { sg.forEach(function (g) { g.pts.forEach(function (p, i) { if (i && p.f - g.pts[i - 1].f > 1) ouE.push(p.f); }); }); });
+      // trocas secas de altura com a nota presa (legato, arpejo) contam como notas; e o tempo entre notas seguidas do mesmo canal diz
+      // até onde a linha pode ir (duas na mesma linha = uma se perde)
+      var vaos = [], nVao = 0;
+      per.forEach(function (l, ch) {
+        var fs9 = []; l.forEach(function (x) { if (x.e.k === 'on' || x.e.k === 'hit') fs9.push(x.f); });
+        edSegs[ch].forEach(function (g) { for (var i = 1; i < g.pts.length; i++) {
+          var a = g.pts[i - 1], b = g.pts[i], c = g.pts[i + 1], dj = Math.abs(b.n - a.n), viz = i > 1 && a.f - g.pts[i - 2].f <= 2 ? Math.abs(a.n - g.pts[i - 2].n) : 0, dep = c && c.f - b.f <= 2 ? Math.abs(c.n - b.n) : 0;
+          if (dj > 0.9 && viz < dj * 0.3 && dep < dj * 0.3 && (g.off == null || b.f < g.off)) { fs9.push(b.f); ntE.push(b.f); }
+        } });
+        fs9.sort(function (a, b) { return a - b; }); for (var i = 1; i < fs9.length; i++) if (fs9[i] > fs9[i - 1]) { nVao++; vaos.push(fs9[i] - fs9[i - 1]); }
+      });
+      vaos.sort(function (a, b) { return a - b; });
+      var limR = vaos.length ? vaos[Math.floor(vaos.length * 0.02)] + tolE + 0.5 : 1e9;
+      var candE = [];
+      if (ntE.length >= 40) for (var nE = 1; nE <= 4; nE++) for (var PE = Math.ceil(hz * 0.033 * nE); PE <= Math.floor(hz * 0.13 * nE); PE++) {
+        if (PE / nE > Math.max(limR, hz * 0.033 + 1)) continue;
+        if ((function g2(a, b) { return b ? g2(b, a % b) : a; })(PE, nE) !== 1) continue;
+        var GE = prepG(nE > 1 ? mkGroove(PE, nE) : [PE]), hn = new Array(PE).fill(0), ho = new Array(PE).fill(0);
+        ntE.forEach(function (f) { for (var u9 = -tolE; u9 <= tolE; u9++) hn[((f + u9) % PE + PE) % PE]++; }); ouE.forEach(function (f) { for (var u9 = -tolE; u9 <= tolE; u9++) ho[((f + u9) % PE + PE) % PE]++; });
+        for (var pE = 0; pE < PE; pE++) { var a9 = 0, b9 = 0; GE.st.forEach(function (o) { a9 += hn[(pE + o) % PE]; b9 += ho[(pE + o) % PE]; }); candE.push({ P: PE, n: nE, ph: pE, R: PE / nE, a: a9 / ntE.length, b: ouE.length ? b9 / ouE.length : 1 }); }
+      }
+      // (descontado o acaso, 1 posição em R: a maior linha que não perde para a melhor)
+      var acaso = function (v, R9) { var z9 = Math.min(0.95, (2 * tolE + 1) / R9); return (v - z9) / (1 - z9); }, mA = 0, mB = 0;
+      candE.forEach(function (q) { mA = Math.max(mA, q.a); });
+      candE = candE.filter(function (q) { return q.a >= 0.9 && q.a >= mA - 0.03; });
+      candE.forEach(function (q) { q.c = acaso(q.b, q.R); mB = Math.max(mB, q.c); });
+      candE.sort(function (a, b) { var x = a.c >= mB - 0.035, y = b.c >= mB - 0.035; return x !== y ? (x ? -1 : 1) : x ? b.R - a.R || b.a - a.a : b.c - a.c; });
+      if (opts.dbgEd) console.log('grade', candE.slice(0, 6).map(function (q) { return q.P + '/' + q.n + ' ph' + q.ph + ' n' + q.a.toFixed(3) + ' o' + q.b.toFixed(3); }).join(' | '));
+      if (candE.length) { var gE = candE[0]; G = prepG(gE.n > 1 ? mkGroove(gE.P, gE.n) : [gE.P]); R = G[0]; gridPh = gE.ph; edGrade = true; snapTol = tolE; }
+    }
+    if (rowMode === 'editar' && !opts.rowFrames && !edGrade) {
       var gridTol = Math.max(1, Math.floor(hz * 0.010 + 1e-9));
       // pontuação pela posição absoluta das notas (não pelos intervalos): uma linha quase certa (18,5 em vez de 18,29)
       // vai escorregando e no meio da música as notas já caem no meio das linhas
@@ -8873,6 +9179,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       loopRow = Math.max(0, rowOf(lf + lead, G).r);
       if (loopRow > lastRow) loopRow = -1;
     }
+    if (edFM) { edAcerta(); edEscreve(); edVolume(); edTimbres(); }
     // velocidades alternadas não voltam ao começo no pulo: o trecho repetido precisa ter número par de linhas
     if (G.length > 1 && loopRow >= 0 && (lastRow + 1 - loopRow) % G.length) {
       lastRow += G.length - (lastRow + 1 - loopRow) % G.length;
@@ -8979,7 +9286,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     var flagPtr = w.n; for (k = 0; k < 32; k++) w.i(0);   // ponteiros das configurações de cada chip (FLAG)
     w.str(info.title || ''); w.str(info.author || '');
     w.f(440);
-    [0, 2, 2, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1].forEach(function (v) { w.c(v); });
+    [edFM && edPausa ? 1 : 0, edFM ? 1 : 2, 2, 1, 0, 0, edFM ? 0 : 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1].forEach(function (v) { w.c(v); });
     var insPtr = w.n; for (k = 0; k < insList.length; k++) w.i(0);
     var wavPtr = w.n; for (k = 0; k < waves.length; k++) w.i(0);
     var smpPtr = w.n; for (k = 0; k < smpList.length; k++) w.i(0);
@@ -8994,7 +9301,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       tr('\nLinha = ', '\nRow = ') + (G.length === 1 ? R : G.join(' ')) + tr(' quadro(s) a ', ' frame(s) at ') + hz + ' Hz.' +
       (L.fallback.length ? tr('\nSem equivalente no Furnace (viraram samples no ES5506): ', '\nNo Furnace equivalent (turned into samples on the ES5506): ') + L.fallback.join(', ') + '.' : ''));
     w.f(1);
-    [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 4, 0, 0, 1, 1, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0].forEach(function (v) { w.c(v); });
+    [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, edFM && edPausa ? 1 : 0, 0, 1, 4, 0, 0, 1, 1, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0].forEach(function (v) { w.c(v); });
     w.s(150); w.s(150);
     w.str(''); w.str(''); w.c(0); w.c(0); w.c(0); w.c(0);
     w.str(L.system); w.str(info.game || ''); w.str(''); w.str(''); w.str(''); w.str('');
