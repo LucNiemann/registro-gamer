@@ -35,7 +35,17 @@ static const int RMAX = 384;
 static int regIdx[0x20000]; static int nRegs; static uint8_t curV[RMAX];
 static std::vector<uint8_t> snaps;      // N x RMAX
 static int latch[256];
+// Registradores que não fazem som (troca de banco de memória do NSF: $5FF8-$5FFF; no Game Boy só $FF10-$FF3F é som)
+// mudam conforme o caminho do código e não podem decidir se a música repetiu
+static int somFmt = 0;   // 1 = NSF, 2 = GBS
+static bool naoSom(unsigned v) {
+	if (v & 0x10000) return false;
+	if (somFmt == 1) return v >= 0x5FF8 && v <= 0x5FFF;
+	if (somFmt == 2) return !(v >= 0xFF10 && v <= 0xFF3F);
+	return false;
+}
 static void setReg(unsigned v, int d) {
+	if (naoSom(v)) return;
 	int k = regIdx[v];
 	if (!k) { if (nRegs >= RMAX) return; k = regIdx[v] = ++nRegs; }
 	curV[k - 1] = (uint8_t)d;
@@ -51,6 +61,7 @@ static void on_w(unsigned a, int d) {
 		else if (p == 0x7E || p == 0x7F || p == 0x06) setReg(0x1F010 | latch[1], d);
 		else setReg(0x10000 | p, d);
 	} else setReg(a & 0xFFFF, d);
+	if (!(a & 0x10000) && naoSom(a & 0xFFFF)) return;   // nem entra no resumo do quadro
 	uint64_t x = ((uint64_t)a << 8) | (unsigned)d;
 	for (int i = 0; i < 4; i++) { curH ^= (x >> (i * 8)) & 0xFF; curH *= FNVP; }
 	curN++;
@@ -87,6 +98,7 @@ static Res detect(const std::vector<Frame>& fr, long N, long minTail) {
 // Comparação tolerante: o estado de cada registrador no quadro i deve aparecer
 // no quadro i+L com folga de +-1 quadro (absorve o "tremido" de drivers com
 // tempo fracionário, em que a nota cai um quadro antes ou depois a cada volta).
+static int TOL_D = 6, TOL_N = 3; static int TOL_PCT = 50;   // diferença por registrador, registradores diferentes, 1/x quadros
 static inline bool lmatch(long i, long j, int R, int level) {
 	const uint8_t* a = &snaps[(size_t)i * RMAX];
 	const uint8_t* b1 = &snaps[(size_t)j * RMAX];
@@ -99,7 +111,7 @@ static inline bool lmatch(long i, long j, int R, int level) {
 			if (level == 1) return false;
 			int d = abs(v - b1[r]), d0 = abs(v - b0[r]), d2 = abs(v - b2[r]);
 			if (d0 < d) d = d0; if (d2 < d) d = d2;
-			if (d > 6 || ++bad > 3) return false;   // só diferenças pequenas (vibrato), nunca uma nota diferente
+			if (d > TOL_D || ++bad > TOL_N) return false;   // só diferenças pequenas (vibrato), nunca uma nota diferente
 		}
 	}
 	return true;
@@ -136,39 +148,62 @@ static long refineS(long N, long L, int* levelOut, long W) {
 	for (int lv = 0; lv <= 2 && level < 0; lv++) {
 		long c = 0, m = 0;
 		for (long k = a; k <= b; k++) { c++; if (!lmatch(k, k + L, R, lv)) m++; }
-		if (m * (lv == 2 ? 50 : 200) <= c) level = lv;
+		if (m * (lv == 2 ? TOL_PCT : 200) <= c) level = lv;
 	}
 	*levelOut = level;
 	if (level < 0) return -1;
 	return scanS(N, L, level, W);
 }
-static Res fuzzy(long N, long Lmin) {
+// Período tolerante: o menor L em que, do fim para trás, os quadros i e i+L batem (com folga de +-1 quadro e
+// pequenas diferenças de volume/vibrato). As diferenças que sobram costumam vir em grupinhos (a bateria, o
+// "tremido" de drivers com tempo fracionário): a introdução só começa onde elas ficam densas (>= 30% numa
+// janela de ~2 s), e não no primeiro grupinho.
+// fracao de quadros diferentes entre i e i+L, de S ate o fim (com a mesma tolerancia)
+static long gN = 0; static double DOBRO_MIN = 0.01, DOBRO_F = 0.25;
+static double taxa(long S, long L) {
+	long c = 0, m = 0, R = nRegs;
+	for (long k = S; k <= gN - 2 - L; k++) { c++; if (!fmatch(k, k + L, R)) m++; }
+	return c ? (double)m / c : 1;
+}
+static Res fuzzy(long N, long Lmin, long W) {
+	gN = N;
 	Res best = {0, -1, -1};
 	int R = nRegs;
+	if (W < 16) W = 16;
+	std::vector<char> bad;
 	for (long L = Lmin; L <= N / 2; L++) {
-		long i = N - 2 - L; if (i < 1) break;
-		long cnt = 0, mism = 0, S = -1; int win[32] = {0}; int wsum = 0; long lastMis[32]; int wp = 0;
-		for (; i >= 1; i--) {
+		long b = N - 2 - L; if (b < 1) break;
+		bad.assign(b + 2, 0);
+		long cnt = 0, mism = 0, sum = 0, S = -1;
+		for (long i = b; i >= 1; i--) {
 			bool ok = fmatch(i, i + L, R);
-			cnt++; if (!ok) mism++;
-			wsum -= win[wp]; win[wp] = ok ? 0 : 1; lastMis[wp] = i; wsum += win[wp]; wp = (wp + 1) & 31;
-			if (wsum >= 8) {        // começou a região que não repete (a introdução)
-				long m = -1;
-				for (int q = 0; q < 32; q++) if (win[q] && lastMis[q] > m) m = lastMis[q];
+			bad[i] = ok ? 0 : 1; cnt++; mism += bad[i]; sum += bad[i];
+			if (i + W <= b) sum -= bad[i + W];
+			if (i + W <= b + 1 && sum * 10 >= W * 3) {          // começou a região que não repete (a introdução)
+				long m = i;
+				for (long k = i + W - 1; k >= i; k--) if (bad[k]) { m = k; break; }
 				S = m + 1; break;
 			}
-			if (cnt > 400 && mism * 50 > cnt) break;   // > 2% de diferenças: não é este L
+			if (cnt > 400 && cnt < 3 * W && mism * 8 > cnt) break;   // começo já ruim: não é este L
 		}
-		if (i < 1 && mism * 50 <= cnt) S = 0;
-		if (S < 0) continue;
+		if (S < 0) S = 1;
 		long tail = N - 1 - S;
 		if (tail < 2 * L || S > N / 2) continue;   // tem que repetir pelo menos na metade final inteira
-		// conta as diferenças só da região [S, fim) para validar
 		long c2 = 0, m2 = 0;
-		for (long k = S; k <= N - 2 - L; k++) { c2++; if (!fmatch(k, k + L, R)) m2++; }
-		if (m2 * 50 > c2) continue;
-		// o menor período válido até o fim é o loop de verdade (os maiores são múltiplos dele)
-		best.kind = 1; best.S = S; best.P = L; break;
+		for (long k = S; k <= b; k++) { c2++; if (bad[k]) m2++; }
+		if (m2 * TOL_PCT > c2) continue;
+		// o menor periodo que passa e o candidato; dois cuidados antes de aceitar:
+		// 1) a folga de +-1 quadro deixa passar L um pouco curto: fica o L vizinho com menos diferencas;
+		// 2) musica com duas metades quase iguais (a 2a muda uma nota ou outra) passa com L/2: se o dobro
+		//    bate bem melhor, o loop de verdade e o dobro
+		long bestL = L; double bestM = taxa(S, L);
+		for (long L2 = L + 1; L2 <= L + 8 && L2 <= N / 2; L2++) { double m = taxa(S, L2); if (m < bestM) { bestM = m; bestL = L2; } }
+		if (2 * bestL <= (N - 1 - S) / 2 + 1 && bestM > DOBRO_MIN) {
+			long dL = 2 * bestL; double dm = taxa(S, dL);
+			for (long L2 = dL - 4; L2 <= dL + 4; L2++) { double m = taxa(S, L2); if (m < dm) { dm = m; dL = L2; } }
+			if (dm < bestM * DOBRO_F) { bestL = dL; bestM = dm; }
+		}
+		best.kind = 1; best.S = S; best.P = bestL; break;
 	}
 	return best;
 }
@@ -230,7 +265,7 @@ static void analyze(int tr, double skipMs, double played, bool ended, Res r) {
 	};
 	bool parado = r.kind == 1 && (ms(r.S + r.P) - ms(r.S)) < 1500;
 	if (parado) { printFim(ms(r.S) / 1000); return; }
-	Res fr = fuzzy(N, (long)(fps * 3));
+	Res fr = fuzzy(N, (long)(fps * 3), (long)(fps * 2));
 	// período: o exato, a não ser que o tolerante ache um menor (tempo fracionário)
 	long L = -1; const char* how = "";
 	if (r.kind == 1) { L = r.P; how = "exato"; }
@@ -307,6 +342,8 @@ static int runSid(const char* path, int t0, int t1, double maxS) {
 }
 
 int main(int argc, char** argv) {
+	if (getenv("RGDOBRO")) sscanf(getenv("RGDOBRO"), "%lf,%lf", &DOBRO_MIN, &DOBRO_F);
+	if (getenv("RGTOL")) sscanf(getenv("RGTOL"), "%d,%d,%d", &TOL_D, &TOL_N, &TOL_PCT);
 	if (argc < 2) { fprintf(stderr, "uso: rgloop arquivo [t0 t1] [max_s]\n"); return 1; }
 	const char* path = argv[1];
 	int t0 = argc > 3 ? atoi(argv[2]) : 0, t1 = argc > 3 ? atoi(argv[3]) : -1;
@@ -315,6 +352,8 @@ int main(int argc, char** argv) {
 	if (pl > 4 && !strcasecmp(path + pl - 4, ".sid")) return runSid(path, t0, t1, maxS);
 
 	const int RATE = 11025;
+	if (pl > 4 && (!strcasecmp(path + pl - 4, ".nsf") || !strcasecmp(path + pl - 5, ".nsfe"))) somFmt = 1;
+	if (pl > 4 && !strcasecmp(path + pl - 4, ".gbs")) somFmt = 2;
 	Music_Emu* emu = 0;
 	if (gme_open_file(path, &emu, RATE)) { printf("{\"erro\":\"abrir\"}\n"); return 1; }
 	int count = gme_track_count(emu);

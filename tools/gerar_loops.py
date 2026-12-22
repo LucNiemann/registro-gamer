@@ -28,6 +28,8 @@ from concurrent.futures import ThreadPoolExecutor
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PASTA = os.path.join(RAIZ, 'Chiptunes')
 SAIDA = os.path.join(RAIZ, 'chiptune-player', 'loops.json')
+# faixas conferidas pelo som em que o detector erra: valem mais que ele
+CORRIGIDOS = os.path.join(RAIZ, 'tools', 'loops-corrigidos.json')
 EXTS = {'.nsf', '.nsfe', '.gbs', '.kss', '.sap', '.ay', '.sid'}
 
 
@@ -110,6 +112,11 @@ def main():
             hashes[k] = h
             nl = sum(1 for v in faixas.values() if len(v) == 2)
             print(f'[{i}/{len(fila)}] {k}: {nl} com loop, {len(faixas) - nl} com fim')
+
+    if os.path.exists(CORRIGIDOS):
+        for k, faixas in json.load(open(CORRIGIDOS, encoding='utf-8')).items():
+            if k in mapa:
+                mapa[k].update(faixas)
 
     saida = {k: mapa[k] for k in sorted(mapa)}
     saida['_arquivos'] = {k: hashes[k] for k in sorted(hashes) if k in saida}

@@ -18,14 +18,14 @@ YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000)
 - Sintético: 0 diferenças em 44 a 60, 120 e 250 Hz, nos dois chips.
 - 35 músicas reais (Street Fighter II, Final Fight, Mortal Kombat, X68000…): de 651 problemas para 0.
 
-Ainda não foi escolhida a próxima família. É por ela que a gente volta.
+Próxima família: **NES** (2A03 e expansões), escolhida em 2026-12-21.
 
 ### Formatos novos na importação (2026-12-16)
 - [x] GYM (Mega Drive, também GYMX e GYMX comprimido) e DRO (DOSBox, v0/v1/v2): viram VGM. Testados (DRO do AdPlug; GYM feito de um VGM do acervo).
 - [x] MDX (X68000): mdxmini no rg-rip2.js (ganchos em tools/mdx-rip), YM2151 + ADPCM do PDX no OKIM6258. Testado com Xevious, Dracula, Sonic (mdxtools).
 - [x] MO3: rg-mo3.js (libopenmpt 0.7.22 com o SaveIT ligado) → IT. Testado com dannyelf_ll.mo3 (unmo3).
-- [ ] SNSF: extrator pronto (Snes9x com gancho no S-DSP, mesmo registro do SPC); falta testar com um SNSF de verdade.
-- [ ] MUS (Sidplayer do C64): vira PSID com o player do Sidplayer; o player roda e escreve no SID, falta testar com uma música de verdade (CGSC).
+- [x] SNSF: extrator pronto (Snes9x com gancho no S-DSP, mesmo registro do SPC); testado com SNSF de verdade.
+- [x] MUS (Sidplayer do C64): vira PSID com o player do Sidplayer; o player roda e escreve no SID; testado com músicas de verdade.
 
 ### Famílias já checadas na ida e volta (sem diferença)
 
@@ -112,10 +112,9 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 ---
 
 ## 3. Chiptune Player — o que já estava na fila
-- [ ] **Loop automático (muito importante)**: o detector novo (rgloop5) acha 24 loops a mais, mas ~10 mudaram de
-      tamanho de um jeito suspeito (Pokémon Crystal, Golvellius, Bugs Bunny, Tetris, Turrican II, Knightmare).
-      Conferir pelo áudio antes de trocar o `loops.json`. Arquivos de teste em /tmp/loop (refazer se sumirem).
-- [ ] Velocidade e tom.
+- [x] **Loop automático** (2026-12-21): detector novo no lugar do antigo, todas as mudanças de tamanho conferidas pelo som
+      (24 loops a mais, 20 com o tamanho corrigido, nenhum perdido). O que o som desmentiu fica em `tools/loops-corrigidos.json`.
+- [x] Velocidade e tom (2026-12-15).
 - [ ] Opções de emulação: núcleo do libvgm por chip, SID 6581/8580, eco/interpolação do SNES, filtro do NES.
 - [ ] Volume e pan por canal, onde o motor deixar.
 
