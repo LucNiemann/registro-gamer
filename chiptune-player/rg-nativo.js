@@ -60,7 +60,7 @@
   }
   try { self.parent.rgMidiaAcao = acao; } catch (e) {}
   // posição e duração para a notificação do Android (barra de tempo e o fundo animado do Android 13+)
-  try { self.parent.rgMidiaPos = function () { var e = N.ativo; return e && e._dur > 0 ? { pos: Math.round(e.posMs()), dur: Math.round(e._dur) } : null; }; } catch (e) {}
+  try { self.parent.rgMidiaPos = function () { var u = self.rgUltPos, e = N.ativo; if (u && u.dur > 0 && isFinite(u.dur)) return u; return e && e._dur > 0 ? { pos: Math.round(e.posMs()), dur: Math.round(e._dur) } : null; }; } catch (e) {}
   listen('rg-midia', function (ev) { acao(String(ev.payload || '')); });
   self.addEventListener('message', function (e) {
     var d = e.data; if (!d || !d.type) return;

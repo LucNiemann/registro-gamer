@@ -744,6 +744,7 @@
     var t = cur; if (!t) return;
     var pos = playedPosMs();
     if (t.endedSent) pos = Math.max(pos, t.durMs);
+    self.rgUltPos = { pos: Math.round(pos), dur: Math.round(t.reportDurMs || t.durMs || 0) };   // barra de tempo da notificacao do Android
     send({ type: 'position', posMs: Math.round(pos), durMs: Math.round(t.reportDurMs || 0) });
   }
 
