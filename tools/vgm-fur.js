@@ -115,13 +115,15 @@
     var ckOf = function (key) { return res && res.clocks && res.clocks[key] ? res.clocks[key] : 0; };
     var ckFlag = function (key, def) { var c = ckOf(key); return c && Math.abs(c - def) > 2 ? 'customClock=' + Math.round(c) : ''; };
     var ckVal = function (key, def) { var c = ckOf(key); return c && Math.abs(c - def) > 2 ? Math.round(c) : def; };
+    // Mega Drive europeu (PAL): os dois chips andam 0,9% mais devagar (16 cents)
+    var pal = Math.abs(ckOf('ym2612') - 7600489) < 1500, mdPal = pal ? 'clockSel=1' : '', palFm = pal ? { ck: 7600489, fb: 9437184, pre: 144 } : undefined, snPal = pal && Math.abs(ckOf('sn') - 3546893) < 1500 ? 'clockSel=1' : '';
     switch (base) {
       // RG: canal 3 em modo especial (cada operador com a sua altura): sistema "Extended Channel 3" do Furnace, como o YM2203
-      case 'YM2612': if (res && res.ext3 && res.ext3.ym2612) return { id: 0xa0, name: 'YM2612', ext3: true,
-          ch: chans(seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, [['FM 4', 'F4', 'fm'], ['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']])),
+      case 'YM2612': if (res && res.ext3 && res.ext3.ym2612) return { id: 0xa0, name: 'YM2612', ext3: true, fm: palFm,
+          flags: mdPal, ch: chans(seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, [['FM 4', 'F4', 'fm'], ['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']])),
           at: function (l, e) { if (/DAC/.test(l)) return 8; var nn = numOf(l); return nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn <= 2 ? nn - 1 : nn + 2; }, dac: 8 };
-        return { id: 0x83, name: 'YM2612', ch: chans(seq(6, 'FM', 'F', 'fm')), at: function (l) { return /DAC/.test(l) ? 5 : numOf(l) - 1; }, dac: 5 };
-      case 'SN76489': return { id: 0x03, name: 'SN76489', ch: chans(seq(3, 'PSG', 'S', 'sn').concat([[tr('Ruído', 'Noise'), 'NO', 'sn']])), at: function (l) { return /Ruído/.test(l) ? 3 : numOf(l) - 1; } };
+        return { id: 0x83, name: 'YM2612', flags: mdPal, fm: palFm, ch: chans(seq(6, 'FM', 'F', 'fm')), at: function (l) { return /DAC/.test(l) ? 5 : numOf(l) - 1; }, dac: 5 };
+      case 'SN76489': return { id: 0x03, name: 'SN76489', flags: snPal, ch: chans(seq(3, 'PSG', 'S', 'sn').concat([[tr('Ruído', 'Noise'), 'NO', 'sn']])), at: function (l) { return /Ruído/.test(l) ? 3 : numOf(l) - 1; } };
       case 'YM2151': {
         // RG: relógio do chip (os arcades da Sega usam 4 MHz): o Furnace usa 3,58 MHz se não disser, e os envelopes, o LFO e o
         // DT1 andam no ritmo do relógio (Golden Axe: modulação 10% mais lenta, timbre dos canais 1 e 5 diferente)
@@ -853,7 +855,8 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     })()) hz = res.rateHz;
     else if (!opts.hz && res.midi && res.midi.events) {
       var det = detectHz(res.midi.events, hz);
-      if (det) { hz = det.hz; hzPhase = det.phase; }
+      // (Mega Drive: se as rajadas do driver já dizem 60, uma taxa menor em que as notas também caem não vale: SF II Turbo ia a 40)
+      if (det && !(res.hzCerto60 && Math.abs(det.hz - 60) > 0.5 && det.hz < 60)) { hz = det.hz; hzPhase = det.phase; }
     } else if (opts.hz) hz = opts.hz;
     // RG: VGM de driver rápido sem a taxa no cabeçalho (IMF do DOS: Wolfenstein 3-D a 700 Hz): notas mais curtas que um
     // quadro da taxa achada (KEY ON e KEY OFF no mesmo quadro de 60 Hz) viravam outras. Procura a grade fina (até 1000 Hz)

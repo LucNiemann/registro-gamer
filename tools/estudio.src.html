@@ -2556,6 +2556,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
     res.midi.events.forEach(function (e) {
       if (e.k === 'on') {
         close(okey(e), e.t);
+        if (e.mod) return;   // operador que so modula: nao e nota
         var tb = e.tb && res.timbres.indexOf(e.tb) >= 0 ? e.tb : null, drum = !e.n || (tb && tb.type === 'psg' && tb.wave === 'noise');
         var key = drum ? 0 : Math.round(e.n - (tb && tb.tune || 0));
         open[okey(e)] = { c: e.c, t0: e.t / SR, t1: 0, n: key, tb: tb, drum: drum, v: e.v, f: drum ? 0 : e.n - (tb && tb.tune || 0) - key };

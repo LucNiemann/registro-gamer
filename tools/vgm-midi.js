@@ -200,6 +200,7 @@ var RGMIDI = (function () {
       var o = open[ok];
       if (e.k === 'on') {
         if (o) { o.end = e.t; }
+        if (e.mod) { open[ok] = null; return; }   // operador que só modula: não é nota
         var tune = e.tb && (e.tb.type === 'fm' || e.tb.type === 'opl' || e.tb.type === 'opx') ? -(e.tb.tune || 0) : 0; // altura real que o chip toca
         o = { t: e.t, end: null, n: e.n + tune, tune: tune, v: e.v, pan: e.pan, tb: e.tb, noise: e.noise, ev: [] };
         L.push(o); open[ok] = o;

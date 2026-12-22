@@ -77,15 +77,17 @@ function series(f) {
     const row = [];
     for (let c = 0; c < NF; c++) { const s = snap(c); s.on = on[c] && audible(s) ? 1 : 0; row.push(s); }
     for (let c = 0; c < NS; c++) row.push({ on: snOn[c], vol: sn.vol[c], per: c < 3 ? sn.per[c] : sn.per[2], noise: sn.noise });
-    row.g = { lfo: ym[0x22], ch3: ym[0x27] & 0xC0, dac: ym[0x2B] & 0x80 };
+    row.g = { lfo: ym[0x22] & 8 ? ym[0x22] & 15 : 0 /* desligado: a velocidade não importa */, ch3: ym[0x27] & 0xC0, dac: ym[0x2B] & 0x80 };
     row.dacW = dacW;
     S.push(row);
   }
+  // PSG calado por menos de 1 ms (o jogo zera o volume e religa na mesma rajada): não se ouve, é a mesma nota seguindo
+  for (let c = NF; c < NF + NS; c++) for (let i = 0; i < koff[c].length; i++) { const j = kon[c].findIndex(k => k.t > koff[c][i]); if (j > 0 && kon[c][j].t - koff[c][i] < 0.001) { kon[c].splice(j, 1); koff[c].splice(i, 1); koffS[c].splice(i, 1); i--; } }
   // notas de duração zero (KEY ON e OFF no mesmo instante, como a inicialização dos canais) não soam: ficam fora da conta
   for (let c = 0; c < kon.length; c++) {
-    const keep = [], dropOff = new Set();
+    const keep = [], dropOff = new Set(); (kon.curtas = kon.curtas || [])[c] = [];
     // e nota de FM que não soa (envelope zerado ou portadoras em TL 127) também
-    kon[c].forEach(k => { const j = koffS[c].findIndex(q => q > k.q); if ((j >= 0 && koff[c][j] - k.t < 0.004) || (c < NF && !audible((S[Math.min(S.length - 1, Math.round((k.t + 0.01) / STEP))] || [])[c] || k.s))   /* 10 ms depois do ataque: o volume pode vir logo após o KEY ON */) { if (j >= 0) dropOff.add(j); } else keep.push(k); });
+    kon[c].forEach(k => { const j = koffS[c].findIndex(q => q > k.q); if ((j >= 0 && koff[c][j] - k.t < 0.004) || (c < NF && !audible((S[Math.min(S.length - 1, Math.round((k.t + 0.01) / STEP))] || [])[c] || k.s))   /* 10 ms depois do ataque: o volume pode vir logo após o KEY ON */) { kon.curtas[c].push(k.t); if (j >= 0) dropOff.add(j); } else keep.push(k); });
     kon[c] = keep; koff[c] = koff[c].filter((x, j) => !dropOff.has(j));
   }
   return { S, kon, koff, dacEv, blocks: V.blocks, total: V.total };
@@ -106,7 +108,7 @@ const lagI = Math.round(lag / STEP), t0A = Math.min(first(A), first(B));
 console.log('atraso B-A ' + (lag * 1000).toFixed(1) + ' ms');
 // só até o fim do mais curto (o loop pode estar "girado": o B toca um pouco do começo do loop antes de voltar)
 const endT = Math.min(A.total, B.total - lag);
-const secs = J.sections.map((s, k) => ({ name: s.name, t0: Math.max(0, t0A + s.sec - 0.04), t1: Math.min(endT + 0.5, -0.04 + t0A + (k + 1 < J.sections.length ? J.sections[k + 1].sec : J.rows * J.speed / J.hz)) })).map(sc => (sc.t1 <= sc.t0 + 0.1 ? Object.assign(sc, { t1: sc.t0 + 0.1 }) : sc));
+const secs = J.sections.map((s, k) => ({ name: s.name, t0: Math.max(0, t0A + s.sec - 0.04), t1: Math.min(endT /* depois do fim do mais curto não há o que comparar (o Furnace já está na 2ª volta) */, -0.04 + t0A + (k + 1 < J.sections.length ? J.sections[k + 1].sec : J.rows * J.speed / J.hz)) })).map(sc => (sc.t1 <= sc.t0 + 0.1 ? Object.assign(sc, { t1: sc.t0 + 0.1 }) : sc));
 let nBad = 0;
 const NM = ['FM1', 'FM2', 'FM3', 'FM4', 'FM5', 'FM6', 'SN1', 'SN2', 'SN3', 'RUÍDO'];
 secs.forEach(sc => {
@@ -118,7 +120,7 @@ secs.forEach(sc => {
     const inner = (t) => t >= sc.t0 + 0.05 && t < sc.t1 - 0.05;
     const unp = (X, Y, sh) => X.filter(x => inner(x - sh) && !Y.some(y => Math.abs(y - x + sh * 2 - sh) < 0.035)).length;
     const ta = ka.map(k => k.t), tb = kb.map(k => k.t - lag);
-    const uA = ta.filter(x => inner(x) && !tb.some(y => Math.abs(y - x) < 0.035)).length, uB = tb.filter(x => inner(x) && !ta.some(y => Math.abs(y - x) < 0.035)).length;
+    const uA = ta.filter(x => inner(x) && !tb.some(y => Math.abs(y - x) < 0.035)).length, uB = tb.filter(x => inner(x) && !ta.some(y => Math.abs(y - x) < 0.035) && !A.kon.curtas[c].some(y => Math.abs(y - x) < 0.02)).length /* (nota de menos de 4 ms no original vira 1 tique) */;
     if (uA || uB) prob.push(C + 'KEY ON ' + ka.length + ' x ' + kb.length + ' (sem par: ' + uA + ' no A, ' + uB + ' no B)');
     let dtMax = 0, sBad = 0, sEx = '';
     // pareia cada nota do A com a do B mais próxima no tempo (por ordem, uma nota a menos desalinhava todas as seguintes)
@@ -128,7 +130,7 @@ secs.forEach(sc => {
     if (dtMax > 0.018) prob.push(C + 'tempo da nota até ' + (dtMax * 1000).toFixed(0) + ' ms');
     if (sBad) prob.push(C + 'instrumento diferente no KEY ON em ' + sBad + ' nota(s) (' + sEx.slice(0, 150) + ')');
     const oa = A.koff[c].filter(t => t >= sc.t0 && t < sc.t1), ob = B.koff[c].map(t => t - lag).filter(t => t >= sc.t0 && t < sc.t1);
-    const oA = oa.filter(x => inner(x) && !ob.some(y => Math.abs(y - x) < 0.035)).length, oB = ob.filter(x => inner(x) && !oa.some(y => Math.abs(y - x) < 0.035)).length;
+    const oA = oa.filter(x => inner(x) && !ob.some(y => Math.abs(y - x) < 0.035)).length, oB = ob.filter(x => inner(x) && !oa.some(y => Math.abs(y - x) < 0.035) && !A.kon.curtas[c].some(y => Math.abs(y - x) < 0.04)).length;
     if (oA || oB) prob.push(C + 'KEY OFF ' + oa.length + ' x ' + ob.length + ' (sem par: ' + oA + ' no A, ' + oB + ' no B)');
     let n = 0, cents = 0, cMax = 0, tMax = 0, vMax = 0, tvMax = 0, vEx = '', onDiff = 0, pD = 0, pX = '', eD = 0, eX = '';
     for (let t = sc.t0; t < sc.t1; t += STEP) {

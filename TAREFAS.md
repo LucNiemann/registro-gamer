@@ -22,7 +22,10 @@ YM2151 + OKIM6295 (arcade da Capcom e outros) e YM2151 + OKIM6258 (Sharp X68000)
 - Antes: 82 nem abriam, 26 sem diferença, 23,9% do tempo diferente em média.
 - Agora: 1 não abre, 586 sem nenhuma diferença, 0,08% em média.
 
-Próxima: **Mega Drive, músicas reais** (os 222 problemas do lote real; pedido do Luciano).
+**Mega Drive, músicas reais, em 2026-12-22**: lista nova com 84 músicas (uma por jogo do acervo mais Thunder Force IV,
+`lista-md.txt`): de 369 para 100 problemas, 66 das 84 sem nenhuma diferença (antes 56). Falta o que está em Pendências.
+
+Próxima: terminar as pendências do Mega Drive; depois SN76489 sozinho, PC Engine e Game Boy.
 
 ### Formatos novos na importação (2026-12-16)
 - [x] GYM (Mega Drive, também GYMX e GYMX comprimido) e DRO (DOSBox, v0/v1/v2): viram VGM. Testados (DRO do AdPlug; GYM feito de um VGM do acervo).
@@ -38,7 +41,7 @@ Próxima: **Mega Drive, músicas reais** (os 222 problemas do lote real; pedido 
 | SNES | SPC700/S-DSP (SPC, SNSF) | 34/34 | Torchkas, Sewer Surfin' etc. |
 | PlayStation | SPU (PSF), com reverb | 29/29, reverb 5/5 | conferido no acervo |
 | Sega Saturn | SCSP (SSF) | 0 diferenças / 37 | falta testar SSF de jogos de verdade |
-| Mega Drive | YM2612 + SN76489, DAC, FM 3 especial | 0/47 | lote de 16: 1056 → 217; lote real: 222 problemas ainda |
+| Mega Drive | YM2612 + SN76489, DAC, FM 3 especial | 0/47 | 84 reais: 369 → 100, 66 sem diferença |
 | Arcade Sega | YM2151 + SegaPCM | 0/49 | Golden Axe, Hang-On, After Burner II |
 | OPN e AY | YM2203, YM2608, YM2610, YM2610B, AY-3-8910 | 0 (AY 0/12) | 35/35/35 |
 | OPL | YM2413 (OPLL), YM3812 (OPL2), YMF262 (OPL3) | 0 | as 40 reais sem diferença |
@@ -46,8 +49,13 @@ Próxima: **Mega Drive, músicas reais** (os 222 problemas do lote real; pedido 
 | NES | 2A03 (VGM e NSF) | não foi feito | 634 reais: 586 sem diferença; NSF: 15 arquivos quase todos em 0 |
 
 ### Pendências dessas famílias
-- Mega Drive, lote real: ainda 222 problemas.
-- Thunder Force IV: 7 problemas. O driver roda a ~51 Hz fora da grade; a 120 Hz some, mas piora outras músicas.
+- Mega Drive, lote real (100 problemas em 18 músicas):
+  - FM 6 que continua soando enquanto o DAC liga e desliga (Lotus II, Bubble and Squeak, Batman Revenge of the Joker, Star
+    Fall Lake): no Furnace a batida do DAC corta a nota do FM 6 e ela não volta.
+  - Fantasy Area: pan e algumas trocas do modo especial do FM 3. Big Boss e Beach Music: LFO trocado no meio.
+  - Title Theme (ruído pela frequência do canal 3), Batman Forever, Elemental Master, Kids in Battle, Mortal Kombat.
+- Thunder Force IV: o tempo é o do Timer B e muda de música para música (85, 79, 66 Hz): agora é achado sozinho. Ficam 5 problemas
+  (Fighting Back e Metal Squad), onde o tempo não encaixa numa grade só.
 - Splash Wave (YM2151): +1,9 dB. Ficou como limite do tracker (fase de 1 ms entre canais).
 - Modo "Para editar": avaliar com músicas reais.
 - NES: PCM direto pelo $4011 não é importado (Battletoads "Title"/"Level Complete", "20 Pause Beat"); sweep do hardware

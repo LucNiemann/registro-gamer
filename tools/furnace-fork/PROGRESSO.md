@@ -1065,3 +1065,25 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Resultado nos 634 VGMs do acervo: não abrem 82 -> 1; sem diferença 26 -> 586; problemas 194195 -> 480; tempo diferente
   23,9% -> 0,08%.
 - Regressão: 55 músicas de outros chips nos dois modos, .fur idêntico byte a byte (110/110).
+
+## Mega Drive: músicas reais (2026-12-22)
+- Lista nova: `lista-md.txt`, 84 músicas (uma por jogo do acervo + Thunder Force IV); `rodar-md-lista.sh`. `cmpdac.js` é novo:
+  compara a onda do canal digital (DAC) por trechos de 0,1 s. O `cmpvgm.js` só contava os disparos.
+- Leitor (vgm-timbres.js):
+  - `mdGrid`: velocidade do driver pelas rajadas de escrita, sem as do DAC. Muitos jogos usam o temporizador do YM2612 e não
+    andam a 60 (Thunder Force IV a 85/79/66, Lotus II a 50,3, Columns a 61,25, Intruder Excluder a 64,2); antes iam a 60 ou a
+    uma taxa errada (SF II Turbo a 40, Lotus a 41,7).
+  - modo especial do FM 3: os 4 operadores ganham nota (só as portadoras tinham, e o timbre saía sem modulação: Super Hang-On,
+    Big Boss, Fantasy Area). Os que só modulam vão com `mod: 1` e não viram nota no MIDI nem no piano. Modo especial ligado por
+    menos de 3 ms a cada tique (Little Money Avenue) é ignorado.
+  - KEY ON com o canal em TL 127 e o volume logo depois, no mesmo tique: é o volume da nota (Lotus II começava muda).
+  - DAC em blocos seguidos (`dacBlocos`) quando o recorte não serve: mais de 100 pedaços diferentes (Langrisser II mistura duas
+    vozes por programa e não abria: 615 samples), ou uma gravação só para a música toda (Super Monaco GP II deslizava 25 ms).
+    Quem já saía em batidas separadas continua assim.
+  - bloco de dados 0x40 (amostras compactadas): Mortal Kombat de arcade ganhou a percussão do DAC, que ficava muda.
+- Conversor: Mega Drive PAL com o relógio certo (clockSel=1; 16 cents).
+- Comparador: LFO desligado não compara velocidade; PSG calado por menos de 1 ms é a mesma nota; não compara depois do fim da
+  mais curta; nota de menos de 4 ms no original vira 1 tique.
+- Resultado (mesmo comparador nos dois): 369 -> 100 problemas; sem diferença 56 -> 66; nenhuma música piorou.
+- Regressões: sintéticos Mega Drive 0/47 (60, 120, 250), YM2203 0/26, YM2608/2610/2610B 0/35, arcade 0/49; 21 músicas de outros
+  chips com o .fur idêntico (só o Mortal Kombat mudou, pela percussão); NES igual.
