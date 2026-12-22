@@ -15,7 +15,12 @@ function le(f) {
   return o;
 }
 function compara(fa, fb) {
-const A = le(fa), B = le(fb), V = process.argv.includes('-v'), N = Math.min(A.length, B.length) - 10; let falta = 0, sobra = 0, alt = 0, vol = 0, tot = 0, fm = 0, ini = -1, L = [];
+const A = le(fa); let B = le(fb);
+  // atraso constante entre os dois (silêncio do começo): o que melhor casa os ataques, até 0,6 s
+  { let m = -1, mg = 0; const st = Math.max(3, A.length / 3000 | 0);
+    for (let k = 0; k <= 180; k++) { const g = k & 1 ? -(k + 1 >> 1) : k >> 1; let q = 0, n = 0; for (let i = 100; i < Math.min(A.length, 12000) - 100; i += st) { const a = A[i], b = B[i + g]; if (!b) continue; n++; if (a.m === b.m && (a.m !== 'fm' || Math.abs(a.n - b.n) < 0.3)) q++; } q /= n || 1; if (q > m + 0.002) { m = q; mg = g; } }
+    if (mg > 0) B = B.slice(mg); else if (mg < 0) B = Array(-mg).fill({ m: 'mudo' }).concat(B); }
+  const V = process.argv.includes('-v'), N = Math.min(A.length, B.length) - 10; let falta = 0, sobra = 0, alt = 0, vol = 0, tot = 0, fm = 0, ini = -1, L = [];
 // tolerancia de +-20 ms
 for (let i = 5; i < N; i++) { const a = A[i]; let ok = 0, so = 0, sn = 0; for (let j = -4; j <= 4; j++) { const b = B[i + j]; if (b.m === 'fm' === (a.m === 'fm')) { so = 1; if (a.m !== 'fm') { ok = 1; break; } if (Math.abs(a.n - b.n) < 0.1) { sn = 1; if (Math.abs(a.tl - b.tl) < 2) { ok = 1; break; } } } }
   tot++; if (a.m === 'fm') fm++; if (!ok) { if (!so) a.m === 'fm' ? falta++ : sobra++; else if (!sn) alt++; else vol++; if (ini < 0) ini = i; } else if (ini >= 0) { L.push([ini, i]); ini = -1; } }

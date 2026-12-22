@@ -338,6 +338,7 @@ var RGVGM = (function () {
         // RG: parâmetros no meio da nota e na soltura também no OPM (YM2151; antes só no OPN)
         if (chip.kind === 'opn' || chip.kind === 'opm') { fmLfo(chip, id, t); pk0 = fmPk(snap); (chip.mpk || (chip.mpk = []))[ch] = pk0; if (chip.pend) chip.pend[ch] = null; }
         var onEv = pk0 ? { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj, fxBase: pk0 } : { c: id, t: t, k: 'on', n: st.n, v: st.v, pan: st.pan, mute: st.mute, tb: tbObj };
+        if (chip.sobK) onEv.k = 'sob';
         if (chip.volta) onEv.k = 'volta';   // não é ataque: a nota que estava por baixo do DAC reaparece
         R0push(onEv);
         if (pk0) { (chip.onEv || (chip.onEv = []))[ch] = onEv; }
@@ -831,6 +832,21 @@ var RGVGM = (function () {
       }
       return false;
     }
+    // o DAC desliga logo depois do ataque, na mesma rajada (Alien 3)? então é uma nota comum
+    function dacSai(b, p) {
+      p += 3;
+      for (var w = 0, g = 0; g < 400 && w < 350 && p < b.length; g++) {
+        var c = b[p];
+        if (c === 0x52 && b[p + 1] === 0x2B) return !(b[p + 2] & 0x80);
+        if (c === 0x52 || c === 0x53) p += 3;
+        else if (c === 0x50 || c === 0x4F) p += 2;
+        else if (c === 0x61) { w += b[p + 1] | (b[p + 2] << 8); p += 3; }
+        else if (c >= 0x70 && c <= 0x7F) { w += (c & 15) + 1; p++; }
+        else if (c >= 0x80 && c <= 0x8F) { w += c & 15; p++; }
+        else return false;
+      }
+      return false;
+    }
     // o DAC religa (ou a tecla do FM 6 muda) em menos de um quadro? então não dá para ouvir a nota de baixo
     function dacVolta(b, p) {
       var w = 0, L3 = { 0x4F: 2, 0x50: 2, 0x68: 12, 0x90: 5, 0x91: 5, 0x92: 6, 0x93: 11, 0x94: 2, 0x95: 5 };
@@ -838,7 +854,7 @@ var RGVGM = (function () {
       for (var g = 0; g < 4000 && w < 735 && p < b.length; g++) {
         var c = b[p];
         if (c === 0x66) return true;
-        if (c === 0x52 && ((b[p + 1] === 0x2B && (b[p + 2] & 0x80)) || (b[p + 1] === 0x28 && (b[p + 2] & 7) === 6))) return true;
+        if (c === 0x52 && ((b[p + 1] === 0x2B && (b[p + 2] & 0x80)) || (b[p + 1] === 0x28 && (b[p + 2] & 0xF7) === 6))) return true;   // (reapertar tecla já presa não é nota nova: Puggsy)
         if (c === 0x67) { p += 7 + (u32(b, p + 3) & 0x7FFFFFFF); continue; }
         if (c === 0x61) { w += b[p + 1] | (b[p + 2] << 8); p += 3; continue; }
         if (c === 0x62) { w += 735; p++; continue; }
@@ -853,6 +869,12 @@ var RGVGM = (function () {
       chip.used = true; chip.lastW = t;
       chip.regs[port][a] = d;
       opnGlob(chip, port, a, d);
+      // pan do canal 6 com o DAC ligado: vale para a percussão (Alien 3 joga cada batida para um lado); L e R desligados é o jogo
+      // calando o canal entre as batidas
+      if (REC && port === 1 && a === 0xB6 && chip.chip === 'YM2612' && chip.dac && (d & 0xC0) && (d >> 6) !== chip.panDac) {
+        if (chip.panDac != null || (d >> 6) !== 3) REC.push({ c: 'YM2612 · DAC', t: t, k: 'pan', pan: [64, 127, 0, 64][d >> 6] });
+        chip.panDac = d >> 6;
+      }
       if (port === 0 && a === 0x2B) {
         // RG: o DAC toca por cima do FM 6 sem soltar a tecla: ao desligar, a nota que ficou por baixo volta a soar (Wiz 'n' Liz,
         // Puggsy, Lotus II, Zool). A que foi atacada com o DAC ligado entra aqui, quando começa a ser ouvida
@@ -884,6 +906,9 @@ var RGVGM = (function () {
         var on = (d >> 4) & 15;
         if (ch === 2 && chip.ch3sp && chip.kind !== 'opm') { ext3Key(chip, on); chip.keyed[2] = on ? 1 : 0; return; }
         if (on && !chip.keyed[ch] && !(chip.dac && ch === 5 && chip.chip === 'YM2612')) fmKey(chip, ch);
+        // nota pressionada com o DAC ligado: não se ouve agora, mas pode aparecer quando ele desligar, já no meio da queda
+        else if (on && !chip.keyed[ch] && REC) { chip.sobK = !dacSai(b, p); fmKey(chip, ch); chip.sobK = false; }
+        if (DS && on && ch === 5 && chip.chip === 'YM2612' && !chip.keyed[5]) (DS.fm6 = DS.fm6 || []).push(t);   // (separa os blocos do DAC)
         if (!on && chip.keyed[ch]) fmOff(chip, ch);
         chip.keyed[ch] = on ? 1 : 0;
       }
@@ -3872,7 +3897,7 @@ var RGVGM = (function () {
     if (scsps && scsps.dspUsed) { var dr = []; for (var di2 = 0x380; di2 < 0x600; di2++) dr.push(scsps.r[di2]); var nz = dr.some(function (x) { return x; }); if (nz) res.scspDsp = { regs: dr, rbl: (scsps.r[0x201] >> 7) & 3 }; }
     if (REC) {
       // só canais que tocaram alguma nota
-      var used = {}; REC.forEach(function (e) { if (e.k === 'on' || e.k === 'hit') used[e.c] = (used[e.c] || 0) + 1; });
+      var used = {}; REC.forEach(function (e) { if (e.k === 'on' || e.k === 'hit') used[e.c] = (used[e.c] || 0) + 1; else if (e.k === 'volta' && !used[e.c]) used[e.c] = 1; });   // ('volta': FM 6 só com notas por baixo do DAC)
       res.midi = { events: REC, chans: mchans.filter(function (m) { return used[m.id]; }).map(function (m) { m.notes = used[m.id]; return m; }) };
     }
     if (PCM) {
@@ -4193,7 +4218,8 @@ var RGVGM = (function () {
     for (var i = 0; i < o.length; i++) { while (k < bits) { ac = ((ac << 8) | (q < fim ? b[q] : 0)) & 0xFFFFFF; q++; k += 8; } k -= bits; o[i] = (((ac >> k) & ((1 << bits) - 1)) << sh) + soma; }
     return o;
   }
-  function mdGrid(b, p) {
+  function mdGrid(b, p, gapMin) {
+    var p0 = p; gapMin = gapMin || 250;
     var L = { 0x4F: 2, 0x50: 2, 0x61: 3, 0x62: 1, 0x63: 1, 0x68: 12, 0x90: 5, 0x91: 5, 0x92: 6, 0x93: 11, 0x94: 2, 0x95: 5 };
     var ts = [], bs = [], t = 0, lastT = -1e9, guard = 0, end = b.length;
     while (p < end && guard++ < 6000000) {
@@ -4205,18 +4231,24 @@ var RGVGM = (function () {
       if (c === 0x63) { t += 882; p++; continue; }
       if (c >= 0x70 && c <= 0x7F) { t += (c & 15) + 1; p++; continue; }
       if (c >= 0x80 && c <= 0x8F) { t += c & 15; p++; continue; }
-      if (c === 0x50 || c === 0x53 || (c === 0x52 && (b[p + 1] === 0x28 || b[p + 1] >= 0x30))) { if (t - lastT > 250) bs.push(t); if (t !== lastT) ts.push(t); lastT = t; }
+      if (c === 0x50 || c === 0x53 || (c === 0x52 && (b[p + 1] === 0x28 || b[p + 1] >= 0x30))) { if (t - lastT > gapMin) bs.push(t); if (t !== lastT) ts.push(t); lastT = t; }
       p += L[c] || (c >= 0x30 && c <= 0x3F ? 2 : c >= 0x40 && c <= 0x5F ? 3 : c >= 0xA0 && c <= 0xBF ? 3 : c >= 0xC0 && c <= 0xDF ? 4 : c >= 0xE0 ? 5 : 1);
     }
-    if (bs.length < 40) return null;
+    // driver que escreve quase sem parar (Verytex: um passo a cada 3,6 ms): as pausas entre os passos são menores
+    if (bs.length < 40) return gapMin > 100 && t > 220500 ? mdGrid(b, p0, 90) : null;
     function fit(n, h) { var cs = 0, sn = 0; for (var k = 0; k < n; k++) { var x = 2 * Math.PI * bs[k] / 44100 * h; cs += Math.cos(x); sn += Math.sin(x); } return Math.sqrt(cs * cs + sn * sn) / n; }
     var f60 = fit(bs.length, 60);
     if (f60 > 0.9) return { h60: true };
     var T = bs[bs.length - 1] / 44100, T1 = Math.min(T, 15), n1 = bs.length, best = { f: 0 }, top = { f: 0 }, h, q;
     while (n1 > 40 && bs[n1 - 1] / 44100 > T1) n1--;
-    for (h = 45; h <= 260; h += 0.1 / T1) { q = fit(n1, h); if (q > best.f + 0.03) best = { h: h, f: q }; if (best.f > 0.9 && h > best.h * 1.6) break; }
+    for (h = 45; h <= 300; h += 0.1 / T1) { q = fit(n1, h); if (q > best.f + 0.03) best = { h: h, f: q }; if (best.f > 0.9 && h > best.h * 1.6) break; }
     for (h = best.h - 0.15 / T1; h <= best.h + 0.15 / T1; h += 0.03 / T) { q = fit(bs.length, h); if (q > top.f) top = { h: h, f: q }; }
-    if (top.f < 0.88 || top.f < f60 + 0.15) return null;
+    // (0,88: rajadas compridas espalham o começo; Sunset Riders a 116 Hz dá 0,87. Longe de 60 e com muitas rajadas, 0,8 basta; abaixo disso o Thunder Force IV piorava)
+    if (f60 > 0.6 && Math.abs(top.h - 60) < 0.5) return { h60: true };
+    // pico isolado (sem encaixe em 1,5x nem em meia taxa): é a taxa do driver mesmo com muita rajada atrasada pelo DAC (Sunset
+    // Riders: 116,1 Hz com 0,42 a 0,88; a 60 Hz os trêmulos de altura saíam pela média)
+    var isol = top.f >= 0.4 && f60 < 0.1 && bs.length >= 300 && Math.max(fit(bs.length, top.h * 1.5), fit(bs.length, top.h / 2)) < top.f * 0.25;
+    if (!isol && top.f < (f60 < 0.3 && bs.length >= 100 ? 0.8 : 0.88) || top.f < f60 + 0.15) return null;
     var F = 44100 / top.h, NB = 60, H = new Float64Array(NB), s0, i;
     for (i = 0; i < ts.length; i++) H[Math.floor((ts[i] % F) / F * NB) % NB]++;
     var lim = ts.length * 0.004, bk = 0, be = 0;

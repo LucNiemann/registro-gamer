@@ -1098,3 +1098,17 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   calava a batida); a `volta` conta na escolha do tamanho da linha; os blocos do DAC não passam por cima dela.
 - `cmpfm6.js`: o que se ouve no canal 6 a cada 5 ms. Nas 84: tudo dentro de 0,2% do tempo. O cmpvgm usa isso para os OFF do FM 6.
 - Totais com este comparador: 372 (conversor antigo) -> 103 -> 73. Sintéticos em zero, outros chips idênticos (44/44).
+
+## Mega Drive: acervo inteiro (2026-12-22)
+- `rodar-md-acervo.sh`: as 1.663 músicas (uns 35 min), uma linha cada; `resultado-md-acervo.txt` é o último resultado.
+- Efeito 2Fxx (fork): nota de FM no canal 6 por baixo da batida, sem mexer no DAC (sample, taxa e volume guardados). O leitor
+  manda `sob` para a tecla apertada com o DAC ligado; o conversor só usa se a nota chega a ser ouvida, num tique livre. No
+  Furnace oficial o 2Fxx não existe: a nota cortaria a batida.
+- `mdGrid`: aceita pico isolado (Sunset Riders, 116,1 Hz: trêmulos de altura saíam pela média em 25-55% do tempo), driver que
+  escreve quase sem parar (Verytex, 138/123 Hz) e encaixe de 0,8 para cima; abaixo disso o Thunder Force IV piorava.
+- Percussão do DAC com pan (Alien 3): o B6 escrito com o DAC ligado vira 08xx mesmo sem nota de FM.
+- Fim de sample com nota presa por baixo não solta a tecla (Puggsy); reapertar tecla já presa não é nota nova.
+- Thunder Force IV: o Timer B não muda dentro da música; o que resta lá são notas isoladas, não troca de tempo.
+- Medidores: cmpfm6 e cmpdac descontam o atraso constante do começo.
+- Android: a barra da notificação voltava ao começo (a capa animada reenviava a posição gravada no início da música) e não
+  existia nos formatos do motor web (`rgUltPos`).

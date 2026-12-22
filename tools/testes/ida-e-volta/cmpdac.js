@@ -29,14 +29,16 @@ function dac(f) {
   pinta(t); const y = new Float32Array(n >> 2); for (let i = 0; i + 8 < n; i += 4) { let q = 0; for (let k = 0; k < 8; k++) q += out[i + k]; y[i >> 2] = q / 8; }
   return { x: y, n: Math.floor(tot / 4) };
 }
-const [a, bb] = process.argv.slice(2), V = process.argv.includes('-v'), A = dac(a), B = dac(bb), N = Math.min(A.n, B.n), W = Math.round(SR * 0.1);
+let [a, bb] = process.argv.slice(2), V = process.argv.includes('-v'), A = dac(a), B = dac(bb), N = Math.min(A.n, B.n), W = Math.round(SR * 0.1);
 // tira a media movel (o DAC parado num valor nao soa) e compara
 const ac = x => { const o = new Float32Array(x.length); let m = 0; for (let i = 0; i < x.length; i++) { m += (x[i] - m) * 0.01; o[i] = x[i] - m; } return o; };
-const X = ac(A.x), Y = ac(B.x); let s = 0, q = 0, ruim = 0; const J = Math.round(SR * 0.025);
+const X = ac(A.x), Y = ac(B.x); // atraso constante do começo (até 0,3 s): pela energia a cada 5 ms
+let G0 = 0; { const E = x => { const o = []; for (let i = 0; i + 55 < Math.min(x.length, SR * 40); i += 55) { let e = 0; for (let k = 0; k < 55; k++) e += Math.abs(x[i + k]); o.push(e); } return o; }, u = E(X), v = E(Y); let m = -1; for (let j = 0; j <= 120; j++) { const g = j & 1 ? -(j + 1 >> 1) : j >> 1; let c = 0; for (let i = 60; i < u.length - 60; i++) c += Math.min(u[i], v[i + g] || 0); if (c > m * 1.03) { m = c; G0 = g * 55; } } }
+let s = 0, q = 0, ruim = 0; const J = Math.round(SR * 0.025);
 for (let i = 0; i + W < N; i += W) {
-  let ea = 0, eb = 0; for (let k = 0; k < W; k++) { ea += X[i + k] ** 2; eb += Y[i + k] ** 2; }
+  let ea = 0, eb = 0; for (let k = 0; k < W; k++) { ea += X[i + k] ** 2; eb += (Y[i + G0 + k] || 0) ** 2; }
   if (ea / W < 2 && eb / W < 2) continue;
-  let best = 0, bj = 0; for (let j = -J; j <= J; j++) { let c = 0, e2 = 0; if (i + j < 0) continue; for (let k = 0; k < W; k += 3) { const y = Y[i + j + k] || 0; c += X[i + k] * y; e2 += y * y; } const r = 3 * c / Math.sqrt(ea * 3 * e2 + 1e-9); if (r > best) { best = r; bj = j; } }
+  let best = 0, bj = 0; for (let j = -J; j <= J; j++) { let c = 0, e2 = 0; if (i + G0 + j < 0) continue; for (let k = 0; k < W; k += 3) { const y = Y[i + G0 + j + k] || 0; c += X[i + k] * y; e2 += y * y; } const r = 3 * c / Math.sqrt(ea * 3 * e2 + 1e-9); if (r > best) { best = r; bj = j; } }
   q++; s += best; if (best < 0.9) { ruim++; } if (V) console.log((i / SR).toFixed(1) + 's', best.toFixed(3), (bj / SR * 1000).toFixed(1) + 'ms', 'forca', Math.sqrt(ea / W).toFixed(1), Math.sqrt(eb / W).toFixed(1));
 }
 console.log(q ? `DAC: ${q} trechos com som, semelhança ${(s / q).toFixed(3)}, ${ruim} abaixo de 0,9` : 'DAC: sem som');

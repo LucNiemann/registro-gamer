@@ -181,6 +181,8 @@ secs.forEach(sc => {
     const nearG = (X, i0, k) => { for (let d = -4; d <= 4; d++) { const x = X.S[i0 + d], y = X.S[i0 + d - 1]; if (x && y && x.g[k] !== y.g[k]) return true; } return false; };
     for (const k in a.g) if (a.g[k] !== b.g[k] && !nearG(A, ia, k) && !nearG(B, ib, k) && (k !== 'dac' || a[5].on || b[5].on)) {   /* DAC ligado com o canal 6 calado não muda o som */ gd[k] = (gd[k] || 0) + 1; gd[k + '_ex'] = a.g[k] + ' x ' + b.g[k]; }
   }
+  // (DAC ligado ou não com o FM 6 mudo por baixo: vale o que se ouve)
+  if (gd.dac && !ouvido6().L.some(q => q[1] - q[0] > 0.03 && q[0] < sc.t1 && q[1] > sc.t0)) delete gd.dac;
   for (const k in gd) if (!/_ex$/.test(k) && gd[k] * STEP > 0.03) prob.push('global ' + k + ' diferente por ' + (gd[k] * STEP * 1000).toFixed(0) + ' ms (' + gd[k + '_ex'] + ')');
   const ia0 = Math.round(sc.t0 / STEP), ia1 = Math.min(A.S.length - 1, Math.round(sc.t1 / STEP));
   const wa = (A.S[ia1] || A.S[A.S.length - 1]).dacW - (A.S[ia0] || A.S[0]).dacW, wb = (B.S[Math.min(B.S.length - 1, ia1 + lagI)] || B.S[B.S.length - 1]).dacW - (B.S[Math.max(0, ia0 + lagI)] || B.S[0]).dacW;

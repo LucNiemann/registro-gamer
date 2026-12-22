@@ -977,20 +977,34 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     // nota nunca parou e ela sobra
     per.forEach(function (l, ch) {
       if (!l.some(function (x) { return x.e.k === 'hit' && /YM2612 · DAC/.test(x.e.c); })) return;
-      var sob = false, dono = false;   // dono: há nota de FM presa por baixo
+      var sob = false, dono = false, fimS = 0;   // dono: há nota de FM presa por baixo
+      // nota pressionada com a batida tocando: 2Fxx do nosso Furnace (entra sem calar o DAC). Só se ela chega a ser ouvida, e num
+      // tique livre (o canal só leva uma nota por tique)
+      function porBaixo(x, i) {
+        var j, ouve = false;
+        for (j = i + 1; j < l.length; j++) { var e = l[j].e, k = e.k; if (!/YM2612 · FM 6/.test(e.c)) continue; if (k === 'volta') { ouve = true; break; } if (k === 'on' || k === 'sob' || k === 'off') break; }
+        if (!ouve || opts.rowMode === 'editar') return false;
+        var occ = {}; for (var w = Math.max(0, i - 40); w < l.length && l[w].f <= x.f + 6; w++) if (l[w].e.k === 'hit' || (l[w].e.k === 'off' && l[w].e.dacEnd)) occ[l[w].f] = 1;
+        for (var g = 0; g < 4; g++) if (!occ[x.f + g] && x.f + g < l[j].f) { x.f += g; x.e = Object.assign({}, x.e, { k: 'sob' }); mexeu = true; return true; }
+        return false;
+      }
+      var mexeu = false;
       per[ch] = l.filter(function (x, i) {
         var e = x.e, k = e.k;
         if (!/YM2612 · FM 6/.test(e.c)) {
-          if (k === 'hit') sob = true;
+          if (k === 'hit') { sob = true; fimS = res.pcm && res.pcm[e.id] ? e.t + res.pcm[e.id].data.length / (e.rate || res.pcm[e.id].rate) * 44100 : 1e18; }
           // o fim do disparo do DAC não pode calar a nota de FM que já tomou o canal (ou que toma neste mesmo tique)
-          if (k === 'off' && e.dacEnd) { if (!sob) return false; for (var jd = i + 1; jd < l.length && l[jd].f <= x.f + 1; jd++) if (l[jd].e.k === 'volta' || l[jd].e.k === 'on') return false; }
+          if (k === 'off' && e.dacEnd) { if (!sob) return false; for (var jd = i + 1; jd < l.length && l[jd].f <= x.f + 1; jd++) if (l[jd].e.k === 'volta' || l[jd].e.k === 'on') return false;
+            // com nota de FM presa por baixo, o OFF soltaria a tecla dela: se o sample já está no fim, ele acaba sozinho (Puggsy)
+            if (dono) { if (fimS - e.t < 1323) return false; dono = false; } }
           return true;
         }
         if (k === 'on') {
-          // nota e batida no mesmo tique: fica a batida, e a nota entra (com ataque) quando o DAC desliga
-          for (var j0 = i + 1; j0 < l.length && l[j0].f === x.f; j0++) if (l[j0].e.k === 'hit') { dono = false; return false; }
+          // nota e batida no mesmo tique: a nota entra por baixo da batida, no tique seguinte
+          for (var j0 = i + 1; j0 < l.length && l[j0].f === x.f; j0++) if (l[j0].e.k === 'hit') return (dono = porBaixo(x, i));
           sob = false; dono = true; return true;
         }
+        if (k === 'sob') { if (!sob) { dono = false; return false; } return (dono = porBaixo(x, i)); }
         if (k === 'volta') {
           if (!sob) return false;
           for (var j = i + 1; j < l.length && l[j].f === x.f; j++) if (l[j].e.k === 'hit' || l[j].e.k === 'on') return false;
@@ -999,6 +1013,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
         if (k === 'off') { dono = false; return !sob; }
         return !sob || k === 'pan' || (k === 'fx' && e.g);
       });
+      if (mexeu) per[ch].sort(function (a, b) { return a.f - b.f; });
     });
     // RG: nota de duração zero (KEY ON e OFF no mesmo instante, como a inicialização dos canais no Comix Zone) não soa: sai
     // (antes, com o OFF indo para a linha seguinte, virava uma nota de 1 quadro audível)
@@ -1191,7 +1206,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     for (c = 0; c < L.chans; c++) { var curTb = null, curFix = 0; per[c].forEach(function (x) {
       var e = x.e;
       if (e.k === 'hit') x.ins = hitIns(e.id);
-      else if (e.k === 'on' || e.k === 'swap' || e.k === 'volta') { x.fixBlk = oplFixBlk(c, e); x.hw = !!(e.hw && L.fam[c].nes && opts.rowMode !== 'editar'); x.ins = insFor(e.tb, L.fam[c], c, x.hw ? 'hw' : x.fixBlk); curTb = e.tb; curFix = x.fixBlk; }
+      else if (e.k === 'on' || e.k === 'swap' || e.k === 'volta' || e.k === 'sob') { x.fixBlk = oplFixBlk(c, e); x.hw = !!(e.hw && L.fam[c].nes && opts.rowMode !== 'editar'); x.ins = insFor(e.tb, L.fam[c], c, x.hw ? 'hw' : x.fixBlk); curTb = e.tb; curFix = x.fixBlk; }
       else if (e.k === 'pitch' && curTb && e.fn != null && oplSysOf[c] && !oplBlkOk(c, e, curFix)) {
         var nf = oplFixBlk(c, e);
         x.e = Object.assign({}, e, { k: 'swap', tb: curTb }); x.fixBlk = nf; x.ins = insFor(curTb, L.fam[c], c, nf); curFix = nf;
@@ -1344,7 +1359,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     if (!autoLoop && res.cutSeconds > 0) totalF = Math.min(totalF, Math.ceil(res.cutSeconds * hz));
 
     // quadros por linha: o maior R em que quase não há duas notas na mesma linha do mesmo canal
-    var onsets = per.map(function (l, ch) { var sh = L.fam[ch].early || 0; return l.filter(function (x) { return x.e.k === 'on' || x.e.k === 'hit' || x.e.k === 'volta'; }).map(function (x) { return Math.max(0, x.f - sh); }); });
+    var onsets = per.map(function (l, ch) { var sh = L.fam[ch].early || 0; return l.filter(function (x) { return x.e.k === 'on' || x.e.k === 'hit' || x.e.k === 'volta' || x.e.k === 'sob'; }).map(function (x) { return Math.max(0, x.f - sh); }); });
     var nOn = onsets.reduce(function (s, l) { return s + l.length; }, 0) || 1;
     // RG: a linha pode ter um número fracionário de quadros (velocidades alternadas, "groove"): sequenciadores de
     // jogo com tempo fracionário. Ex.: Crash 3 a 50 Hz, semicolcheia = 5,25 quadros = velocidades 5 6 5 5.
@@ -2005,6 +2020,15 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
               hasVol = true;
             }
             else lastVol = v2;
+          } else if (e.k === 'sob') {
+            // nota de FM por baixo da batida (2F01): não muda o que o DAC está tocando
+            if (x.ins == null || seenOn || cl.note != null) return;
+            var psb = splitPitch(e.n + st.add);
+            if (st.leg) { cl.fx[0xEA] = 0; st.leg = false; }
+            cl.fx[0x2F] = 1; cl.ins = x.ins; cl.note = clampNote(psb.b + F.nOff);
+            if (psb.f !== st.fine) { cl.fx[0xE5] = 0x80 + psb.f; st.fine = psb.f; }
+            if (e.pan != null) { var pvs = e.mute ? 0x00 : panOf(e.pan); if (pvs !== st.pan) { cl.fx[0x08] = pvs; st.pan = pvs; } }
+            cl.vol = F.vol(e.v); st.vol = cl.vol; if (d) { cl.fx[0xED] = d; cl.d = d; }
           } else if (e.k === 'volta') {
             // legato para o instrumento de FM: o nosso Furnace desliga o DAC e a nota de baixo volta sem ataque
             if (x.ins == null || seenOn) return;

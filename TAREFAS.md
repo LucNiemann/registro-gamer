@@ -50,8 +50,9 @@ Próxima: terminar as pendências do Mega Drive; depois SN76489 sozinho, PC Engi
 
 ### Pendências dessas famílias
 - Mega Drive, lote real (73 problemas em 16 músicas):
-  - FM 6 por baixo do DAC: feito (o que se ouve no canal bate nas 84). Resta o ataque: nota pressionada junto com a batida ou
-    no meio dela entra com ataque novo quando a batida acaba, e no chip já entra no meio da queda (Lotus II).
+  - **Acervo inteiro (1.663 músicas, 2026-12-22): 1.437 sem nenhuma diferença; 1.200 → 1.001 diferenças; FM 6 errado em mais de
+    1,5% do tempo: 123 → 76 músicas.** Resultado por música em `resultado-md-acervo.txt` (`rodar-md-acervo.sh`). Onde mais sobra:
+    Batman and Robin, TMNT Hyperstone Heist (LFO, ruído), Kid Chameleon, Lotus II, Top Gear 2, El Viento, Mega Man Wily Wars.
   - Fantasy Area: pan e algumas trocas do modo especial do FM 3. Big Boss e Beach Music: LFO trocado no meio.
   - Title Theme (ruído pela frequência do canal 3), Batman Forever, Elemental Master, Kids in Battle, Mortal Kombat.
 - Thunder Force IV: o tempo é o do Timer B e muda de música para música (85, 79, 66 Hz): agora é achado sozinho. Ficam 5 problemas
