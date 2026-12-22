@@ -887,8 +887,8 @@
     function lsGet(k){try{var v=localStorage.getItem('rgAgc2:'+k);return v===null?null:parseFloat(v);}catch(e){return null;}}
     function lsSet(k,v){try{localStorage.setItem('rgAgc2:'+k,v.toFixed(1));}catch(e){}}
       // ganho da an\u00e1lise pr\u00e9via (medido antes de tocar, na escala do ganhos.json): guardado \u00e0 parte do aprendido ao vivo
-      function psGet(k){try{var v=localStorage.getItem('rgAgcQ:'+k);return v===null?null:parseFloat(v);}catch(e){return null;}}
-      function psSet(k,v){try{localStorage.setItem('rgAgcQ:'+k,v.toFixed(1));}catch(e){}}
+      function psGet(k){try{var v=localStorage.getItem('rgAgcR:'+k);return v===null?null:parseFloat(v);}catch(e){return null;}}
+      function psSet(k,v){try{localStorage.setItem('rgAgcR:'+k,v.toFixed(1));}catch(e){}}
     function toPath(k){
       k=String(k||'').split('#')[0];
       var m=/[?&]url=([^&]+)/.exec(k); if(m){try{k=decodeURIComponent(m[1]);}catch(e){}}
@@ -1805,7 +1805,7 @@
     };
     return V;
   }
-    var CT_PLAYER_VERSAO=36;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+    var CT_PLAYER_VERSAO=37;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
     var ctV=rgVisMake(), ctVfSub='bars';
     try{var _sv=localStorage.getItem('rgVisModo');if(_sv==='notes')ctVfSub=_sv;}catch(e){}
     var ctVf={on:false,modo:'osc',info:{n:0},dados:null,ativos:null,vivo:[],pico:[],vis:null,ult:null};

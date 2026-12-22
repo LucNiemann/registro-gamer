@@ -382,6 +382,8 @@ M	src/engine/platform/es5506.cpp
 M	src/engine/platform/es5506.h
 M	src/engine/platform/fds.cpp
 M	src/engine/platform/fds.h
+M	src/engine/platform/fmshared_OPN.h
+M	src/engine/platform/fmsharedbase.h
 M	src/engine/platform/genesis.cpp
 M	src/engine/platform/genesis.h
 M	src/engine/platform/genesisext.cpp

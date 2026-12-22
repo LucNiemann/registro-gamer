@@ -1,0 +1,763 @@
+From 7a8232e3b7b9915ae84169bb9b7731d7cf02d1e6 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:42:29 -0300
+Subject: [PATCH] Mega Drive: musicas do DefleMask (.dmf e .fur feitos deles)
+ tocadas pelas regras dele: canal 3 expandido, deslizes, vibrato, arpejo,
+ niveis e notas; -furout
+
+---
+ src/engine/engine.cpp              |  5 +++
+ src/engine/engine.h                |  5 +++
+ src/engine/fileOps/dmf.cpp         |  6 +++
+ src/engine/fileOps/fur.cpp         |  3 ++
+ src/engine/platform/fmshared_OPN.h | 50 ++++++++++++++++++++-
+ src/engine/platform/fmsharedbase.h |  4 ++
+ src/engine/platform/genesis.cpp    | 27 +++++++++++-
+ src/engine/platform/genesis.h      |  3 ++
+ src/engine/platform/genesisext.cpp | 28 ++++++++++--
+ src/engine/platform/sms.cpp        | 30 +++++++++++++
+ src/engine/platform/sms.h          |  2 +
+ src/engine/playback.cpp            | 71 ++++++++++++++++++++++++++++--
+ src/engine/song.cpp                |  1 +
+ src/engine/song.h                  |  5 +++
+ src/main.cpp                       | 25 ++++++++++-
+ 15 files changed, 256 insertions(+), 9 deletions(-)
+
+diff --git a/src/engine/engine.cpp b/src/engine/engine.cpp
+index a5cc3b3c3..29abb3a12 100644
+--- a/src/engine/engine.cpp
++++ b/src/engine/engine.cpp
+@@ -2189,6 +2189,11 @@ int DivEngine::calcBaseFreqFNumBlock(double clock, double divider, int note, int
+   if (song.compatFlags.linearPitch) { // linear
+     return (note<<7);
+   }
++  // RG: tabela de notas do DefleMask no YM2612 (644 682 723 766 811 859 911 965 1022 1083 1147 1215): arredonda, em vez de
++  // cortar (ré, ré# e sol saíam 1 abaixo)
++  if (song.compatFlags.rgDefle() && divider==9440540.0 && bits==11 && fixedBlock<=0 && note>=60 && note<156) {
++    return (int)(calcBaseFreq(clock,divider,60+note%12,false)*0.9998+0.5)|(((note-60)/12)<<11);
++  }
+   int bf=calcBaseFreq(clock,divider,note,false);
+   if (fixedBlock>0) {
+     CONVERT_FNUM_FIXEDBLOCK(bf,bits,fixedBlock-1);
+diff --git a/src/engine/engine.h b/src/engine/engine.h
+index d2b5a2c72..08f2b9cd2 100644
+--- a/src/engine/engine.h
++++ b/src/engine/engine.h
+@@ -321,6 +321,9 @@ struct DivChannelState {
+   unsigned char arp, arpStage, arpTicks, arpSpeed, panL, panR, panRL, panRR, lastVibrato, lastPorta, cutType;
+   // RG: estado do arpejo usado neste tick (no modo FamiTracker arpStage guarda o próximo)
+   unsigned char rgArpUse;
++  // RG: DefleMask: contador do arpejo (anda sempre, menos no tick de cada nota) e marca de nota neste tick
++  int rgDefleArp;
++  bool rgDefleNote;
+   // doNote: whether a note is going to occur.
+   // legato: whether legato (EAxx) is enabled.
+   // portaStop: a compatibility thing.
+@@ -384,6 +387,8 @@ struct DivChannelState {
+     arp(0),
+     arpStage(-1),
+     rgArpUse(0),
++    rgDefleArp(0),
++    rgDefleNote(false),
+     arpTicks(1),
+     arpSpeed(1),
+     panL(255),
+diff --git a/src/engine/fileOps/dmf.cpp b/src/engine/fileOps/dmf.cpp
+index f96e3a2c9..1e851de2f 100644
+--- a/src/engine/fileOps/dmf.cpp
++++ b/src/engine/fileOps/dmf.cpp
+@@ -1112,6 +1112,12 @@ bool DivEngine::loadDMF(unsigned char* file, size_t len) {
+       }
+     }
+ 
++    // RG: Mega Drive: toca pelas regras do DefleMask; ele arredonda o volume para cima (o TL saía 1 passo mais baixo)
++    if (!getConfInt("noDMFCompat",0) && (ds.system[0]==DIV_SYSTEM_GENESIS || ds.system[0]==DIV_SYSTEM_GENESIS_EXT)) {
++      ds.compatFlags.rgDefleOn=true;
++      ds.compatFlags.ceilVolumeScaling=true;
++    }
++
+     // handle compound systems
+     if (ds.system[0]==DIV_SYSTEM_GENESIS) {
+       ds.systemLen=2;
+diff --git a/src/engine/fileOps/fur.cpp b/src/engine/fileOps/fur.cpp
+index b6e005b79..a0bf03c56 100644
+--- a/src/engine/fileOps/fur.cpp
++++ b/src/engine/fileOps/fur.cpp
+@@ -2457,6 +2457,9 @@ bool DivEngine::loadFur(unsigned char* file, size_t len, int variantID) {
+       ds.compatFlags.linearPitch=0;
+       ds.compatFlags.rgPartialPitch=true;
+     }
++    // RG: .fur de Mega Drive salvo a partir de um .dmf: as mesmas regras do DefleMask
++    ds.compatFlags.rgDefleOn=(ds.compatFlags.rgPartialPitch && (ds.system[0]==DIV_SYSTEM_YM2612 || ds.system[0]==DIV_SYSTEM_YM2612_EXT));
++    if (ds.compatFlags.rgDefle()) ds.compatFlags.ceilVolumeScaling=true;
+     ds.recalcChans();
+ 
+     if (active) quitDispatch();
+diff --git a/src/engine/platform/fmshared_OPN.h b/src/engine/platform/fmshared_OPN.h
+index a1aa8f842..169bc4ea7 100644
+--- a/src/engine/platform/fmshared_OPN.h
++++ b/src/engine/platform/fmshared_OPN.h
+@@ -24,6 +24,18 @@
+ #include "../../../extern/opn/ym3438.h"
+ #include "sound/ymfm/ymfm_opn.h"
+ 
++// RG: vibrato do DefleMask: o 2º valor do DIV_CMD_PITCH traz (vibrato<<1)|1 em unidades de F-Num (0: sem vibrato).
++// com ele ligado, o dó (limite da oitava) passa para a oitava de baixo, e a oscilação cai pela metade (rgVibC: menos se o dó
++// foi alcançado num deslize subindo)
++#define RG_DEFLE_VIB(_targetChan) \
++  _targetChan.rgVib=0; \
++  if (c.value2&1) { \
++    _targetChan.rgVib=(c.value2-1)/2; \
++    if (!_targetChan.rgVibC && (_targetChan.baseFreq&0xf800)>0 && (_targetChan.baseFreq&0x7ff)<=(int)parent->calcBaseFreq(chipClock,CHIP_FREQBASE,60,false)) { \
++      _targetChan.baseFreq=((int)parent->calcBaseFreq(chipClock,CHIP_FREQBASE,72,false)-1)|((_targetChan.baseFreq-0x800)&0xf800); \
++    } \
++  }
++
+ #define PLEASE_HELP_ME(_targetChan,blk) \
+   int boundaryBottom=parent->calcBaseFreq(chipClock,CHIP_FREQBASE,60,false); \
+   int boundaryTop=parent->calcBaseFreq(chipClock,CHIP_FREQBASE,72,false); \
+@@ -41,6 +53,27 @@
+     } else { \
+       _targetChan.baseFreq=_targetChan.portaPauseFreq; \
+     } \
++  } else if (parent->song.compatFlags.rgDefle()) { \
++    /* RG: DefleMask: o dó já está no limite da oitava. subindo, espera um tick; descendo, troca de oitava na hora. */ \
++    /* no fundo da oitava 0 o passo que passaria do limite não é dado */ \
++    if (destFreq>_targetChan.baseFreq) { \
++      if ((_targetChan.baseFreq&0x7ff)==boundaryBottom) { \
++        _targetChan.portaPauseFreq=_targetChan.baseFreq; \
++        _targetChan.portaPause=true; \
++        break; \
++      } \
++    } else if (destFreq<_targetChan.baseFreq) { \
++      if ((_targetChan.baseFreq&0xf800)==0) { \
++        if (destFreq<=boundaryBottom && _targetChan.baseFreq-c.value<=boundaryBottom) { \
++          _targetChan.baseFreq-=c.value; /* o passo é dado, mas só chega ao chip se algo regravar a altura (vibrato) */ \
++          if (_targetChan.baseFreq<0) _targetChan.baseFreq=0; \
++          _targetChan.inPorta=false; \
++          return 3; \
++        } \
++      } else if ((_targetChan.baseFreq&0x7ff)<=boundaryBottom) { \
++        _targetChan.baseFreq=(boundaryTop-1)|((_targetChan.baseFreq-0x800)&0xf800); \
++      } \
++    } \
+   } \
+   if (destFreq>_targetChan.baseFreq) { \
+     newFreq=_targetChan.baseFreq+c.value; \
+@@ -58,19 +91,30 @@
+   /* check for octave boundary */ \
+   /* what the heck! */ \
+   if (!_targetChan.portaPause) { \
++    /* RG: DefleMask: no alto da oitava 7 também para sem gravar */ \
++    if ((newFreq&0x7ff)>=boundaryTop && (newFreq&0xf800)>=0x3800 && parent->song.compatFlags.rgDefle()) { \
++      _targetChan.baseFreq=newFreq; \
++      _targetChan.inPorta=false; \
++      return 3; \
++    } \
+     if ((newFreq&0x7ff)>boundaryTop && (newFreq&0xf800)<0x3800) { \
+       if (parent->song.compatFlags.fbPortaPause) { \
+         _targetChan.portaPauseFreq=(boundaryBottom)|((newFreq+0x800)&0xf800); \
+         _targetChan.portaPause=true; \
++        if (parent->song.compatFlags.rgDefle()) { \
++          _targetChan.baseFreq=_targetChan.portaPauseFreq; \
++          _targetChan.rgVibC=true; \
++        } \
+         break; \
+       } else { \
+         newFreq=((newFreq&0x7ff)>>1)|((newFreq+0x800)&0xf800); \
+       } \
+     } \
+-    if ((newFreq&0x7ff)<boundaryBottom && (newFreq&0xf800)>0) { \
++    if (((newFreq&0x7ff)<boundaryBottom || ((newFreq&0x7ff)==boundaryBottom && !return2 && parent->song.compatFlags.rgDefle())) && (newFreq&0xf800)>0) { \
+       if (parent->song.compatFlags.fbPortaPause) { \
+         _targetChan.portaPauseFreq=newFreq=(boundaryTop-1)|((newFreq-0x800)&0xf800); \
+         _targetChan.portaPause=true; \
++        if (parent->song.compatFlags.rgDefle()) _targetChan.baseFreq=_targetChan.portaPauseFreq; \
+         break; \
+       } else { \
+         newFreq=((newFreq&0x7ff)<<1)|((newFreq-0x800)&0xf800); \
+@@ -140,6 +184,8 @@ class DivPlatformOPN: public DivPlatformFMBase {
+ 
+     struct OPNOpChannel: public SharedChannel {
+       unsigned char freqH, freqL;
++      int rgVib;   // RG: vibrato do DefleMask (unidades de F-Num)
++      bool rgVibC;
+       int portaPauseFreq;
+       signed char konCycles;
+       unsigned char block;
+@@ -148,6 +194,8 @@ class DivPlatformOPN: public DivPlatformFMBase {
+         SharedChannel(0,linear),
+         freqH(0),
+         freqL(0),
++        rgVib(0),
++        rgVibC(false),
+         portaPauseFreq(0),
+         konCycles(0),
+         block(0),
+diff --git a/src/engine/platform/fmsharedbase.h b/src/engine/platform/fmsharedbase.h
+index 85b2cac66..b38e04b82 100644
+--- a/src/engine/platform/fmsharedbase.h
++++ b/src/engine/platform/fmsharedbase.h
+@@ -53,6 +53,8 @@ class DivPlatformFMBase: public DivDispatch {
+       DivInstrumentFM state;
+       unsigned char freqH, freqL;
+       int portaPauseFreq;
++      int rgVib;   // RG: vibrato do DefleMask, somado em unidades de F-Num (vem no 2º valor do DIV_CMD_PITCH)
++      bool rgVibC;
+       unsigned char opMask;
+       signed char konCycles;
+       bool hardReset, opMaskChanged;
+@@ -62,6 +64,8 @@ class DivPlatformFMBase: public DivDispatch {
+         freqH(0),
+         freqL(0),
+         portaPauseFreq(0),
++        rgVib(0),
++        rgVibC(false),
+         opMask(15),
+         konCycles(0),
+         hardReset(false),
+diff --git a/src/engine/platform/genesis.cpp b/src/engine/platform/genesis.cpp
+index 70a925735..17b52c2af 100644
+--- a/src/engine/platform/genesis.cpp
++++ b/src/engine/platform/genesis.cpp
+@@ -926,7 +926,7 @@ void DivPlatformGenesis::tick(bool sysTick) {
+       } else if (parent->song.compatFlags.linearPitch) {
+         chan[i].freq=parent->calcFreq(chan[i].baseFreq,chan[i].pitch,chan[i].fixedArp?chan[i].baseNoteOverride:chan[i].arpOff,chan[i].fixedArp,false,2,chan[i].pitch2,chipClock,CHIP_FREQBASE,11,chan[i].state.block);
+       } else {
+-        int fNum=parent->calcFreq(chan[i].baseFreq&0x7ff,chan[i].pitch,chan[i].fixedArp?chan[i].baseNoteOverride:chan[i].arpOff,chan[i].fixedArp,false,2,chan[i].pitch2,chipClock,CHIP_FREQBASE,11);
++        int fNum=parent->calcFreq(chan[i].baseFreq&0x7ff,chan[i].pitch,chan[i].fixedArp?chan[i].baseNoteOverride:chan[i].arpOff,chan[i].fixedArp,false,2,chan[i].pitch2,chipClock,CHIP_FREQBASE,11)+chan[i].rgVib;
+         int block=(chan[i].baseFreq&0xf800)>>11;
+         if (fNum<0) fNum=0;
+         if (fNum>2047) {
+@@ -1041,6 +1041,14 @@ void DivPlatformGenesis::rgVgeDac(int sample, int rate) {
+   immWrite(0x2b,0x80);
+ }
+ 
++// RG: depois de regravar os níveis (tocar do meio, tirar o mudo), repõe os que um efeito do DefleMask tinha deixado crus
++void DivPlatformGenesis::rgPoeTLfx() {
++  for (int i=0; i<6; i++) {
++    if (isMuted[i] || (i==2 && extMode)) continue;
++    for (int j=0; j<4; j++) if (rgTLfx[i][j]>=0) rWrite((chanOffs[i]|opOffs[j])+ADDR_TL,rgTLfx[i][j]);
++  }
++}
++
+ void DivPlatformGenesis::muteChannel(int ch, bool mute) {
+   if (rgVge) {
+     isMuted[ch]=mute;
+@@ -1071,6 +1079,7 @@ void DivPlatformGenesis::muteChannel(int ch, bool mute) {
+     ch--;
+   }
+   rWrite(chanOffs[ch]+ADDR_LRAF,(IS_REALLY_MUTED(ch)?0:(chan[ch].pan<<6))|(chan[ch].state.fms&7)|((chan[ch].state.ams&3)<<4));
++  rgPoeTLfx();
+ }
+ 
+ void DivPlatformGenesis::commitState(int ch, DivInstrument* ins) {
+@@ -1091,10 +1100,13 @@ void DivPlatformGenesis::commitState(int ch, DivInstrument* ins) {
+     } else {
+       if (KVS(ch,i)) {
+         if (!chan[ch].active || chan[ch].insChanged) {
++          // RG: DefleMask: a nota depois de um corte volta ao nível do instrumento (o 12xx-15xx valia só até ali)
++          rgTLfx[ch][i]=-1;
+           rWrite(baseAddr+ADDR_TL,127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[ch].outVol&0x7f,127));
+         }
+       } else {
+         if (chan[ch].insChanged) {
++          rgTLfx[ch][i]=-1;
+           rWrite(baseAddr+ADDR_TL,op.tl);
+         }
+       }
+@@ -1125,6 +1137,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+         if (c.value!=DIV_NOTE_NULL) {
+           chan[c.chan].baseFreq=chan[c.chan].calcBaseFreq(c.value);
+           chan[c.chan].portaPause=false;
++          chan[c.chan].rgVibC=false;
+           chan[c.chan].note=c.value;
+           chan[c.chan].freqChanged=true;
+         }
+@@ -1206,6 +1219,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+         if (c.value!=DIV_NOTE_NULL) {
+           chan[c.chan].baseFreq=parent->calcBaseFreq(1,1,c.value,false);
+           chan[c.chan].portaPause=false;
++          chan[c.chan].rgVibC=false;
+           chan[c.chan].note=c.value;
+           chan[c.chan].freqChanged=true;
+         }
+@@ -1237,6 +1251,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+         chan[c.chan].baseFreq=NOTE_FNUM_BLOCK(c.value,11,chan[c.chan].state.block);
+         chan[c.chan].rawFreq=c.value&DIV_NOTE_RAW_FLAG;
+         chan[c.chan].portaPause=false;
++        chan[c.chan].rgVibC=false;
+         chan[c.chan].note=c.value;
+         chan[c.chan].freqChanged=true;
+       }
+@@ -1285,6 +1300,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+           rWrite(baseAddr+ADDR_TL,127);
+         } else {
+           if (KVS(c.chan,i)) {
++            rgTLfx[c.chan][i]=-1;
+             rWrite(baseAddr+ADDR_TL,127-VOL_SCALE_LOG_BROKEN(127-op.tl,chan[c.chan].outVol&0x7f,127));
+           } else {
+             rWrite(baseAddr+ADDR_TL,op.tl);
+@@ -1315,6 +1331,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+     }
+     case DIV_CMD_PITCH: {
+       chan[c.chan].pitch=c.value;
++      RG_DEFLE_VIB(chan[c.chan]);
+       chan[c.chan].freqChanged=true;
+       break;
+     }
+@@ -1513,6 +1530,12 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+       if (c.chan>=6) break;
+       unsigned short baseAddr=chanOffs[c.chan]|opOffs[orderedOps[c.value]];
+       DivInstrumentFM::Operator& op=chan[c.chan].state.op[orderedOps[c.value]];
++      // RG: no DefleMask o 12xx-15xx de uma portadora grava o nível cru, sem o volume da linha, e não muda o do instrumento
++      if (parent->song.compatFlags.rgDefle() && KVS(c.chan,orderedOps[c.value])) {
++        rgTLfx[c.chan][orderedOps[c.value]]=c.value2;
++        rWrite(baseAddr+ADDR_TL,(isMuted[c.chan] || !op.enable)?127:c.value2);
++        break;
++      }
+       op.tl=c.value2;
+       if (isMuted[c.chan] || !op.enable) {
+         rWrite(baseAddr+ADDR_TL,127);
+@@ -1794,6 +1817,7 @@ void DivPlatformGenesis::forceIns() {
+   }
+   immWrite(0x22,lfoValue);
+   flushFirst=true;
++  rgPoeTLfx();
+ }
+ 
+ void DivPlatformGenesis::toggleRegisterDump(bool enable) {
+@@ -1878,6 +1902,7 @@ void DivPlatformGenesis::reset() {
+   fmFreqBase=parent->song.compatFlags.rgPartialPitch?9440540.0:9437184.0;
+   memset(regPool,0,512);
+   memset(rgVgeReg,0,512);
++  memset(rgTLfx,-1,sizeof(rgTLfx));
+   for (int i=0; i<3; i++) {
+     rgVgeReg[0xb4+i]=0xc0;
+     rgVgeReg[0x1b4+i]=0xc0;
+diff --git a/src/engine/platform/genesis.h b/src/engine/platform/genesis.h
+index 5e244e7a3..21d97954f 100644
+--- a/src/engine/platform/genesis.h
++++ b/src/engine/platform/genesis.h
+@@ -29,6 +29,9 @@ extern "C" {
+ 
+ class DivPlatformGenesis: public DivPlatformOPN {
+   protected:
++    // RG: DefleMask: nível cru posto por 12xx-15xx (-1: nenhum); vale até o canal regravar o nível do instrumento
++    short rgTLfx[6][4];
++    void rgPoeTLfx();
+     const unsigned short chanOffs[6]={
+       0x00, 0x01, 0x02, 0x100, 0x101, 0x102
+     };
+diff --git a/src/engine/platform/genesisext.cpp b/src/engine/platform/genesisext.cpp
+index 08d8b2a44..21b354983 100644
+--- a/src/engine/platform/genesisext.cpp
++++ b/src/engine/platform/genesisext.cpp
+@@ -32,7 +32,8 @@ void DivPlatformGenesisExt::commitStateExt(int ch, DivInstrument* ins) {
+ 
+   if (opChan[ch].insChanged) {
+     chan[extChanOffs].state.alg=ins->fm.alg;
+-    if (ch==0 || fbAllOps) {
++    // RG: no DefleMask vale o feedback do último operador que trocou de instrumento
++    if (ch==0 || fbAllOps || parent->song.compatFlags.rgDefle()) {
+       chan[extChanOffs].state.fb=ins->fm.fb;
+     }
+     chan[extChanOffs].state.fms=ins->fm.fms;
+@@ -49,7 +50,10 @@ void DivPlatformGenesisExt::commitStateExt(int ch, DivInstrument* ins) {
+   if (isOpMuted[ch] || !op.enable) {
+     rWrite(baseAddr+0x40,127);
+   } else {
+-    if (opChan[ch].insChanged) {
++    // RG: DefleMask: a nota depois de um corte volta ao nível do instrumento (o 12xx-15xx valia só até ali)
++    const bool rgVolta=!opChan[ch].insChanged && !opChan[ch].active && parent->song.compatFlags.rgDefle();
++    if (opChan[ch].insChanged || rgVolta) {
++      rgTLfx[2][ordch]=-1;
+       rWrite(baseAddr+0x40,127-VOL_SCALE_LOG_BROKEN(127-op.tl,opChan[ch].outVol&0x7f,127));
+     }
+   }
+@@ -113,6 +117,7 @@ int DivPlatformGenesisExt::dispatch(DivCommand c) {
+         opChan[ch].baseFreq=NOTE_FNUM_BLOCK(c.value,11,sharedExtBlock?chan[extChanOffs].state.block:opChan[ch].block);
+         opChan[ch].rawFreq=c.value&DIV_NOTE_RAW_FLAG;
+         opChan[ch].portaPause=false;
++        opChan[ch].rgVibC=false;
+         opChan[ch].note=c.value;
+         opChan[ch].freqChanged=true;
+       }
+@@ -146,6 +151,7 @@ int DivPlatformGenesisExt::dispatch(DivCommand c) {
+       if (isOpMuted[ch] || !op.enable) {
+         rWrite(baseAddr+0x40,127);
+       } else {
++        rgTLfx[2][ordch]=-1;
+         rWrite(baseAddr+0x40,127-VOL_SCALE_LOG_BROKEN(127-op.tl,opChan[ch].outVol&0x7f,127));
+       }
+       break;
+@@ -179,6 +185,7 @@ int DivPlatformGenesisExt::dispatch(DivCommand c) {
+     }
+     case DIV_CMD_PITCH: {
+       opChan[ch].pitch=c.value;
++      RG_DEFLE_VIB(opChan[ch]);
+       opChan[ch].freqChanged=true;
+       break;
+     }
+@@ -278,6 +285,12 @@ int DivPlatformGenesisExt::dispatch(DivCommand c) {
+     case DIV_CMD_FM_TL: {
+       unsigned short baseAddr=chanOffs[extChanOffs]|opOffs[orderedOps[c.value]];
+       DivInstrumentFM::Operator& op=chan[extChanOffs].state.op[orderedOps[c.value]];
++      // RG: no DefleMask o 12xx-15xx grava o nível cru, sem o volume da linha, e não muda o do instrumento
++      if (parent->song.compatFlags.rgDefle()) {
++        rgTLfx[2][orderedOps[c.value]]=c.value2;
++        rWrite(baseAddr+0x40,(isOpMuted[ch] || !op.enable)?127:c.value2);
++        break;
++      }
+       op.tl=c.value2;
+       if (isOpMuted[ch] || !op.enable) {
+         rWrite(baseAddr+0x40,127);
+@@ -483,6 +496,10 @@ void DivPlatformGenesisExt::muteChannel(int ch, bool mute) {
+ 
+     rWrite(chanOffs[extChanOffs]+0xb4,(IS_EXTCH_MUTED?0:(opChan[ch-2].pan<<6))|(chan[extChanOffs].state.fms&7)|((chan[extChanOffs].state.ams&3)<<4));
+   }
++  // RG: ver rgPoeTLfx
++  if (extMode) for (int j=0; j<4; j++) {
++    if (rgTLfx[2][orderedOps[j]]>=0 && !isOpMuted[j]) rWrite((chanOffs[2]|opOffs[orderedOps[j]])+0x40,rgTLfx[2][orderedOps[j]]);
++  }
+ }
+ 
+ static int opChanOffsL[4]={
+@@ -673,7 +690,7 @@ void DivPlatformGenesisExt::tick(bool sysTick) {
+       } else if (parent->song.compatFlags.linearPitch) {
+         opChan[i].freq=parent->calcFreq(opChan[i].baseFreq,opChan[i].pitch,opChan[i].fixedArp?opChan[i].baseNoteOverride:opChan[i].arpOff,opChan[i].fixedArp,false,2,opChan[i].pitch2,chipClock,CHIP_FREQBASE,11,sharedExtBlock?chan[extChanOffs].state.block:opChan[i].block);
+       } else {
+-        int fNum=parent->calcFreq(opChan[i].baseFreq&0x7ff,opChan[i].pitch,opChan[i].fixedArp?opChan[i].baseNoteOverride:opChan[i].arpOff,opChan[i].fixedArp,false,2,opChan[i].pitch2);
++        int fNum=parent->calcFreq(opChan[i].baseFreq&0x7ff,opChan[i].pitch,opChan[i].fixedArp?opChan[i].baseNoteOverride:opChan[i].arpOff,opChan[i].fixedArp,false,2,opChan[i].pitch2)+opChan[i].rgVib;
+         int block=(opChan[i].baseFreq&0xf800)>>11;
+         if (fNum<0) fNum=0;
+         if (fNum>2047) {
+@@ -828,6 +845,11 @@ void DivPlatformGenesisExt::forceIns() {
+   if (!extMode) {
+     immWrite(0x27,0x00);
+   }
++  rgPoeTLfx();
++  // RG: ver rgPoeTLfx
++  if (extMode) for (int j=0; j<4; j++) {
++    if (rgTLfx[2][orderedOps[j]]>=0 && !isOpMuted[j]) rWrite((chanOffs[2]|opOffs[orderedOps[j]])+0x40,rgTLfx[2][orderedOps[j]]);
++  }
+ }
+ 
+ SharedChannel* DivPlatformGenesisExt::getChanState(int ch) {
+diff --git a/src/engine/platform/sms.cpp b/src/engine/platform/sms.cpp
+index 157052452..91ea65415 100644
+--- a/src/engine/platform/sms.cpp
++++ b/src/engine/platform/sms.cpp
+@@ -217,6 +217,10 @@ int DivPlatformSMS::snCalcFreq(int ch) {
+     if (ret<0) ret=0;
+     return ret;
+   }
++  // RG: DefleMask: com o vibrato o período é arredondado para cima
++  if (chan[ch].rgVib && parent->song.compatFlags.rgDefle()) {
++    return (int)(((double)chan[ch].baseFreq+0.99)*pow(2.0,-(double)chan[ch].pitch/1536.0));
++  }
+   return chan[ch].calcFreq();
+ }
+ 
+@@ -377,6 +381,7 @@ int DivPlatformSMS::dispatch(DivCommand c) {
+     case DIV_CMD_NOTE_ON:
+       if (c.value!=DIV_NOTE_NULL) {
+         chan[c.chan].baseFreq=NOTE_SN(c.chan,c.value);
++        chan[c.chan].portaPause=false;   // RG
+         chan[c.chan].freqChanged=true;
+         chan[c.chan].note=c.value;
+         chan[c.chan].actualNote=c.value;
+@@ -426,11 +431,36 @@ int DivPlatformSMS::dispatch(DivCommand c) {
+       break;
+     case DIV_CMD_PITCH:
+       chan[c.chan].pitch=c.value;
++      chan[c.chan].rgVib=(c.value2==1);
+       chan[c.chan].freqChanged=true;
+       break;
+     case DIV_CMD_NOTE_PORTA: {
+       int destFreq=NOTE_SN(c.chan,c.value2);
+       bool return2=false;
++      // RG: DefleMask: como no FM, o deslize espera um tick em cada dó: ao chegar nele (sem gravar) e ao subir
++      // a partir de uma nota dó
++      if (parent->song.compatFlags.rgDefle() && c.chan<3) {
++        if (chan[c.chan].portaPause) {
++          chan[c.chan].portaPause=false;
++        } else {
++          int rgDe=chan[c.chan].baseFreq;
++          int rgPara=(destFreq>rgDe)?MIN(destFreq,rgDe+c.value):MAX(destFreq,rgDe-c.value);
++          bool rgEspera=false;
++          for (int rgN=60; rgN<=180; rgN+=12) {
++            int rgDo=NOTE_SN(c.chan,rgN);
++            if (rgDo==rgDe && rgPara<rgDe) { rgEspera=true; break; }
++            if (rgPara!=destFreq && ((rgDe>rgDo && rgPara<=rgDo) || (rgDe<rgDo && rgPara>=rgDo))) {
++              chan[c.chan].baseFreq=rgDo;
++              rgEspera=true;
++              break;
++            }
++          }
++          if (rgEspera) {
++            chan[c.chan].portaPause=true;
++            break;
++          }
++        }
++      }
+       if (destFreq>chan[c.chan].baseFreq) {
+         chan[c.chan].baseFreq+=c.value;
+         if (chan[c.chan].baseFreq>=destFreq) {
+diff --git a/src/engine/platform/sms.h b/src/engine/platform/sms.h
+index af41c0a14..bdd8f490f 100644
+--- a/src/engine/platform/sms.h
++++ b/src/engine/platform/sms.h
+@@ -29,10 +29,12 @@ extern "C" {
+ 
+ class DivPlatformSMS: public DivDispatch {
+   struct Channel: public SharedChannel {
++    bool rgVib;   // RG: vibrato do DefleMask ligado
+     int actualNote;
+     bool writeVol;
+     Channel(bool linear=true):
+       SharedChannel(15,linear),
++      rgVib(false),
+       actualNote(0),
+       writeVol(false) {}
+   };
+diff --git a/src/engine/playback.cpp b/src/engine/playback.cpp
+index 241fe1a1e..5ad1306fd 100644
+--- a/src/engine/playback.cpp
++++ b/src/engine/playback.cpp
+@@ -579,6 +579,26 @@ int DivEngine::dispatchCmd(DivCommand c) {
+   return disCont[song.dispatchOfChan[c.dis]].dispatch->dispatch(c);
+ }
+ 
++static bool rgIsYM2612(DivSystem sys) {
++  return sys==DIV_SYSTEM_YM2612 || sys==DIV_SYSTEM_YM2612_EXT;
++}
++
++// RG: efeitos de FM (YM2612, com ou sem canal 3 expandido) como o DefleMask lê. Volta false se o efeito não faz nada:
++// TL sem valor (12..) é ignorado (o Furnace punha TL 0 e o operador estourava, um chiado de chimbal na Acid Rain); valor acima
++// do limite vai para o limite (o Furnace pegava o resto: 1126 = feedback 6 em vez de 7, 1D33 = ataque 13 em vez de 1F)
++static bool rgDefleEffect(DivSystem sys, short effect, short& effectVal) {
++  if (!rgIsYM2612(sys)) return true;
++  if (effect>=0x12 && effect<=0x15) {
++    if (effectVal==-1) return false;
++    if (effectVal>127) effectVal=127;
++  } else if (effect==0x11 && effectVal>7) {
++    effectVal=7;
++  } else if (effect>=0x19 && effect<=0x1d && effectVal>31) {
++    effectVal=31;
++  }
++  return true;
++}
++
+ // this function handles per-chip normal effects
+ bool DivEngine::perSystemEffect(int ch, unsigned char effect, unsigned char effectVal) {
+   // don't process invalid chips
+@@ -989,6 +1009,11 @@ void DivEngine::processRow(int i, bool afterDelay) {
+   }
+ 
+   // don't apply volume if a scivolando is set
++  // RG: DefleMask: repetir o mesmo volume não regrava nada (e o nível posto por 12xx-15xx continua)
++  if (pat->newData[whatRow][DIV_PAT_VOL]!=-1 && song.compatFlags.rgDefle() && rgIsYM2612(song.sysOfChan[i]) && (chan[i].volume>>8)==pat->newData[whatRow][DIV_PAT_VOL]) {
++    chan[i].volume=pat->newData[whatRow][DIV_PAT_VOL]<<8;
++    noApplyVolume=true;
++  }
+   if (pat->newData[whatRow][DIV_PAT_VOL]!=-1 && !noApplyVolume) {
+     // COMPAT FLAG: legacy ALWAYS_SET_VOLUME behavior (oldAlwaysSetVolume)
+     // - prior to its addition, volume changes wouldn't be effective depending on the system if the volume is the same as the current one
+@@ -1376,6 +1401,9 @@ void DivEngine::processRow(int i, bool afterDelay) {
+           dispatchCmd(DivCommand(DIV_CMD_HINT_VOL_SLIDE,i,chan[i].volSpeed));
+           break;
+         }
++        // RG: DefleMask: 0Axy com os dois lados (0A11, usado para parar) soma zero e para o deslize (o Furnace seguia
++        // baixando até o canal sumir: Blue Electric)
++        if (song.compatFlags.rgDefle() && (effectVal&15) && (effectVal>>4)) effectVal=0;
+         if (effectVal!=0) {
+           if ((effectVal&15)!=0) {
+             chan[i].volSpeed=-(effectVal&15)*64;
+@@ -1424,7 +1452,8 @@ void DivEngine::processRow(int i, bool afterDelay) {
+         // consecutive 0Cxx effects will reset on each row...
+         if (effectVal!=0) {
+           chan[i].retrigSpeed=effectVal;
+-          chan[i].retrigTick=0;
++          // RG: DefleMask: no legato a repetição não ataca no tick da linha, só depois de xx ticks
++          chan[i].retrigTick=(song.compatFlags.rgDefle() && chan[i].legato)?effectVal:0;
+         }
+         break;
+       /// MISC
+@@ -1851,6 +1880,7 @@ void DivEngine::processRow(int i, bool afterDelay) {
+         // noteOnInhibit is set during live playback to prevent an extra note from playing
+         // we finally send the note on command
+         dispatchCmd(DivCommand(DIV_CMD_NOTE_ON,i,chan[i].note,chan[i].volume>>8));
++        chan[i].rgDefleNote=true;   // RG
+         chan[i].releasing=false;
+         // COMPAT FLAG: reset arp position on new note
+         // - this does exactly what it says
+@@ -1898,6 +1928,8 @@ void DivEngine::processRow(int i, bool afterDelay) {
+     short effect=pat->newData[whatRow][DIV_PAT_FX(j)];
+     short effectVal=pat->newData[whatRow][DIV_PAT_FXVAL(j)];
+ 
++    if (song.compatFlags.rgDefle() && !rgDefleEffect(song.sysOfChan[i],effect,effectVal)) continue;   // RG
++
+     // an empty effect value is treated as zero
+     if (effectVal==-1) effectVal=0;
+     effectVal&=255;
+@@ -2652,6 +2684,19 @@ bool DivEngine::nextTick(bool noAccum, bool inhibitLowLat) {
+             chan[i].vibratoPosGiant=(chan[i].vibratoPosGiant+chan[i].vibratoRate)&511;
+             dispatchCmd(DivCommand(DIV_CMD_PITCH,i,chan[i].pitch+rgFTVibrato(chan[i].vibratoDepth,chan[i].vibratoPos,song.compatFlags.rgFTVibUp)));
+           }
++        } else if (chan[i].vibratoDepth>0 && chan[i].vibratoShape==0 && song.compatFlags.rgDefle() && (rgIsYM2612(song.sysOfChan[i]) || song.sysOfChan[i]==DIV_SYSTEM_SMS)) {
++          // RG: vibrato do DefleMask (medido nos .vgm exportados por ele): a fase anda 0,1 radiano x velocidade por tick, começando
++          // do zero no tick da nota. no FM a amplitude é em unidades de F-Num (4,56 por ponto); no SN é proporcional (6,65/128
++          // de semitom por ponto, até 77/128). só uma nota normal recomeça a fase: 0400 e nota com 03xx não
++          double rgSin=sin((double)chan[i].vibratoAcc*0.1);
++          double rgAmp=chan[i].vibratoDepth*chan[i].vibratoFine/15.0;
++          chan[i].vibratoAcc=(chan[i].vibratoAcc+chan[i].vibratoRate)%62832;
++          chan[i].vibratoPosGiant=(chan[i].vibratoPosGiant+chan[i].vibratoRate)&511;
++          if (song.sysOfChan[i]==DIV_SYSTEM_SMS) {
++            dispatchCmd(DivCommand(DIV_CMD_PITCH,i,chan[i].pitch+(int)round(rgSin*MIN(rgAmp*6.65,77.0)),1));
++          } else {
++            dispatchCmd(DivCommand(DIV_CMD_PITCH,i,chan[i].pitch,(int)floor(rgSin*rgAmp*4.56)*2+1));
++          }
+         } else if (chan[i].vibratoDepth>0) {
+           chan[i].vibratoPos+=chan[i].vibratoRate;
+           // RG: velocidade fracionária (D5xx): a cada 256 acumulados anda mais uma posição
+@@ -2748,7 +2793,13 @@ bool DivEngine::nextTick(bool noAccum, bool inhibitLowLat) {
+             // - when disabled, portamento remains active after it has finished
+             // don't use the user-defined multiplier in raw frequency mode
+             int portaSpeedMultiplier=(song.compatFlags.linearPitch && !(chan[i].note&DIV_NOTE_RAW_FLAG))?song.compatFlags.pitchSlideSpeed:1;
+-            if (dispatchCmd(DivCommand(DIV_CMD_NOTE_PORTA,i,chan[i].portaSpeed*portaSpeedMultiplier,chan[i].portaNote))==2 && chan[i].portaStop && song.compatFlags.targetResetsSlides && (!song.compatFlags.rgFamiTracker || chan[i].wasShorthandPorta)) {
++            int rgPortaRet=dispatchCmd(DivCommand(DIV_CMD_NOTE_PORTA,i,chan[i].portaSpeed*portaSpeedMultiplier,chan[i].portaNote));
++            if (rgPortaRet==3) {
++              // RG: DefleMask: o deslize acabou no fundo da escala e a altura fica onde estava
++              chan[i].portaSpeed=0;
++              chan[i].inPorta=false;
++              dispatchCmd(DivCommand(DIV_CMD_HINT_PORTA,i,chan[i].portaNote,0));
++            } else if (rgPortaRet==2 && chan[i].portaStop && song.compatFlags.targetResetsSlides && (!song.compatFlags.rgFamiTracker || chan[i].wasShorthandPorta)) {
+               // RG: no FamiTracker só Qxy/Rxy terminam ao chegar; 3xx continua valendo para as próximas notas
+               // if we are here, it means we reached the target and shall stop
+               chan[i].portaSpeed=0;
+@@ -2829,7 +2880,21 @@ bool DivEngine::nextTick(bool noAccum, bool inhibitLowLat) {
+         }
+         // arpeggio (actually)
+         // don't run it if arp yield is enabled (which will be if a compat flag is on)
+-        if (chan[i].arp!=0 && !chan[i].arpYield && chan[i].portaSpeed<1) {
++        if (song.compatFlags.rgDefle()) {
++          // RG: arpejo do DefleMask: a posição (0, x, y) vem de um contador que anda desde o começo da música, com ou sem
++          // arpejo, e só espera no tick em que entra uma nota (que toca sem arpejo)
++          chan[i].arpYield=false;
++          if (chan[i].rgDefleNote) {
++            chan[i].rgDefleNote=false;
++          } else {
++            int rgSt=(chan[i].rgDefleArp/MAX(1,chan[i].arpSpeed))%3;
++            chan[i].rgDefleArp++;
++            if (chan[i].arp!=0 && chan[i].portaSpeed<1) {
++              chan[i].rgArpUse=rgSt;
++              dispatchCmd(DivCommand(DIV_CMD_LEGATO,i,chan[i].note+(rgSt==0?0:(rgSt==1?(chan[i].arp>>4):(chan[i].arp&15)))));
++            }
++          }
++        } else if (chan[i].arp!=0 && !chan[i].arpYield && chan[i].portaSpeed<1) {
+           if (--chan[i].arpTicks<1) {
+             chan[i].arpTicks=chan[i].arpSpeed;
+             // there are three arp stages, corresponding to note, note+x and note+y in the 00xy effect
+diff --git a/src/engine/song.cpp b/src/engine/song.cpp
+index aaa672867..fe8675901 100644
+--- a/src/engine/song.cpp
++++ b/src/engine/song.cpp
+@@ -1192,6 +1192,7 @@ void DivCompatFlags::setDefaults() {
+   algMacroBehavior=false;
+   brokenShortcutSlides=false;
+   ignoreDuplicateSlides=false;
++  rgDefleOn=false;
+   stopPortaOnNoteOff=false;
+   continuousVibrato=false;
+   brokenDACMode=false;
+diff --git a/src/engine/song.h b/src/engine/song.h
+index a5a9f0e20..e8e83f4df 100644
+--- a/src/engine/song.h
++++ b/src/engine/song.h
+@@ -288,6 +288,11 @@ struct DivCompatFlags {
+   unsigned char rgDnVRC7Patch;
+   short rgDnLevels[8];
+ 
++  // RG: música de Mega Drive vinda do DefleMask (.dmf, ou .fur salvo a partir de um): tocada pelas regras dele, conferidas com
++  // os .vgm que ele exportava. não vai no arquivo: é decidido ao abrir (só o leitor de .dmf liga estas três marcas juntas)
++  bool rgDefleOn;
++  bool rgDefle() const { return rgDefleOn && brokenDACMode && ignoreDuplicateSlides && fbPortaPause; }
++
+   void setDefaults();
+   bool areDefaults();
+   bool readData(SafeReader& reader);
+diff --git a/src/main.cpp b/src/main.cpp
+index 02a34fd73..aaaea251e 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -94,6 +94,7 @@ String vgmOutName;
+ String cmdOutName;
+ String romOutName;
+ String txtOutName;
++String rgFurOutName;   // RG: salvar como .fur pela linha de comando
+ int benchMode=0;
+ int subsong=-1;
+ DivCSOptions csExportOptions;
+@@ -618,6 +619,12 @@ TAParamResult pROMConf(String val) {
+   return TA_PARAM_SUCCESS;
+ }
+ 
++TAParamResult pFurOut(String val) {
++  rgFurOutName=val;
++  e.setAudio(DIV_AUDIO_DUMMY);
++  return TA_PARAM_SUCCESS;
++}
++
+ TAParamResult pTxtOut(String val) {
+   txtOutName=val;
+   e.setAudio(DIV_AUDIO_DUMMY);
+@@ -649,6 +656,7 @@ void initParams() {
+   params.push_back(TAParam("C","cmdout",true,pCmdOut,"<filename>","output command stream"));
+   params.push_back(TAParam("r","romout",true,pROMOut,"<filename|path>","export ROM file, or path for multi-file export"));
+   params.push_back(TAParam("R","romconf",true,pROMConf,"<key>=<value>","set configuration parameter for ROM export"));
++  params.push_back(TAParam("","furout",true,pFurOut,"<filename>","save as Furnace module (.fur)"));
+   params.push_back(TAParam("t","txtout",true,pTxtOut,"<filename>","export as text file"));
+   params.push_back(TAParam("L","loglevel",true,pLogLevel,"debug|info|warning|error","set the log level (info by default)"));
+   params.push_back(TAParam("v","view",true,pView,"pattern|commands|nothing","set visualization (nothing by default)"));
+@@ -820,6 +828,7 @@ int main(int argc, char** argv) {
+   cmdOutName="";
+   romOutName="";
+   txtOutName="";
++  rgFurOutName="";
+ 
+   // load config for locale
+   e.prePreInit();
+@@ -992,7 +1001,7 @@ int main(int argc, char** argv) {
+     return 1;
+   }
+ 
+-  const bool outputMode = outName!="" || vgmOutName!="" || cmdOutName!="" || romOutName!="" || txtOutName!="";
++  const bool outputMode = outName!="" || vgmOutName!="" || cmdOutName!="" || romOutName!="" || txtOutName!="" || rgFurOutName!="";
+ 
+   if (fileName.empty() && (benchMode || infoMode || outputMode)) {
+     logE("provide a file!");
+@@ -1261,6 +1270,20 @@ int main(int argc, char** argv) {
+         reportError(_("no matching ROM export target is available."));
+       }
+     }
++    if (rgFurOutName!="") {
++      SafeWriter* w=e.saveFur();
++      if (w!=NULL) {
++        FILE* f=ps_fopen(rgFurOutName.c_str(),"wb");
++        if (f!=NULL) {
++          fwrite(w->getFinalBuf(),1,w->size(),f);
++          fclose(f);
++        } else {
++          reportError(fmt::sprintf(_("could not open file! (%s)"),strerror(errno)));
++        }
++        w->finish();
++        delete w;
++      }
++    }
+     if (txtOutName!="") {
+       e.setConsoleMode(true);
+       SafeWriter* w=e.saveText(false);
+-- 
+2.43.0
+

@@ -1140,5 +1140,27 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 
 ## Auto volume (2026-12-22)
 - Faixa sem ganho no ganhos.json: o player media só 30 s. Lights of are Minds começa baixa: ganho 14,5 dB em vez de 11,2 e o som
-  saturava. Mede até 4 min de música (no máximo 4 s de espera) e, se não couber, deixa folga. Chave do ganho guardado: rgAgcQ.
+  saturava. Mede até 4 min de música (no máximo 4 s de espera) e, se não couber, deixa folga. Chave do ganho guardado: rgAgcR.
 - medir_volume.py mede também os módulos de tracker. O som do Dn-FamiTracker não mudou (idêntico ao de novembro).
+
+## Mega Drive do DefleMask: canal 3 expandido e o resto (2026-12-22)
+- Achado pelo Luciano: "chimbal" na Acid Rain (ordem 2, linha 48) e notas estranhas no canal 3 da Blue Electric. O Furnace, inclusive o
+  0.6.8.3, nunca tocou o .dmf igual ao DefleMask. Gabarito: os .vgm que o DefleMask exportou na época (mesma pasta do acervo).
+- Vale só para Mega Drive (YM2612 / YM2612_EXT + SN76489) vindo de .dmf, ou .fur salvo de um .dmf: `compatFlags.rgDefle()`. É decidido ao
+  abrir, não vai no arquivo. Conferido: 178 de 190 projetos do acervo byte a byte iguais; os 12 que mudam são .dmf de Mega Drive.
+- Regras medidas nos .vgm:
+  - 12..-15.. sem valor não faz nada (o Furnace punha TL 0: o chimbal). Valor acima do limite vai para o limite (1126 = 7, 1D33 = 1F).
+  - 12xx-15xx numa portadora grava o nível cru, sem o volume; mudança de volume e nota depois de OFF voltam ao nível do instrumento;
+    repetir o mesmo volume não regrava nada (`rgTLfx`). Volume arredonda para cima (`ceilVolumeScaling`).
+  - 0A11 (dois lados) para o deslize de volume. O Furnace seguia baixando até o canal sumir.
+  - Deslize no FM: o dó é o limite da oitava. Chegar nele (<=) já troca; nota dó descendo troca na hora, subindo espera um tick; no
+    fundo e no topo da escala o deslize acaba sem gravar. No SN76489 também espera um tick em cada dó.
+  - Notas: 644 682 723 766 811 859 911 965 1022 1083 1147 1215 (arredonda; o Furnace corta).
+  - Vibrato: fase 0,1 rad x velocidade por tick, do zero na nota (0400 e 03xx não recomeçam); amplitude no FM 4,56 unidades de F-Num por
+    ponto, no SN 6,65/128 de semitom por ponto até 77/128; com ele ligado o dó desce para a oitava de baixo.
+  - Arpejo: contador que anda desde o começo da música e só espera no tick de cada nota.
+  - Feedback do canal 3: o do último operador que trocou de instrumento. 0Cxx no legato não ataca no tick da linha.
+- Resultado contra o .vgm: Acid Rain, nível e timbre 128 s -> 0; Blue Electric 1.242 s -> 16 s (10 s são o LFO do FM 6 com o DAC por cima,
+  que não se ouve). Altura do FM: zero diferença nas duas, menos 0,5 s no FM 2 da Acid Rain (arpejo durante o 03xx).
+- Medidores: tools/testes/deflemask (nivel.py, altura.py, quadrados.py). `furnace -furout x.fur y.dmf` salva .fur pela linha de comando.
+- O player pedia rg-furnace.wasm com número de versão separado do .js, e ele não subiu na publicação anterior: agora é um só (FUR_V).
