@@ -1958,8 +1958,17 @@ body.mini #rexp{display:none!important}
     }
     return out;
   }
+  // vers\u00e3o da Play Store (programa/gerar-ui.py com RG_LOJA=1): sem acervo online, s\u00f3 as m\u00fasicas do aparelho
+  var LOJA=!!window.RG_LOJA;
+  function lojaPagina(p){
+    var o=document.createElement('div'); o.className='rgr-ov'; o.style.cssText='padding:0;flex-direction:column;align-items:stretch;background:#050a05';
+    o.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px;border-bottom:1px solid #1e4a1e"><button type="button" class="rexp-nav">\u2715</button></div><iframe style="flex:1;border:0;background:#050a05"></iframe>';
+    o.querySelector('button').addEventListener('click',function(){ o.remove(); });
+    o.querySelector('iframe').src=p; document.body.appendChild(o);
+  }
   function loadIndex(cb){
     if(indexRoot){ cb(); return; }
+    if(LOJA){ indexRoot=[LOCAL_DIR]; cb(); return; }
     elLoad.style.display='block';
     fetch(INDEX).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(function(d){ indexRoot=rgPruneDup(d); indexRoot.push(MM_ROOT); elLoad.style.display='none'; cb(); })
@@ -2007,7 +2016,7 @@ body.mini #rexp{display:none!important}
   // busca no acervo dele (vai junto com a Busca avan\u00e7ada, depois dos resultados do nosso)
   function mmSearch(q){
     var my=++mmSeq;
-    if(q.length<2) return;
+    if(q.length<2||LOJA) return;
     mmFetch(MM_API+'search?query='+encodeURIComponent(q)+'&limit=200').then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }).then(function(d){
       if(my!==mmSeq||searchQuery()!==q) return;
       var files=((d&&d.items)||[]).filter(function(x){ return x.href&&AUDIO.test(mmBase(x.file))&&!mmIsDup(x.file); })
@@ -2065,7 +2074,7 @@ body.mini #rexp{display:none!important}
   store.onChange(function(){ if(!selBusy) selM.reset(); if(mode==='playlists') renderPlaylists(); });
   function selActive(){ return mode==='playlists'&&plView!==null; }
   function viewFixed(){ return store.isFixed(plView)||/^auto:/.test(String(plView)); }
-  store.loadFixed(PLAYER+'playlists-fixas.json');
+  if(!LOJA) store.loadFixed(PLAYER+'playlists-fixas.json');
   function viewItems(){ return plView==='queue'?pb.queue():/^auto:/.test(String(plView))?autoItens(plView):((store.get(plView)||{}).items||[]); }
   // playlists autom\u00e1ticas (rg-recursos.js): favoritas, mais tocadas e tocadas recentemente
   function autoItens(v){ if(!RGX) return []; return v==='auto:fav'?RGX.fav.lista():v==='auto:top'?RGX.fav.mais(100):RGX.fav.recentes(100); }
@@ -2189,6 +2198,7 @@ body.mini #rexp{display:none!important}
       var t=document.createElement('div'); t.className='rtabs'; t.id=p[1];
       t.innerHTML='<button data-m="folders" class="on" data-en="&#9656; FOLDERS">&#9656; PASTAS</button><button data-m="playlists">&#9733; PLAYLISTS</button><button data-m="local" data-en="&#128194; LOCAL" title="Tocar um arquivo do seu aparelho" data-en-title="Play a file from your device">&#128194; LOCAL</button>';
       rgI18n.apply(t);
+      if(LOJA) t.removeChild(t.firstChild);   // sem a aba PASTAS (o acervo)
       t.addEventListener('click',function(e){ var b=e.target.closest('button'),m=b&&b.getAttribute('data-m'); if(m==='local'){ if(LOCAL_DIR.children.length||(window.showDirectoryPicker&&CAN_KEEP)) irLocais(); else abrirLocais(); } else if(m) setMode(m); });
       p[0].parentNode.insertBefore(t,p[0]);
     });
@@ -2212,7 +2222,7 @@ body.mini #rexp{display:none!important}
   });
   function setMode(m){
     mode=m; selM.reset(); selM.lists.forEach(function(l){ l.paint(); }); folM.reset(); folM.lists.forEach(function(l){ l.paint(); });
-    document.querySelectorAll('.rtabs button').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-m')===m); });
+    document.querySelectorAll('.rtabs button').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-m')===(LOJA&&m==='folders'?'local':m)); });
     if(m==='playlists'){ plView=null; clearSearchInputs(); renderPlaylists(); }
     else { updateCrumb(); load(); }
   }
@@ -2262,7 +2272,7 @@ body.mini #rexp{display:none!important}
     ul.innerHTML='';
     var count=0, fi=[];
     function folTrack(li,item){ li.classList.add('rfo-track'); li.setAttribute('data-si',fi.length); fi.push(item); }
-    if(!isRoot){
+    if(!isRoot&&!(LOJA&&pathStack.length===1)){
       var bk=mkLi('\u2190',rgT('Voltar','Back'),'bk');
       bk.addEventListener('click',function(){ pathStack.pop(); updateCrumb(); load(); });
       ul.appendChild(bk);
@@ -2337,6 +2347,7 @@ body.mini #rexp{display:none!important}
   }
   function load(){
     if(mode!=='folders') return;
+    if(LOJA&&!pathStack.length){ pathStack=[LOCAL_DIR]; updateCrumb(); }
     elList.style.display='none'; elEmpty.style.display='none';
     loadIndex(render);
   }
@@ -3605,6 +3616,10 @@ body.mini #rexp{display:none!important}
         x.push({t:rgT('\ud83d\udcc1 Pastas da biblioteca\u2026','\ud83d\udcc1 Library folders\u2026'),f:function(){ bibliotecaJanela(document.querySelector('.rmais-btn')); }});
         x.push({t:rgT('\u2328 Atalhos globais\u2026','\u2328 Global shortcuts\u2026'),f:function(){ atgJanela(document.querySelector('.rmais-btn')); }});
       }
+      if(LOJA){   // exigidos na Play Store: pol\u00edtica de privacidade e os cr\u00e9ditos das bibliotecas dentro do programa
+        x.push({t:rgT('\ud83d\udd12 Privacidade','\ud83d\udd12 Privacy'),f:function(){ lojaPagina('privacidade.html'); }});
+        x.push({t:rgT('\u00a9 Cr\u00e9ditos e c\u00f3digo-fonte','\u00a9 Credits and source code'),f:function(){ lojaPagina('creditos.html'); }});
+      }
       if(PROG) x.push({t:rgT('\u23ef Continuar sozinho ao abrir','\u23ef Resume by itself on start'),on:lsG('rgRetomarAuto',false),f:function(){ lsS('rgRetomarAuto',!lsG('rgRetomarAuto',false)); }});
       return x;
     }
@@ -4417,7 +4432,7 @@ body.mini #rexp{display:none!important}
   // \u2500\u2500 In\u00edcio \u2500\u2500
   updateCrumb();
   updateVolUI();
-  load();
+  if(LOJA){ pathStack=[LOCAL_DIR]; setMode('folders'); } else load();
 
 })();
 </script>
