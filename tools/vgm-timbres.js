@@ -4119,7 +4119,19 @@ var RGVGM = (function () {
         return rg;
       }
       if (fk === 'xgm') {   // SGDK (Mega Drive): o leitor refaz o driver e entrega um VGM
-        var rx = parse(RGXGM.toVgm(b, { ext: String(opts && opts.name || '').replace(/^.*\./, ''), track: opts && opts.track || 0 }), opts);
+        var ox = { ext: String(opts && opts.name || '').replace(/^.*\./, ''), track: opts && opts.track || 0 }, x4 = null;
+        // Tracker (pcm4): cada canal de PCM do driver na sua coluna, sem passar pela mistura
+        if (opts && opts.pcm4) { x4 = RGXGM.pcm(b, ox); if (x4.toques.some(function (h) { return h.id; })) ox.semPcm = true; else x4 = null; }
+        var rx = parse(RGXGM.toVgm(b, ox), opts);
+        if (x4 && rx.midi) {
+          rx.xgm4 = { v2: x4.v2 }; rx.pcm = {}; rx.dacCut = null;
+          for (var xi in x4.amostras) rx.pcm['x' + xi] = { data: x4.amostras[xi], rate: x4.taxa, loop: false };
+          var xc = {}, xe = x4.toques.map(function (h) {
+            var id = 'YM2612 · PCM ' + (h.c + 1); if (!xc[id]) { xc[id] = 1; rx.midi.chans.push({ id: id, chip: 'YM2612', label: 'PCM ' + (h.c + 1), kind: 'pcm' }); }
+            return h.id ? { c: id, t: h.t, k: 'hit', id: 'x' + h.id, rate: h.meia ? x4.taxa / 2 : x4.taxa } : { c: id, t: h.t, k: 'off' };
+          });
+          rx.midi.events = rx.midi.events.map(function (e, i) { return [e, i]; }).concat(xe.map(function (e, i) { return [e, 1e9 + i]; })).sort(function (p, q) { return p[0].t - q[0].t || p[1] - q[1]; }).map(function (p) { return p[0]; });
+        }
         if (!rx.info.system) rx.info.system = 'Mega Drive'; return rx;
       }
       if (fk === 's98') {

@@ -187,8 +187,8 @@ var RGXGM = (function () {
   }
 
   // ── escrita do VGM ──
-  function monta(M) {
-    var am = M.am, Q = M.m.Q, laco = M.m.laco, resto = Q.resto || null, spf = M.pal ? 882 : 735, tx = M.v2 ? 13300 : 14000, nC = M.v2 ? 3 : 4;
+  function monta(M, semPcm) {
+    var am = semPcm ? {} : M.am, Q = M.m.Q, laco = M.m.laco, resto = Q.resto || null, spf = M.pal ? 882 : 735, tx = M.v2 ? 13300 : 14000, nC = M.v2 ? 3 : 4;
     var banco = [], bN = 0, ini = {}, id;
     function poe(x) { banco.push(x); bN += x.length; return bN - x.length; }
     for (id in am) { var y = new Uint8Array(am[id].length); for (var i = 0; i < y.length; i++) y[i] = am[id][i] ^ 128; ini[id] = poe(y); }
@@ -223,7 +223,7 @@ var RGXGM = (function () {
       for (var i = 0; i < q.length; i++) {
         var a = q[i];
         if (a[0] === 3) {
-          var c = C[a[1]]; if (!c) continue;
+          var c = C[a[1]]; if (!c || semPcm) continue;
           if (!a[2] || !am[a[2]]) { if (a[3] >= c.pr || !c.id) { c.id = 0; c.pr = 0; } }
           else if (a[3] >= c.pr) { c.id = a[2]; c.pos = 0; c.pr = a[3]; c.meia = a[4]; c.f = 0; }
         } else if (a[0] === 2) { B(0x50); B(a[2]); }
@@ -269,7 +269,23 @@ var RGXGM = (function () {
   return {
     detect: detect, read: le,
     tracks: function (b, ext) { var k = detect(b, ext); if (k === 'xgm') return contaXgm(b); if (k !== 'xgm2') return 1; if (b[0] === 0x58) b = b.subarray(4); if (!(b[1] & 2)) return 1; var n = 0; while (n < 128 && u16(b, 0x200 + n * 2) !== 0xFFFF) n++; return Math.max(1, n); },
-    toVgm: function (b, o) { return monta(le(b, o)); }
+    toVgm: function (b, o) { return monta(le(b, o), o && o.semPcm); },
+    // cada sample no seu canal (Tracker): { v2, taxa, amostras: {id: Uint8Array sem sinal}, toques: [{ t, c, id (0 = para), meia }] }, t em 1/44100 s
+    pcm: function (b, o) {
+      var M = le(b, o), spf = M.pal ? 882 : 735, n = M.v2 ? 3 : 4, tx = M.v2 ? 13300 : 14000, C = [], T = [], am = {}, i;
+      for (i = 0; i < n; i++) C.push({ fim: 0, pr: 0 });
+      M.m.Q.forEach(function (q, f) {
+        var t = f * spf;
+        q.forEach(function (a) {
+          if (a[0] !== 3 || a[1] >= n) return; var c = C[a[1]], vivo = c.fim > t; if (!vivo) c.pr = 0;
+          if (!a[2] || !M.am[a[2]]) { if (vivo && a[3] >= c.pr) { T.push({ t: t, c: a[1], id: 0 }); c.fim = 0; } return; }
+          if (a[3] < c.pr) return;
+          if (!am[a[2]]) am[a[2]] = M.am[a[2]].map(function (x) { return x ^ 128; });
+          c.pr = a[3]; c.fim = t + M.am[a[2]].length * (a[4] ? 2 : 1) * 44100 / tx; T.push({ t: t, c: a[1], id: a[2], meia: a[4] ? 1 : 0 });
+        });
+      });
+      return { v2: !!M.v2, n: n, taxa: tx, amostras: am, toques: T };
+    }
   };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = RGXGM; else if (typeof self !== 'undefined') self.RGXGM = RGXGM;

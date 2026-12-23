@@ -344,6 +344,8 @@ A	src/engine/export/wsr.cpp
 A	src/engine/export/wsr.h
 A	src/engine/export/wsrdrv.asm
 A	src/engine/export/wsrdrv.inc
+A	src/engine/export/xgm.cpp
+A	src/engine/export/xgm.h
 A	src/engine/export/z80rdrv.asm
 A	src/engine/export/z80rdrv_ep.inc
 A	src/engine/export/z80rdrv_pv.inc
@@ -452,6 +454,7 @@ M	src/fileutils/cfile.cpp
 M	src/gui/compatFlags.cpp
 M	src/gui/cursor.cpp
 M	src/gui/dataList.cpp
+M	src/gui/debug.cpp
 M	src/gui/debugWindow.cpp
 M	src/gui/editControls.cpp
 M	src/gui/editing.cpp
@@ -478,6 +481,7 @@ M	src/gui/settings/allSettings.cpp
 M	src/gui/settings/loadSettings.cpp
 M	src/gui/songInfo.cpp
 M	src/gui/sysConf.cpp
+M	src/gui/sysMiscInfo.cpp
 M	src/gui/tutorial.cpp
 M	src/log.cpp
 M	src/main.cpp

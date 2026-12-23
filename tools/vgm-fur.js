@@ -108,6 +108,8 @@
   // canal 3 estendido (modo especial do FM 3): um canal por operador
   var EXT3OPS = [1, 2, 3, 4].map(function (k) { return ['FM 3 OP' + k, 'O' + k, 'fm']; });
   var DRUM_OPL = { 36: 0, 35: 0, 38: 1, 40: 1, 45: 2, 47: 2, 48: 2, 50: 2, 41: 2, 43: 2, 49: 3, 51: 3, 57: 3, 42: 4, 44: 4, 46: 4, 37: 1, 39: 1 };
+  // YM2612 do Mega Drive, comum ou com os 4 canais de PCM do XGM (0xfa/0xfb: sistemas do nosso Furnace)
+  function ehMD(id) { return id === 0x83 || id === 0xa0 || id === 0xfa || id === 0xfb; }
   function SYSDEF(base, labels, res) {
     var has = function (re) { return labels.some(function (l) { return re.test(l); }); };
     // RG: relógio do chip quando é diferente do padrão do Furnace (PC-88/98 usam 3,9936 MHz, arcades 4 MHz...): sem isso
@@ -119,7 +121,14 @@
     var pal = Math.abs(ckOf('ym2612') - 7600489) < 1500, mdPal = pal ? 'clockSel=1' : '', palFm = pal ? { ck: 7600489, fb: 9437184, pre: 144 } : undefined, snPal = pal && Math.abs(ckOf('sn') - 3546893) < 1500 ? 'clockSel=1' : '';
     switch (base) {
       // RG: canal 3 em modo especial (cada operador com a sua altura): sistema "Extended Channel 3" do Furnace, como o YM2203
-      case 'YM2612': if (res && res.ext3 && res.ext3.ym2612) return { id: 0xa0, name: 'YM2612', ext3: true, fm: palFm,
+      case 'YM2612':
+        if (res && res.xgm4) {   // XGM: FM 1 a 6 e cada canal de PCM do driver na sua coluna
+          var x3 = !!(res.ext3 && res.ext3.ym2612), xP = x3 ? 9 : 6, P4 = seq(4, 'PCM', 'P', 'dac');
+          return { id: x3 ? 0xfb : 0xfa, name: 'YM2612 (XGM)', ext3: x3, fm: palFm, flags: [mdPal, res.xgm4.v2 ? 'xgm2=true' : ''].filter(Boolean).join('\n'),
+            ch: chans(x3 ? seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, [['FM 4', 'F4', 'fm'], ['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']], P4, [['CSM', 'CSM', 'fm']]) : seq(6, 'FM', 'F', 'fm').concat(P4)),
+            at: function (l, e) { var nn = numOf(l); if (/CSM/.test(l)) return x3 ? 13 : null; if (/PCM/.test(l)) return xP + nn - 1; if (/DAC/.test(l)) return null; return !x3 || nn <= 2 ? nn - 1 : nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn + 2; } };
+        }
+        if (res && res.ext3 && res.ext3.ym2612) return { id: 0xa0, name: 'YM2612', ext3: true, fm: palFm,
           flags: mdPal, ch: chans(seq(2, 'FM', 'F', 'fm').concat(EXT3OPS, [['FM 4', 'F4', 'fm'], ['FM 5', 'F5', 'fm'], ['FM 6', 'F6', 'fm']])),
           at: function (l, e) { if (/DAC/.test(l)) return 8; var nn = numOf(l); return nn === 3 ? 2 + (e && e.sub != null ? e.sub : 0) : nn <= 2 ? nn - 1 : nn + 2; }, dac: 8 };
         return { id: 0x83, name: 'YM2612', flags: mdPal, fm: palFm, ch: chans(seq(6, 'FM', 'F', 'fm')), at: function (l) { return /DAC/.test(l) ? 5 : numOf(l) - 1; }, dac: 5 };
@@ -347,7 +356,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     }
     // volume de cada chip: medido tocando cada chip sozinho no Furnace e no libvgm (o player de referência do VGM),
     // para o equilíbrio entre os chips e o volume geral ficarem como no VGM original (YM2612 = referência)
-    var hasYM = L.sys.some(function (s) { return s.id === 0x83 || s.id === 0xa0; });
+    var hasYM = L.sys.some(function (s) { return ehMD(s.id); });
     var hd = res.hdr || { ch: [], vg: 0 }, nf = lvNorm(hd.ch, hd.xv), hg = Math.pow(2, hd.vg * 8 / 256);
     var nOf = function (key) { var i = HDR_IDX[key], c = hd.ch.filter(function (x) { return x[0] === i; })[0]; return c ? c[1] : 1; };
     L.sys.forEach(function (s) {
@@ -372,7 +381,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     });
     L.chans = L.names.length;
     L.system = L.sys.map(function (s) { return s.name; }).filter(function (v, k, a) { return a.indexOf(v) === k; }).join(' + ');
-    if (hasYM && L.sys.length <= 2 && L.sys.every(function (s) { return s.id === 0x83 || s.id === 0xa0 || s.id === 0x03; })) L.system = 'Sega Genesis/Mega Drive';
+    if (hasYM && L.sys.length <= 2 && L.sys.every(function (s) { return ehMD(s.id) || s.id === 0x03; })) L.system = 'Sega Genesis/Mega Drive';
     else if (L.sys.length === 1 && L.sys[0].id === 0x03) L.system = 'Sega Master System';
     L.missing = L.missing.filter(function (v, k, a) { return a.indexOf(v) === k; });
     L.fallback = L.fallback.filter(function (v, k, a) { return a.indexOf(v) === k; });
@@ -846,7 +855,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     var hzPhase = 0;
     // "Para editar" no Mega Drive (YM2612, com ou sem SN76489): altura parcial (o modo do DefleMask e dos .fur antigos) e deslizes do
     // chip recuperados como 01xx/02xx/03xx (edPrepara/edEscreve). Molde: projetos do BlueElectric05 com o VGM exportado na época
-    var edFM = opts.rowMode === 'editar' && !opts.semDeslize && L.sys.length > 0 && L.sys.every(function (q) { return q.id === 0x83 || q.id === 0xa0 || q.id === 0x03; }) && L.sys.some(function (q) { return q.id !== 0x03; });
+    var edFM = opts.rowMode === 'editar' && !opts.semDeslize && L.sys.length > 0 && L.sys.every(function (q) { return ehMD(q.id) || q.id === 0x03; }) && L.sys.some(function (q) { return q.id !== 0x03; });
     if (!opts.hz && res.psfOwnHz) hz = res.psfOwnHz;
     else if (!opts.hz && res.gridHz) { hz = res.gridHz; hzPhase = res.gridPh || 0; }   // VGM numa grade própria (PC-98 a 100/s): a mesma do leitor   // PSF do exportador do Tracker: a taxa vem na etiqueta
     // (RG: até 1000 Hz: o IMF do DOS — Wolfenstein 3-D a 700 Hz — tem notas de 5 ms que a 60 Hz viravam outras)
@@ -2144,7 +2153,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       var F = L.fam[c], isFM = F.ins === 'fm' || F.ins === 'opl', isEnv = F.ins === 'psg', isSN = F === FAM.sn, isPCM = F.ins === 'smp' || F.ins === 'rhythm';
       splitExact = isPCM;
       snesOn = F.pan === 'lr' && !F.raw20; /* (a tabela de altura do S-DSP não vale para o SegaPCM) */ snesC4 = 0; snOn = isSN && !(typeof self !== 'undefined' && self.RG_NOSNTAB);
-      fmOn = F === FAM.fm && (chSys[c] === 0x83 || chSys[c] === 0xa0 || !!chFm[c]);
+      fmOn = F === FAM.fm && (ehMD(chSys[c]) || !!chFm[c]);
       oplOn = F.ins === 'opl' ? chOpl[c] : null;
       if (fmOn) { var fc = chFm[c] || { ck: 315000000 / 88 * 15 / 7, fb: 9437184, pre: 144 }; fmCk = fc.ck; fmFb = fc.fb; fmPre = fc.pre; }
       ayR = F === FAM.ay ? (chAyR[c] || AY_R[chSys[c]] || 0) : 0;
@@ -2216,7 +2225,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
               n = 60;
               // o DAC do YM2612 não tem volume, mas o Furnace multiplica o sample pelo volume do canal 6 ao tocar: sem 7F na
               // batida, o DAC herdava o volume da última nota de FM do canal 6 (Alien 3 ficava baixo a partir dos 6 s)
-              if (/YM2612 · DAC/.test(e.c)) vol = 0x7F;
+              if (/YM2612 · (DAC|PCM)/.test(e.c)) vol = 0x7F;
               // DAC por stream: a taxa do disparo é a altura (C-4 = taxa do sample)
               var hp = e.rate && res.pcm && res.pcm[e.id];
               if (hp && hp.rate && Math.abs(e.rate - hp.rate) > hp.rate * 0.003) n = 60 + 12 * Math.log2(e.rate / hp.rate);
@@ -2470,7 +2479,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       loopRow = loopFix.row;
       // último ciclo de linhas mais curto: velocidade da última linha = quadros que faltam; no começo do loop volta a velocidade
       if (G.length === 1 && loopFix.rem !== G[0]) { cell(0, lastRow).fx[0x0F] = loopFix.rem; cell(0, loopRow).fx[0x0F] = G[0]; }
-    } else if (res.loopSamples > 0 && res.totalSamples > res.loopSamples) {
+    } else if (res.loopSamples > 0 && res.totalSamples >= res.loopSamples) {   // (igual: a música inteira se repete)
       var lf = Math.round((res.totalSamples - res.loopSamples) / spt);
       loopRow = Math.max(0, rowOf(lf + lead, G).r);
       if (loopRow > lastRow) loopRow = -1;

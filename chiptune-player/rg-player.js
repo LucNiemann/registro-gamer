@@ -771,7 +771,7 @@
   // XGM, XGM2 e XGC (SGDK, Mega Drive): o leitor refaz o driver do Z80 (mistura os canais de PCM) e entrega um VGM ao libvgm
   var xgmPromise = null;
   function loadXgm() {
-    if (!xgmPromise) xgmPromise = loadScript(BASE + 'rg-xgm.js?v=1').then(function () { return self.RGXGM; }).catch(function (e) { xgmPromise = null; throw e; });
+    if (!xgmPromise) xgmPromise = loadScript(BASE + 'rg-xgm.js?v=2').then(function () { return self.RGXGM; }).catch(function (e) { xgmPromise = null; throw e; });
     return xgmPromise;
   }
   function chipClassFor(ext) {
@@ -1400,7 +1400,7 @@
   // rg-furnace.js/.wasm: o motor do Furnace do fork, sem interface (src/rgplayer.cpp, build com -DRG_PLAYER=ON).
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
-  var FUR_V = 22;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
+  var FUR_V = 23;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
   function loadFur() {
     if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=' + FUR_V).then(function () {
       return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=' + FUR_V; } });

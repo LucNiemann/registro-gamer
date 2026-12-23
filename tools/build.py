@@ -17,4 +17,5 @@ s=s.replace('/*@@SYNTH@@*/',syn).replace('/*@@VGM@@*/',vgm).replace('/*@@MIDI@@*
 open(OUT+'vgm-midi.js','w').write('// Leitor de VGM + conversores para MIDI e Furnace (Chiptune Studio · Registro Gamer)\n// Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer · SPDX-License-Identifier: GPL-3.0-or-later (com os termos de ADDITIONAL-TERMS.md)\n'+vgm+'\n'+mid+'\n'+fur)
 open(OUT+'estudio.html','w').write(s)
 open(OUT+'rg-xgm.js','w').write(open('xgm.js').read())   # leitor de XGM do player
+open(OUT+'rg-voz.js','w').write(open('voz-csm.js').read())   # voz gravada -> CSM (Tracker)
 print(len(s))

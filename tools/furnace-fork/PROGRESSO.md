@@ -1185,5 +1185,26 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Sample atravessando a volta do laço: o laço é escrito duas vezes (senão, uma).
 - Conferência (tools/testes/xgm, músicas do acervo passadas pelo xgmtool/xgm2tool): XGM e XGC com zero registrador diferente do conversor
   oficial; XGM2 só com escritas 1 quadro antes ou depois (o próprio conversor adianta). Volume no player a 0,2 dB do VGM.
-- Falta: no Tracker os samples que tocam juntos ainda chegam misturados num canal só (como no VGM). Próximo passo: sistema com 4 canais de
-  PCM somados por software (ampliar o DualPCM do YM2612) e exportar .xgm.
+- **Tracker: sistemas `YM2612 with 4 PCM (XGM)` (0xFA) e `... Extended Channel 3 ...` (0xFB)**: FM 1 a 6 e PCM 1 a 4 em colunas próprias; o de canal 3
+  expandido tem também a coluna CSM. No genesis.cpp: `rgXgm`, `rgPcm0/rgPcm1` (faixa dos canais de sample; DualPCM = 5 e 6, XGM = 6 a 9) e `rgPcmRate`
+  (14000; com a opção XGM2, clock/576). Satura a cada canal somado; sem sample tocando o DAC desliga e o FM 6 soa, como no driver. CSM e XGM convivem
+  no console (o driver não usa o Timer A); o XGM2 usa o Timer A para os samples.
+- VGM desses sistemas: a mistura sai pronta no DAC (o VGM só tem um). `.xgm` (export/xgm.cpp): cada canal separado; o driver não tem volume, altura nem
+  laço de sample, então cada combinação usada vira um sample pronto (até 63); também aceita o Mega Drive comum. 50/60 Hz: outros tiques vão ao quadro
+  mais próximo, com aviso.
+- Importação: `RGXGM.pcm()` entrega os toques por canal, sem a mistura (`parse` com `pcm4: true`, só o Tracker usa).
+- Conferência (tools/testes/xgm: faz4.py espalha os toques pelos 4 canais; pcmcmp.js compara os toques e os samples; dac.py compara a mistura):
+  XGM -> Tracker -> .xgm: todos os toques no mesmo canal e quadro e samples iguais no modo fiel; mistura do VGM com correlação de 0,998 a 0,9999.
+  O .xgm nosso compila no xgmtool oficial. 190 projetos .fur/.dmf idênticos ao motor anterior; importação de VGM: 111/111 (fiel) e 79/79 (editar)
+  idênticas fora as de laço desde o começo.
+- Música que se repete desde o começo (laço = duração) entrava no Tracker sem repetição (FFxx no fim); agora volta ao começo. Vale para todo VGM.
+- Não testado: .xgm de jogo de verdade e o console real.
+
+## Voz gravada → CSM (YM2612, canal 3) (2026-12-22)
+- `tools/voz-csm.js` (vira chiptune-player/rg-voz.js; no Tracker roda num Worker, botão 🎙 Voz): microfone ou arquivo → projeto .fur.
+- Altura: autocorrelação + melhor caminho (vira a nota da coluna CSM, Timer A). Formantes: análise-pela-síntese, com o espectro exato de 4 senoides
+  que decaem e recomeçam a cada período; o decaimento é a soltura do envelope (RR 7, KS 3: taxa = 4·RR+2+keycode). Sopro: ruído do SN76489 afinado pelo canal 3.
+- Os 4 operadores e o CSM ficam ligados o tempo todo (EAFF); silêncio é volume 0. Sistema comum: YM2612 CSM (0xC1); com a opção XGM, 0xFB.
+- Conferência (tools/testes/voz, 3 gravações reais em inglês): prévia e motor dão a mesma diferença para a gravação (5,1 a 5,3 dB por banda; nas vogais
+  3,6 a 4,6 dB). VGM e .xgm com registros idênticos. Um reconhecedor simples (PocketSphinx) acerta só palavras soltas: soa como robô, não como gravação.
+- Não testado: voz em português e o console real.

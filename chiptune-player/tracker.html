@@ -114,6 +114,19 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
 @media (max-width:560px){.pill,#bMidi,#bAudio{display:none}.btn{padding:5px 9px}.bar{gap:6px}.btn .lbl{display:none}}
 /* celular deitado: barra baixa e só o essencial (sobra altura para os padrões) */
 @media (max-height:500px) and (pointer:coarse){:root{--barH:36px}.pill,#bMidi,#bAudio,.note,.logo span{display:none}.btn{padding:4px 10px;font-size:12px}.logo i{width:24px;height:24px}}
+/* voz → CSM */
+.voz .vz1{justify-content:flex-start;flex-wrap:wrap}
+.voz canvas{display:block;width:100%;height:70px;margin:8px 0 4px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)}
+.voz .vzst{min-height:1.4em;font-size:13px;color:var(--tx2);margin:2px 0 8px;white-space:pre-wrap}
+.voz .vzst.erro{color:#ff8a8a}
+.voz .vzop{display:grid;gap:7px;margin:8px 0;font-size:13px}
+.voz .vzop label{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.voz .vzop label.ck{justify-content:flex-start;cursor:pointer}
+.voz .vzop select{background:var(--bg3);color:var(--tx);border:1px solid var(--line2);border-radius:7px;padding:5px 8px;font:inherit;max-width:64%}
+.voz .vzop select option{background:#fff;color:#000}
+.voz .vzop input{accent-color:var(--ac2)}
+.voz button:disabled{opacity:.45;pointer-events:none}
+.voz .grav{background:#d32f2f!important;color:#fff!important}
 </style>
 <script>
 /* Registro Gamer — idioma do blog (PT | EN). O mesmo bloco vai em todos os gadgets: o primeiro que carregar cria. */
@@ -169,6 +182,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   <div class="logo"><i class="rg-ico"><svg viewBox="0 0 16 16" width="26" height="26" aria-hidden="true"><defs> <linearGradient id="rgtl-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b56cff"/><stop offset="1" stop-color="#4c1d95"/></linearGradient> <linearGradient id="rgtl-scr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241a3d"/><stop offset="1" stop-color="#120c22"/></linearGradient> <linearGradient id="rgtl-lit" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7ff5e3"/><stop offset="1" stop-color="#22c3b0"/></linearGradient> <filter id="rgtl-glow" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="0.3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter> </defs> <rect width="16" height="16" rx="3.6" fill="url(#rgtl-bg)"/> <rect x="0.5" y="0.5" width="15" height="15" rx="3.2" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width=".35"/> <rect x="2" y="2" width="12" height="12" rx="1.1" fill="url(#rgtl-scr)"/> <rect x="2.15" y="2.15" width="11.7" height="11.7" rx=".95" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width=".2"/> <path d="M2.9 4.75 H4.1 V3.25 H5.6 V4.75 H7.1 V3.25 H8.6 V4.75 H10.1 V3.25 H11.6 V4.75 H13.1" fill="none" stroke="#7ff5e3" stroke-width=".55" stroke-linecap="square" filter="url(#rgtl-glow)"/> <line x1="2.6" y1="5.45" x2="13.4" y2="5.45" stroke="#fff" stroke-opacity=".15" stroke-width=".15"/> <line x1="6.2" y1="5.7" x2="6.2" y2="13.3" stroke="#fff" stroke-opacity=".1" stroke-width=".15"/> <line x1="9.95" y1="5.7" x2="9.95" y2="13.3" stroke="#fff" stroke-opacity=".1" stroke-width=".15"/> <rect x="3.0" y="5.78" width="2.6" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="7.15" cy="6.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="8.05" cy="6.2" r=".28" fill="#8f7bd6" opacity=".7"/><rect x="10.5" y="5.78" width="1.6" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="3.4" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="4.3" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><rect x="6.75" y="7.28" width="2.6" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="10.9" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="11.8" cy="7.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="3.4" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="4.3" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="7.15" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="8.05" cy="10.7" r=".28" fill="#8f7bd6" opacity=".7"/><rect x="10.5" y="10.28" width="2.0" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><rect x="3.0" y="11.78" width="1.8" height=".84" rx=".3" fill="#d9ccff" opacity=".85"/><circle cx="7.15" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="8.05" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="10.9" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/><circle cx="11.8" cy="12.2" r=".28" fill="#8f7bd6" opacity=".7"/> <rect x="2.4" y="8.399999999999999" width="11.2" height="1.6" rx=".45" fill="url(#rgtl-lit)" filter="url(#rgtl-glow)"/> <rect x="3.0" y="8.78" width="2.6" height=".84" rx=".3" fill="#0b2b2a"/><rect x="6.75" y="8.78" width="2.6" height=".84" rx=".3" fill="#0b2b2a"/><rect x="10.5" y="8.78" width="2.6" height=".84" rx=".3" fill="#0b2b2a"/></svg></i><span>CHIPTUNE STUDIO · TRACKER</span></div>
   <button class="btn pri" id="bOpen" title="Abrir um projeto do seu aparelho: Furnace (.fur), DefleMask (.dmf), módulos (MOD, XM, S3M, IT, FTM…), instrumentos, wavetables ou samples" data-en-title="Open a project from your device: Furnace (.fur), DefleMask (.dmf), modules (MOD, XM, S3M, IT, FTM…), instruments, wavetables or samples">📂 <span class="lbl" data-en="Open project">Abrir projeto</span></button>
   <button class="btn" id="bImp" title="Importar um chiptune e transformar em projeto (por enquanto VGM de Mega Drive e Master System; os outros formatos convertem pelo Chiptune Studio). É uma conversão: pode não sair 100% igual ao original" data-en-title="Import a chiptune and turn it into a project (for now Mega Drive and Master System VGM; other formats convert in Chiptune Studio). It is a conversion: it may not come out 100% like the original">⤵ <span class="lbl" data-en="Import Chiptune">Importar Chiptune</span></button>
+  <button class="btn" id="bVoz" title="Gravar a sua voz (ou abrir um áudio) e transformar em fala sintetizada pelo chip do Mega Drive (modo CSM)" data-en-title="Record your voice (or open an audio file) and turn it into speech synthesized by the Mega Drive chip (CSM mode)">🎙<span class="lbl" data-en=" Voice"> Voz</span></button>
   <button class="btn" id="bMidi" title="Converter um chiptune (arquivo VGM do aparelho) em MIDI. Para a música aberta: Arquivo → Exportar → VGM, depois 🎼 MIDI" data-en-title="Convert a chiptune (VGM file from your device) to MIDI. For the open song: File → Export → VGM, then 🎼 MIDI">🎼 Chiptune → MIDI</button>
   <button class="btn" id="bAudio" title="Converter chiptunes e módulos em MP3, WAV, OGG, FLAC, Opus ou AIFF (no navegador, sem passar pelo Furnace)" data-en-title="Convert chiptunes and modules to MP3, WAV, OGG, FLAC, Opus or AIFF (in the browser, without Furnace)">🔊 Chiptune → Áudio</button>
   <span class="pill" id="midiPill" title="Teclado MIDI"><span class="dot" id="midiDot"></span><span id="midiTxt">MIDI…</span></span>
@@ -201,6 +215,23 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   <p class="trk" id="impTrkRow"><span><span data-en="Track:">Faixa:</span> <select id="impTrkSel" style="display:none;max-width:260px"></select><span id="impTrkNum"><button class="btn" id="impTrkM" type="button" style="padding:2px 10px">−</button> <input type="text" inputmode="numeric" id="impTrk" value="1" style="width:48px;text-align:center"> <button class="btn" id="impTrkP" type="button" style="padding:2px 10px">+</button> <span id="impTrkDe" style="opacity:.7"></span></span></span></p>
   <div class="row"><button class="btn" id="impNo" data-en="Cancel">Cancelar</button><button class="btn pri" id="impGo" data-en="Choose file…">Escolher arquivo…</button></div>
 </div></div>
+<div class="imp voz" id="voz"><div class="box">
+  <h3 data-en="🎙 Voice → chip (CSM)">🎙 Voz → chip (CSM)</h3>
+  <p data-en="Record yourself speaking or open an audio file. The Mega Drive chip will speak it: no samples, only FM and noise.">Grave a sua fala ou abra um áudio. O chip do Mega Drive vai falar: sem sample nenhum, só FM e ruído.</p>
+  <div class="row vz1"><button class="btn pri" id="vzRec"></button><button class="btn" id="vzArq" data-en="📂 Open audio…">📂 Abrir áudio…</button></div>
+  <canvas id="vzOnda" width="560" height="70"></canvas>
+  <p class="vzst" id="vzSt" role="status"></p>
+  <div class="vzop">
+    <label><span data-en="Pitch">Altura</span><select id="vzAlt"><option value="n" data-en="As recorded">Como na gravação</option><option value="-5" data-en="Deeper">Mais grave</option><option value="5" data-en="Higher">Mais aguda</option><option value="r" data-en="Robot (single note)">Robô (uma nota só)</option></select></label>
+    <label id="vzNotaL"><span data-en="Robot note">Nota do robô</span><select id="vzNota"></select></label>
+    <label><span data-en="Detail">Detalhe</span><select id="vzFps"><option value="60" data-en="60 rows per second (clearest)">60 linhas por segundo (mais claro)</option><option value="30" data-en="30 rows per second">30 linhas por segundo</option><option value="20" data-en="20 rows per second (easier to edit)">20 linhas por segundo (mais fácil de editar)</option></select></label>
+    <label class="ck"><input type="checkbox" id="vzRui" checked><span data-en="Consonant breath (S, F, CH) on the PSG noise">Sopro das consoantes (S, F, CH) no ruído do PSG</span></label>
+    <label class="ck"><input type="checkbox" id="vzXgm"><span data-en="System with the 4 PCM channels (XGM): only opens in this Tracker">Sistema com os 4 canais de PCM (XGM): só abre neste Tracker</span></label>
+  </div>
+  <div class="row vz1"><button class="btn" id="vzO" disabled data-en="▶ Recording">▶ Gravação</button><button class="btn" id="vzP" disabled data-en="▶ Chip voice">▶ Voz do chip</button></div>
+  <div class="row"><button class="btn" id="vzNo" data-en="Close">Fechar</button><button class="btn pri" id="vzGo" disabled data-en="🎛 Open in Tracker">🎛 Abrir no Tracker</button></div>
+</div></div>
+<input type="file" id="vzIn" accept="audio/*,video/*" hidden>
 <div class="imp ipg" id="ipg"><div class="box">
   <h3 id="ipgH"></h3>
   <p id="ipgFn" class="fn"></p>
@@ -226,7 +257,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   var T = window.rgT;
 
   // versão do programa: muda a cada atualização, para o navegador não ficar com o Tracker antigo guardado
-  var RG_VER = window.RG_VER = '20261222h';
+  var RG_VER = window.RG_VER = '20261222i';
   window.Module = {
     locateFile: function (p) { return p + '?v=' + RG_VER; },
     canvas: $('canvas'),
@@ -405,7 +436,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     }
     var kind = RGVGM.ripKind(u8);
     var psfTags = function (ld) { return { song: ld.tags.title || '', game: ld.tags.game || '', author: ld.tags.artist || '' }; };
-    if (!kind) return step('run').then(function () { return RGVGM.inflate(new Uint8Array(u8)); }).then(function (raw) { return step('parse').then(function () { return RGVGM.parse(raw, { events: true, pcm: true, name: nm, track: Math.max(0, trk || 0) }); }); });
+    if (!kind) return step('run').then(function () { return RGVGM.inflate(new Uint8Array(u8)); }).then(function (raw) { return step('parse').then(function () { return RGVGM.parse(raw, { events: true, pcm: true, pcm4: true, name: nm, track: Math.max(0, trk || 0) }); }); });
     if (kind === 'psf') return Promise.all([loadRip(), RGVGM.fmt.psfLoad(u8, function (n) { return sibling(rel, n); }, zInflate)]).then(function (a) { return step('run').then(function () { return a; }); }).then(function (a) {
       var M = a[0], ld = a[1];
       if (!M._psf_begin()) throw new Error('PSF');
@@ -677,6 +708,72 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     } else { $('fileIn').value = ''; $('fileIn').click(); }
   }
   $('bOpen').onclick = pickOpen;
+
+  // ── voz gravada → fala no chip (canal 3 em modo CSM + ruído do PSG): a conta fica no rg-voz.js, fora da tela ──
+  (function () {
+    var x = null, sr = 0, nome = '', rec = null, ctx = null, W = null, nJob = 0, out = null, toca = null, tq = 0, MAX = 120;
+    function st(t, e) { $('vzSt').textContent = t; $('vzSt').classList.toggle('erro', !!e); }
+    function ac() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; }
+    function botao() { $('vzRec').textContent = rec ? T('■ Parar', '■ Stop') : T('● Gravar', '● Record'); $('vzRec').classList.toggle('grav', !!rec); $('vzArq').disabled = !!rec; }
+    function para() { if (toca) { try { toca.onended = null; toca.stop(); } catch (e) {} toca = null; } $('vzO').textContent = T('▶ Gravação', '▶ Recording'); $('vzP').textContent = T('▶ Voz do chip', '▶ Chip voice'); }
+    function tocar(b, dado, taxa) {
+      var era = toca && toca.bt === b; para(); if (era) return;
+      var c = ac(), bf = c.createBuffer(1, dado.length, taxa); bf.getChannelData(0).set(dado); toca = c.createBufferSource(); toca.bt = b; toca.buffer = bf; toca.connect(c.destination); toca.onended = para; toca.start(); $(b).textContent = T('■ Parar', '■ Stop');
+    }
+    function onda(d) {
+      var cv = $('vzOnda'), g = cv.getContext('2d'), w = cv.width, h = cv.height; g.clearRect(0, 0, w, h); if (!d || !d.length) return;
+      var m = 0, i, k, cs = getComputedStyle(document.documentElement); for (i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i])); m = Math.max(m, 0.02); g.fillStyle = cs.getPropertyValue('--ac2').trim() || '#c084fc';
+      for (i = 0; i < w; i++) { var a = Math.floor(i / w * d.length), b = Math.max(a + 1, Math.floor((i + 1) / w * d.length)), p = 0; for (k = a; k < b; k += Math.max(1, (b - a) >> 6)) p = Math.max(p, Math.abs(d[k])); var y = Math.max(1, p / m * (h - 6)); g.fillRect(i, (h - y) / 2, 1, y); }
+    }
+    function pronto(v) { $('vzP').disabled = $('vzGo').disabled = !v; }
+    function converte() {
+      if (!x) return; clearTimeout(tq); tq = setTimeout(function () {
+        var alt = $('vzAlt').value, o = { fps: +$('vzFps').value, ruido: $('vzRui').checked, xgm: $('vzXgm').checked, lang: rgI18n.lang, nome: T('Voz CSM', 'CSM voice') + (nome ? ' - ' + nome : '') };
+        if (alt === 'r') o.robo = 440 * Math.pow(2, (+$('vzNota').value - 69) / 12); else if (alt !== 'n') o.tom = +alt;
+        if (W) W.terminate(); W = new Worker('rg-voz.js?v=' + RG_VER); var id = ++nJob; out = null; pronto(false); st(T('Convertendo…', 'Converting…'));
+        W.onerror = function () { st(T('Não deu para converter este áudio.', 'This audio could not be converted.'), 1); };
+        W.onmessage = function (e) {
+          var r = e.data; if (r.id !== id) return; W.terminate(); W = null;
+          if (r.erro) { st(r.erro === 'silencio' ? T('Só veio silêncio. Confira se o microfone certo está escolhido e não está mudo.', 'Only silence came in. Check that the right microphone is selected and not muted.') : T('Não deu para converter: ', 'Could not convert: ') + r.erro, 1); return; }
+          out = r; out.nome = o.nome; pronto(true);
+          st(r.voz ? T('Pronto: ', 'Ready: ') + r.seg.toFixed(1) + T(' s em ', ' s in ') + r.linhas + T(' linhas. Ouça a voz do chip e abra no Tracker.', ' rows. Listen to the chip voice and open it in the Tracker.') : T('Não achei voz nessa gravação (só sopro ou ruído). Fale mais perto do microfone.', 'No voice found in this recording (only breath or noise). Speak closer to the microphone.'), !r.voz);
+        };
+        W.postMessage({ id: id, x: x, sr: sr, o: o });
+      }, 60);
+    }
+    function recebe(ab, nm) {
+      st(T('Abrindo o áudio…', 'Opening the audio…'));
+      return ac().decodeAudioData(ab).then(function (b) {
+        var n = Math.min(b.length, Math.floor(MAX * b.sampleRate)), y = new Float32Array(n), c = b.numberOfChannels; for (var k = 0; k < c; k++) { var d = b.getChannelData(k); for (var i = 0; i < n; i++) y[i] += d[i] / c; }
+        if (!n) throw new Error('vazio'); x = y; sr = b.sampleRate; nome = nm || ''; onda(x); $('vzO').disabled = false; converte(); if (b.length > n) notify('🎙 ' + T('Usei só os 2 primeiros minutos.', 'Only the first 2 minutes were used.'));
+      }).catch(function () { st(T('Este arquivo não tem um áudio que o navegador saiba abrir.', 'This file has no audio the browser can open.'), 1); });
+    }
+    function grava() {
+      if (rec) { rec.stop(); return; }
+      para(); if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { st(T('Este navegador não grava áudio. Use "Abrir áudio".', 'This browser cannot record audio. Use "Open audio".'), 1); return; }
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, autoGainControl: true, noiseSuppression: true } }).then(function (s) {
+        var ped = [], t0 = Date.now(), an = ac().createAnalyser(), src = ctx.createMediaStreamSource(s), bf = new Float32Array(an.fftSize); src.connect(an); rec = new MediaRecorder(s); botao(); pronto(false); $('vzO').disabled = true;
+        var tm = setInterval(function () { var g = (Date.now() - t0) / 1000; an.getFloatTimeDomainData(bf); onda(bf); st('● ' + T('Gravando ', 'Recording ') + g.toFixed(1) + ' s'); if (g >= MAX && rec) rec.stop(); }, 80);
+        rec.ondataavailable = function (e) { if (e.data.size) ped.push(e.data); };
+        rec.onstop = function () { clearInterval(tm); src.disconnect(); s.getTracks().forEach(function (t) { t.stop(); }); rec = null; botao(); new Blob(ped).arrayBuffer().then(function (ab) { recebe(ab, ''); }); };
+        rec.start(250);
+      }).catch(function (e) {
+        var fora = window.top !== window.self;
+        st(e && e.name === 'NotFoundError' ? T('Nenhum microfone encontrado. Use "Abrir áudio".', 'No microphone found. Use "Open audio".') : fora ? T('O navegador não libera o microfone aqui dentro da página do blog. Abra o Tracker em outra aba, ou use "Abrir áudio".', 'The browser does not allow the microphone inside the blog page. Open the Tracker in its own tab, or use "Open audio".') : T('O microfone está bloqueado para este site. Libere no cadeado ao lado do endereço, ou use "Abrir áudio".', 'The microphone is blocked for this site. Allow it in the padlock next to the address, or use "Open audio".'), 1);
+        if (fora) { var a = document.createElement('a'); a.href = location.href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = T(' Abrir em outra aba', ' Open in a new tab'); a.style.color = 'inherit'; $('vzSt').appendChild(a); }
+      });
+    }
+    var NT = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']; for (var k = 36; k <= 60; k++) { var op = document.createElement('option'); op.value = k; op.textContent = NT[k % 12] + '-' + (Math.floor(k / 12) - 1); if (k === 45) op.selected = true; $('vzNota').appendChild(op); }
+    function nota() { $('vzNotaL').style.display = $('vzAlt').value === 'r' ? '' : 'none'; }
+    ['vzAlt', 'vzNota', 'vzFps', 'vzRui', 'vzXgm'].forEach(function (i) { $(i).onchange = function () { nota(); para(); converte(); }; });
+    function fecha() { para(); if (rec) rec.stop(); $('voz').classList.remove('show'); $('canvas').focus(); }
+    $('bVoz').onclick = function () { nota(); botao(); para(); if (!x) st(T('Fale perto do microfone, num lugar silencioso. Até 2 minutos.', 'Speak close to the microphone, somewhere quiet. Up to 2 minutes.')); $('voz').classList.add('show'); };
+    $('vzRec').onclick = grava; $('vzArq').onclick = function () { $('vzIn').value = ''; $('vzIn').click(); };
+    $('vzIn').onchange = function () { var f = this.files[0]; if (f) { para(); f.arrayBuffer().then(function (ab) { recebe(ab, f.name.replace(/\.[^.]+$/, '')); }); } };
+    $('vzO').onclick = function () { if (x) tocar('vzO', x, sr); }; $('vzP').onclick = function () { if (out) tocar('vzP', out.previa, 32000); };
+    $('vzNo').onclick = fecha;
+    $('vzGo').onclick = function () { if (!out) return; if (!ready) { alert(T('Espere o Tracker terminar de carregar.', 'Wait for the Tracker to finish loading.')); return; } openBytes(out.nome.replace(/[\\\/:*?"<>|]+/g, '').slice(0, 80) + '.fur', out.fur, 0); fecha(); };
+  })();
 
   // ── importar VGM: é uma conversão (não um projeto), então sempre passa por este aviso ──
   // quantas faixas (subsons) o arquivo tem, pelo cabeçalho: {n, def}; n=0 = não dá para saber (KSS, HES), n=1 = só uma (VGM, SPC, PSF...)
@@ -1112,7 +1209,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   window.addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 })();
 </script>
-<script src="vgm-midi.js?v=20261222h"></script>
+<script src="vgm-midi.js?v=20261222i"></script>
 <script>document.write('<script src="furnace.js?v=' + window.RG_VER + '"><\/script>');</script>
 <script src="rg-stats.js" data-site="studio" async></script>
 </body>

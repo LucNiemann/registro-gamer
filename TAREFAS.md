@@ -11,6 +11,12 @@ Princípio: todo formato passa pelo Furnace. 1º importar com perfeição, 2º e
 Cada família é testada com um projeto sintético com todos os efeitos ao extremo (importar → exportar → importar
 de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `tools/testes/ida-e-volta/`.
 
+### Ordem combinada (2026-12-22, noite)
+1. [x] XGM com 4 canais de PCM no Tracker (importar, VGM e .xgm).
+2. [x] Conversor "gravação → voz CSM" dentro do Tracker (botão 🎙 Voz). Falta o Luciano testar com a voz dele.
+3. [ ] Voltar ao modo "Para editar" das trilhas em VGM do Mega Drive, com os projetos do BlueElectric05 como gabarito: menos efeitos, mais precisos.
+   Mais fracas: Fuze, Little Money Avenue e Boss Theme 1. (Acid Rain e Blue Electric em .dmf: aprovadas pelo Luciano, sem defeito.)
+
 ### Onde paramos
 
 **OPM com OKI ficou pronto em 2026-12-09** (é o "PCM da OKI" que ficou na memória):

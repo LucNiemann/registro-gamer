@@ -1,0 +1,1419 @@
+From 2b35c70e5463cabec2d55b396e3dfadc86e13989 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 21:48:06 -0300
+Subject: [PATCH 113/114] Mega Drive com os 4 canais de PCM do XGM (SGDK), com
+ CSM no canal 3 expandido, e exportacao para .xgm
+
+---
+ CMakeLists.txt                     |   1 +
+ src/engine/dispatchContainer.cpp   |  10 +
+ src/engine/export.cpp              |   4 +
+ src/engine/export.h                |   1 +
+ src/engine/export/xgm.cpp          | 421 +++++++++++++++++++++++++++++
+ src/engine/export/xgm.h            |  26 ++
+ src/engine/exportDef.cpp           |  13 +
+ src/engine/platform/genesis.cpp    | 161 +++++++----
+ src/engine/platform/genesis.h      |  16 +-
+ src/engine/platform/genesisext.cpp |   6 +-
+ src/engine/s98Ops.cpp              |   6 +-
+ src/engine/sysDef.cpp              |  47 ++++
+ src/engine/sysDef.h                |   2 +
+ src/engine/vgmOps.cpp              |  11 +
+ src/gui/debug.cpp                  |   4 +
+ src/gui/guiConst.cpp               |   4 +
+ src/gui/presets/gameConsoles.cpp   |  12 +
+ src/gui/sysConf.cpp                |  13 +-
+ src/gui/sysMiscInfo.cpp            |   2 +
+ 19 files changed, 698 insertions(+), 62 deletions(-)
+ create mode 100644 src/engine/export/xgm.cpp
+ create mode 100644 src/engine/export/xgm.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 61fe6c1b6..9cdf6dfdd 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -973,6 +973,7 @@ src/engine/export/psf.cpp
+ src/engine/export/ssf.cpp
+ src/engine/export/dsf.cpp
+ src/engine/export/wsr.cpp
++src/engine/export/xgm.cpp
+ src/engine/export/smaf.cpp
+ src/engine/export/prg.cpp
+ src/engine/export/z80rom.cpp
+diff --git a/src/engine/dispatchContainer.cpp b/src/engine/dispatchContainer.cpp
+index 99309a32c..1ee67fc4f 100644
+--- a/src/engine/dispatchContainer.cpp
++++ b/src/engine/dispatchContainer.cpp
+@@ -288,6 +288,16 @@ void DivDispatchContainer::init(DivSystem sys, DivEngine* eng, int chanCount, do
+       }
+       ((DivPlatformGenesisExt*)dispatch)->setSoftPCM(true);
+       break;
++    case DIV_SYSTEM_YM2612_XGM: // Registro Gamer
++      dispatch=new DivPlatformGenesis;
++      ((DivPlatformGenesis*)dispatch)->setYMFM(eng->getConfInt(isRender?"ym2612CoreRender":"ym2612Core",3));
++      ((DivPlatformGenesis*)dispatch)->setXgm(true);
++      break;
++    case DIV_SYSTEM_YM2612_XGM_EXT: // Registro Gamer
++      dispatch=new DivPlatformGenesisExt;
++      ((DivPlatformGenesisExt*)dispatch)->setYMFM(eng->getConfInt(isRender?"ym2612CoreRender":"ym2612Core",3));
++      ((DivPlatformGenesisExt*)dispatch)->setXgm(true);
++      break;
+     case DIV_SYSTEM_SMS:
+       dispatch=new DivPlatformSMS;
+       if (isRender) {
+diff --git a/src/engine/export.cpp b/src/engine/export.cpp
+index 0e8652e53..86fea8628 100644
+--- a/src/engine/export.cpp
++++ b/src/engine/export.cpp
+@@ -31,6 +31,7 @@
+ #include "export/ssf.h"
+ #include "export/dsf.h"
+ #include "export/wsr.h"
++#include "export/xgm.h"
+ #include "export/smaf.h"
+ #include "export/prg.h"
+ #include "export/z80rom.h"
+@@ -88,6 +89,9 @@ DivROMExport* DivEngine::buildROM(DivROMExportOptions sys) {
+     case DIV_ROM_DSF:
+       exporter=new DivExportDSF;
+       break;
++    case DIV_ROM_XGM:
++      exporter=new DivExportXGM;
++      break;
+     case DIV_ROM_WSR:
+       exporter=new DivExportWSR;
+       break;
+diff --git a/src/engine/export.h b/src/engine/export.h
+index 6aa24ea3c..cee192424 100644
+--- a/src/engine/export.h
++++ b/src/engine/export.h
+@@ -60,6 +60,7 @@ enum DivROMExportOptions {
+   DIV_ROM_PV1000, // RG: Casio PV-1000 cartridge
+   DIV_ROM_ENTERPRISE, // RG: Enterprise EXOS program
+   DIV_ROM_SV, // RG: Watara Supervision ROM
++  DIV_ROM_XGM, // RG: Mega Drive, driver XGM (SGDK)
+ 
+   DIV_ROM_MAX
+ };
+diff --git a/src/engine/export/xgm.cpp b/src/engine/export/xgm.cpp
+new file mode 100644
+index 000000000..650221a1d
+--- /dev/null
++++ b/src/engine/export/xgm.cpp
+@@ -0,0 +1,421 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++// Registro Gamer: XGM export (SGDK's Z80 sound driver, Sega Mega Drive/Genesis).
++// format: Stephane Dallongeville's xgm.txt (SGDK, MIT). the song goes as register writes per frame; the samples of
++// the PCM channels go apart (8-bit signed, 14kHz) and the console's driver mixes them.
++// the driver has no sample volume, pitch or loop: each combination used by the song becomes a ready sample.
++
++#include "xgm.h"
++#include "../engine.h"
++#include "../ta-log.h"
++#include "../../utfutils.h"
++#include <fmt/printf.h>
++#include <algorithm>
++#include <map>
++#include <math.h>
++
++#define XGM_RATE 14000
++#define XGM_MAX_SAMPLES 63
++
++struct XGMNote {
++  int tick, chan, smp, rate, vol, dir, pos;
++  int len; // ticks until the channel is stopped or plays something else (-1: until the end)
++  XGMNote(int t, int c, int s): tick(t), chan(c), smp(s), rate(0), vol(127), dir(0), pos(0), len(-1) {}
++};
++
++struct XGMKey {
++  int smp, rate, vol, dir, pos;
++  bool operator<(const XGMKey& o) const {
++    if (smp!=o.smp) return smp<o.smp;
++    if (rate!=o.rate) return rate<o.rate;
++    if (vol!=o.vol) return vol<o.vol;
++    if (dir!=o.dir) return dir<o.dir;
++    return pos<o.pos;
++  }
++};
++
++static void xgm16(std::vector<unsigned char>& v, size_t at, unsigned int x) {
++  v[at]=x&0xff;
++  v[at+1]=(x>>8)&0xff;
++}
++
++static void xgm32(std::vector<unsigned char>& v, unsigned int x) {
++  v.push_back(x&0xff);
++  v.push_back((x>>8)&0xff);
++  v.push_back((x>>16)&0xff);
++  v.push_back((x>>24)&0xff);
++}
++
++static void xgmText(std::vector<unsigned char>& v, const String& s) {
++  for (size_t i=0; i<s.size();) {
++    signed char l;
++    int c=decodeUTF8((const unsigned char*)&s[i],l);
++    if (l<1) break;
++    if (c>0xffff) c='?';
++    v.push_back(c&0xff);
++    v.push_back((c>>8)&0xff);
++    i+=l;
++  }
++  v.push_back(0);
++  v.push_back(0);
++}
++
++// groups the writes of a frame into commands, keeping their order
++class XGMFrame {
++  std::vector<unsigned char>& out;
++  int kind;
++  std::vector<unsigned char> buf;
++  public:
++    void flush() {
++      if (buf.empty()) return;
++      int n=(int)buf.size()/((kind==2 || kind==3)?2:1);
++      out.push_back((kind<<4)|(n-1));
++      out.insert(out.end(),buf.begin(),buf.end());
++      buf.clear();
++    }
++    void put(int k, int a, int b=-1) {
++      if (k!=kind || buf.size()>=((k==2 || k==3)?32u:16u)) flush();
++      kind=k;
++      buf.push_back(a);
++      if (b>=0) buf.push_back(b);
++    }
++    void play(int chan, int id) {
++      flush();
++      out.push_back(0x50|chan);
++      out.push_back(id);
++    }
++    XGMFrame(std::vector<unsigned char>& o): out(o), kind(0) {}
++};
++
++void DivExportXGM::run() {
++  int sysFM=-1, sysSN=-1;
++  bool four=false;
++  for (int i=0; i<e->song.systemLen; i++) {
++    DivSystem s=e->song.system[i];
++    bool isFour=(s==DIV_SYSTEM_YM2612_XGM || s==DIV_SYSTEM_YM2612_XGM_EXT);
++    if (sysFM<0 && (isFour || s==DIV_SYSTEM_YM2612 || s==DIV_SYSTEM_YM2612_EXT)) {
++      sysFM=i;
++      four=isFour;
++    } else if (sysSN<0 && s==DIV_SYSTEM_SMS) {
++      sysSN=i;
++    } else {
++      logAppendf("WARNING: chip %d (%s) is not part of the Mega Drive; ignored",i,e->getSystemName(s));
++    }
++  }
++  if (sysFM<0) {
++    fail(_("no Mega Drive YM2612 in this song"));
++    return;
++  }
++  std::vector<int> sys;
++  sys.push_back(sysFM);
++  if (sysSN>=0) sys.push_back(sysSN);
++  if (!capture(sys)) {
++    fail("aborted");
++    return;
++  }
++  progress[0].amount=0.5f;
++
++  // the driver runs once per frame: 50Hz (PAL) if the song's rate is a multiple of 50, 60Hz (NTSC) otherwise
++  bool pal=(fabs(tickRate/50.0-round(tickRate/50.0))<0.004 && fabs(tickRate/60.0-round(tickRate/60.0))>0.004);
++  double ratio=(pal?50.0:60.0)/tickRate;
++  if (fabs(ratio-1.0)<0.01) {
++    ratio=1.0;
++  } else {
++    logAppendf("WARNING: the song runs at %.2fHz and the driver at %dHz: events moved to the nearest frame",tickRate,pal?50:60);
++  }
++  auto frameOf=[&](int t) { return (int)floor(t*ratio+0.5); };
++  int nTicks=(int)ticks.size();
++  int nFrames=std::max(1,frameOf(nTicks));
++
++  // notes of the PCM channels
++  std::vector<XGMNote> notes;
++  std::map<int,std::vector<int>> starts; // tick -> notes
++  std::map<int,std::vector<int>> stops;  // tick -> channels
++  int cur[4]={-1,-1,-1,-1}, vol[4]={127,127,127,127}, dir[4]={0,0,0,0}, pos[4]={0,0,0,0};
++  int slides=0;
++  for (int t=0; t<nTicks; t++) {
++    int stopped=0;
++    for (RGWrite& w: ticks[t]) {
++      if (w.sys!=sysFM || w.addr<0xffff0000 || w.addr>=0xfffffff0) continue;
++      int c=(w.addr>>8)&0xff;
++      if (c>3 || (c>0 && !four)) continue;
++      switch (w.addr&0xff) {
++        case 0: // play
++          if ((int)w.val>=e->song.sampleLen) break;
++          if (cur[c]>=0) {
++            if (notes[cur[c]].tick==t) {
++              // replaced in the same tick
++              std::vector<int>& st=starts[t];
++              st.erase(std::remove(st.begin(),st.end(),cur[c]),st.end());
++            }
++            notes[cur[c]].len=t-notes[cur[c]].tick;
++          }
++          cur[c]=(int)notes.size();
++          notes.push_back(XGMNote(t,c,w.val));
++          notes.back().vol=vol[c];
++          notes.back().dir=dir[c];
++          notes.back().pos=pos[c];
++          pos[c]=0;
++          starts[t].push_back(cur[c]);
++          stopped&=~(1<<c);
++          break;
++        case 1: // rate
++          if (cur[c]<0) break;
++          if (notes[cur[c]].tick==t || notes[cur[c]].rate==0) {
++            notes[cur[c]].rate=w.val;
++          } else if (notes[cur[c]].rate!=(int)w.val) {
++            slides++;
++          }
++          break;
++        case 2: // stop
++          if (cur[c]<0) break;
++          if (notes[cur[c]].tick==t) {
++            std::vector<int>& st=starts[t];
++            st.erase(std::remove(st.begin(),st.end(),cur[c]),st.end());
++          }
++          notes[cur[c]].len=t-notes[cur[c]].tick;
++          cur[c]=-1;
++          stopped|=1<<c;
++          break;
++        case 3: // direction
++          dir[c]=w.val&1;
++          if (cur[c]>=0 && notes[cur[c]].tick==t) notes[cur[c]].dir=dir[c];
++          break;
++        case 5: // position
++          pos[c]=w.val;
++          break;
++        case 6: // volume
++          vol[c]=w.val&127;
++          if (cur[c]<0) break;
++          if (notes[cur[c]].tick==t) {
++            notes[cur[c]].vol=vol[c];
++          } else {
++            slides++;
++          }
++          break;
++      }
++    }
++    for (int c=0; c<4; c++) if (stopped&(1<<c)) stops[t].push_back(c);
++  }
++  if (slides>0) logAppendf("WARNING: %d volume or pitch changes in the middle of a sample were left out (the driver has none)",slides);
++
++  // samples: one for each combination of sample, rate, volume, direction and start
++  std::vector<XGMKey> keys;
++  std::map<XGMKey,int> keyId;
++  std::vector<double> keyLen;
++  std::vector<int> noteKey(notes.size(),0);
++  for (std::pair<const int,std::vector<int>>& st: starts) for (int n: st.second) {
++    XGMNote& o=notes[n];
++    XGMKey k;
++    k.smp=o.smp;
++    k.rate=(o.rate>0)?o.rate:XGM_RATE;
++    k.vol=o.vol;
++    k.dir=o.dir;
++    k.pos=o.pos;
++    std::map<XGMKey,int>::iterator it=keyId.find(k);
++    if (it==keyId.end()) {
++      keyId[k]=(int)keys.size();
++      noteKey[n]=(int)keys.size();
++      keys.push_back(k);
++      keyLen.push_back(0.0);
++    } else {
++      noteKey[n]=it->second;
++    }
++    double l=((o.len>=0)?o.len:(nTicks-o.tick))/tickRate;
++    if (l>keyLen[noteKey[n]]) keyLen[noteKey[n]]=l;
++  }
++  if ((int)keys.size()>XGM_MAX_SAMPLES) {
++    fail(fmt::sprintf(_("the song needs %d ready samples (each volume, pitch and start of a sample counts as one) and the XGM driver takes up to %d"),(int)keys.size(),XGM_MAX_SAMPLES));
++    return;
++  }
++
++  std::vector<unsigned char> table(252,0), bank;
++  std::map<std::vector<unsigned char>,int> same;
++  std::vector<int> idOf(keys.size(),0);
++  int nSmp=0;
++  for (size_t i=0; i<keys.size(); i++) {
++    XGMKey& k=keys[i];
++    DivSample* s=e->getSample(k.smp);
++    std::vector<unsigned char> d;
++    // the same volume and stepping of the Tracker's own mixer
++    int scale=(k.vol<=0)?0:(int)(128*pow(10.0f,(float)(k.vol-127)*0.75f/20.0f));
++    int p=k.pos, acc=0, n=(int)s->samples;
++    bool loops=(s->isLoopable() && !k.dir && s->loopEnd>s->loopStart);
++    size_t most=loops?(size_t)(MIN(keyLen[i]+0.05,30.0)*XGM_RATE):(size_t)60*XGM_RATE;
++    if (loops && keyLen[i]>30.0) logAppendf("WARNING: looped sample %d cut at 30 seconds",k.smp);
++    while (p<n && d.size()<most) {
++      d.push_back((unsigned char)((s->data8[k.dir?(n-p-1):p]*scale)>>7));
++      acc+=k.rate;
++      while (acc>=XGM_RATE) {
++        acc-=XGM_RATE;
++        p++;
++        if (loops && p>=s->loopEnd) p=s->loopStart;
++      }
++    }
++    if (d.empty()) continue;
++    while (d.size()&255) d.push_back(0);
++    std::map<std::vector<unsigned char>,int>::iterator it=same.find(d);
++    if (it!=same.end()) {
++      idOf[i]=it->second;
++      continue;
++    }
++    if (d.size()>0xffff00) d.resize(0xffff00);
++    xgm16(table,nSmp*4,bank.size()>>8);
++    xgm16(table,nSmp*4+2,d.size()>>8);
++    bank.insert(bank.end(),d.begin(),d.end());
++    idOf[i]=++nSmp;
++    same[d]=nSmp;
++  }
++  for (int i=nSmp; i<XGM_MAX_SAMPLES; i++) {
++    xgm16(table,i*4,0xffff);
++    xgm16(table,i*4+2,1);
++  }
++  if ((bank.size()>>8)>0xfffe) {
++    fail(_("the samples do not fit in an XGM file"));
++    return;
++  }
++
++  // music data
++  progress[0].amount=0.7f;
++  std::vector<unsigned char> mus;
++  std::map<int,int> fmReg, fmLoop;
++  int snReg[8], snLoop[8], snLatch=0;
++  for (int i=0; i<8; i++) snReg[i]=snLoop[i]=-1;
++  int loopAt=-1, t=0;
++  for (int f=0; f<nFrames; f++) {
++    if (loopTick>=0 && loopAt<0 && t>=loopTick) {
++      loopAt=(int)mus.size();
++      fmLoop=fmReg;
++      for (int i=0; i<8; i++) snLoop[i]=snReg[i];
++    }
++    XGMFrame o(mus);
++    for (; t<nTicks && (frameOf(t)<=f || f==nFrames-1); t++) {
++      if (t==loopTick && loopAt<0) {
++        // (the loop falls inside this frame)
++        loopAt=-2;
++      }
++      for (RGWrite& w: ticks[t]) {
++        if (w.sys==sysSN) {
++          if (w.addr!=0) continue;
++          int v=w.val&0xff;
++          if (v&0x80) {
++            snLatch=(v>>4)&7;
++            if ((snLatch&1) || snLatch==6) snReg[snLatch]=v&15; else snReg[snLatch]=(MAX(0,snReg[snLatch])&0x3f0)|(v&15);
++          } else if (!(snLatch&1) && snLatch!=6) {
++            snReg[snLatch]=(MAX(0,snReg[snLatch])&15)|((v&63)<<4);
++          }
++          o.put(1,v);
++          continue;
++        }
++        if (w.addr>=0x200) continue;
++        int r=w.addr&0xff;
++        if (w.addr==0x28) {
++          o.put(4,w.val&0xff);
++          continue;
++        }
++        // the driver takes care of the DAC
++        if (w.addr==0x2a || (w.addr==0x2b && four)) continue;
++        fmReg[w.addr]=w.val&0xff;
++        o.put((w.addr&0x100)?3:2,r,w.val&0xff);
++      }
++      if (stops.count(t)) for (int c: stops[t]) o.play(c,0);
++      if (starts.count(t)) for (int n: starts[t]) o.play(notes[n].chan,idOf[noteKey[n]]);
++    }
++    if (loopAt>=0 && f==nFrames-1) {
++      // registers that the second pass expects as they were in the first (equal writes were left out of the log)
++      for (std::pair<const int,int>& i: fmLoop) {
++        int a=i.first;
++        if (fmReg[a]==i.second || a==0x2b) continue;
++        if ((a&0xf0)==0xa0) {
++          // frequency: high byte (latch) first
++          int hi=a|4;
++          if (!(a&4) && fmLoop.count(hi)) {
++            if (fmReg[hi]!=fmLoop[hi]) continue; // (goes with the high byte)
++            o.put((a&0x100)?3:2,hi&0xff,fmLoop[hi]);
++            o.put((a&0x100)?3:2,a&0xff,i.second);
++          } else if ((a&4) && fmLoop.count(a&~4)) {
++            o.put((a&0x100)?3:2,a&0xff,i.second);
++            o.put((a&0x100)?3:2,a&0xfb,fmLoop[a&~4]);
++          }
++          continue;
++        }
++        o.put((a&0x100)?3:2,a&0xff,i.second);
++      }
++      for (int i=0; i<8; i++) if (snLoop[i]>=0 && snLoop[i]!=snReg[i]) {
++        o.put(1,0x80|(i<<4)|(snLoop[i]&15));
++        if (!(i&1) && i!=6) o.put(1,(snLoop[i]>>4)&63);
++      }
++    }
++    o.flush();
++    mus.push_back(0);
++    if (loopAt==-2) {
++      loopAt=(int)mus.size();
++      fmLoop=fmReg;
++      for (int i=0; i<8; i++) snLoop[i]=snReg[i];
++    }
++  }
++  if (loopTick>=0 && loopAt>=0 && loopAt<(int)mus.size()) {
++    mus.push_back(0x7e);
++    mus.push_back(loopAt&0xff);
++    mus.push_back((loopAt>>8)&0xff);
++    mus.push_back((loopAt>>16)&0xff);
++  } else {
++    mus.push_back(0x7f);
++  }
++
++  // tags
++  std::vector<unsigned char> gd;
++  xgmText(gd,e->curSubSong->name.empty()?e->song.name:e->curSubSong->name);
++  xgmText(gd,e->song.nameJ);
++  xgmText(gd,e->song.category);
++  xgmText(gd,e->song.categoryJ);
++  xgmText(gd,"Sega Mega Drive / Genesis");
++  xgmText(gd,"");
++  xgmText(gd,e->song.author);
++  xgmText(gd,e->song.authorJ);
++  xgmText(gd,"");
++  xgmText(gd,"Registro Gamer Tracker (Furnace)");
++  xgmText(gd,"");
++
++  std::vector<unsigned char> out;
++  const char* id="XGM ";
++  out.insert(out.end(),id,id+4);
++  out.insert(out.end(),table.begin(),table.end());
++  out.push_back((bank.size()>>8)&0xff);
++  out.push_back((bank.size()>>16)&0xff);
++  out.push_back(1);
++  out.push_back((pal?1:0)|2);
++  out.insert(out.end(),bank.begin(),bank.end());
++  xgm32(out,mus.size());
++  out.insert(out.end(),mus.begin(),mus.end());
++  const char* gid="Gd3 ";
++  out.insert(out.end(),gid,gid+4);
++  xgm32(out,0x100);
++  xgm32(out,gd.size());
++  out.insert(out.end(),gd.begin(),gd.end());
++  logAppendf("%d samples (%d KB), %d frames, %d bytes of music",nSmp,(int)(bank.size()/1024),nFrames,(int)mus.size());
++
++  SafeWriter* w=new SafeWriter;
++  w->init();
++  w->write(out.data(),out.size());
++  output.push_back(DivROMExportOutput("export.xgm",w));
++  progress[0].amount=1.0f;
++  logAppend("finished!");
++  running=false;
++}
+diff --git a/src/engine/export/xgm.h b/src/engine/export/xgm.h
+new file mode 100644
+index 000000000..618c1769e
+--- /dev/null
++++ b/src/engine/export/xgm.h
+@@ -0,0 +1,26 @@
++/**
++ * Furnace Tracker - multi-system chiptune tracker
++ * Copyright (C) 2021-2026 tildearrow and contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++
++#include "rgexport.h"
++
++class DivExportXGM: public DivExportRG {
++  void run();
++  public:
++    ~DivExportXGM() {}
++};
+diff --git a/src/engine/exportDef.cpp b/src/engine/exportDef.cpp
+index a18538264..c31083b8c 100644
+--- a/src/engine/exportDef.cpp
++++ b/src/engine/exportDef.cpp
+@@ -197,6 +197,19 @@ void DivEngine::registerROMExports() {
+     false, DIV_REQPOL_LAX
+   );
+ 
++  romExportDefs[DIV_ROM_XGM]=new DivROMExportDef(
++    "Mega Drive XGM (SGDK)", "Registro Gamer",
++    "XGM export for SGDK's XGM sound driver (Sega Mega Drive/Genesis).\n"
++    "use it in SGDK projects (xgmtool compiles it) or in XGM players, such as the blog's Chiptune Player.\n"
++    "with the \"4 PCM (XGM)\" chip, each sample channel goes to its own driver channel, and the console mixes them.\n"
++    "the driver has no sample volume, pitch or loop: each combination used counts as one of the 63 samples.",
++    "XGM files", ".xgm",
++    {
++      DIV_SYSTEM_YM2612, DIV_SYSTEM_YM2612_EXT, DIV_SYSTEM_YM2612_XGM, DIV_SYSTEM_YM2612_XGM_EXT, DIV_SYSTEM_SMS
++    },
++    false, DIV_REQPOL_LAX
++  );
++
+   romExportDefs[DIV_ROM_WSR]=new DivROMExportDef(
+     "WonderSwan WSR", "Registro Gamer",
+     "WSR (WonderSwan Sound Ripping format) export.\n"
+diff --git a/src/engine/platform/genesis.cpp b/src/engine/platform/genesis.cpp
+index 17b52c2af..35c44243f 100644
+--- a/src/engine/platform/genesis.cpp
++++ b/src/engine/platform/genesis.cpp
+@@ -26,7 +26,7 @@
+ #define CHIP_FREQBASE fmFreqBase
+ #define CHIP_DIVIDER fmDivBase
+ 
+-#define IS_REALLY_MUTED(x) (isMuted[x] && (x<5 || !softPCM || (isMuted[5] && isMuted[6])))
++#define IS_REALLY_MUTED(x) (isMuted[x] && (x<5 || !softPCM || (isMuted[5] && rgPcmMudo())))
+ 
+ void DivOPNInterface::ymfm_set_timer(uint32_t tnum, int32_t duration_in_clocks) {
+   if (tnum==1) {
+@@ -59,12 +59,24 @@ void DivPlatformGenesis::processDAC(int iRate) {
+     return;
+   }
+   if (softPCM) {
+-    softPCMTimer+=chipClock/576;
++    softPCMTimer+=rgPcmRate;
+     while (softPCMTimer>iRate) {
+       softPCMTimer-=iRate;
+ 
++      // RG: XGM: sem sample tocando, o driver desliga o DAC e o FM 6 volta a soar
++      if (rgXgm) {
++        if (!rgPcmAtivo()) {
++          if (pendingWrites[0x2b]>0) {
++            dacWrite=0x80;
++            rWrite(0x2b,0);
++          }
++          for (int i=rgPcm0; i<rgPcm1; i++) chan[i].dacOutput=0;
++          continue;
++        }
++      }
++
+       int sample=0;
+-      for (int i=5; i<7; i++) {
++      for (int i=rgPcm0; i<rgPcm1; i++) {
+         if (chan[i].dacSample!=-1) {
+           DivSample* s=parent->getSample(chan[i].dacSample);
+           if (!isMuted[i] && s->samples>0 && chan[i].dacPos<s->samples) {
+@@ -74,13 +86,14 @@ void DivPlatformGenesis::processDAC(int iRate) {
+               chan[i].dacOutput=(s->data8[chan[i].dacDirection?(s->samples-chan[i].dacPos-1):chan[i].dacPos]*dacVolTable[chan[i].outVol])>>7;
+             }
+             sample+=chan[i].dacOutput;
++            if (rgXgm) sample=CLAMP(sample,-128,127);   // RG: o driver satura a cada canal somado
+           } else {
+             chan[i].dacOutput=0;
+           }
+           chan[i].dacPeriod+=chan[i].dacRate;
+-          if (chan[i].dacPeriod>=(chipClock/576)) {
++          if (chan[i].dacPeriod>=(rgPcmRate)) {
+             if (s->samples>0) {
+-              while (chan[i].dacPeriod>=(chipClock/576)) {
++              while (chan[i].dacPeriod>=(rgPcmRate)) {
+                 ++chan[i].dacPos;
+                 if (!chan[i].dacDirection && (s->isLoopable() && chan[i].dacPos>=(unsigned int)s->loopEnd)) {
+                   chan[i].dacPos=s->loopStart;
+@@ -89,7 +102,7 @@ void DivPlatformGenesis::processDAC(int iRate) {
+                   chan[i].dacPeriod=0;
+                   break;
+                 }
+-                chan[i].dacPeriod-=(chipClock/576);
++                chan[i].dacPeriod-=(rgPcmRate);
+               }
+             } else {
+               chan[i].dacSample=-1;
+@@ -145,7 +158,7 @@ void DivPlatformGenesis::acquire_nuked(short** buf, size_t len) {
+   thread_local short o[2];
+   thread_local int os[2];
+ 
+-  for (int i=0; i<7; i++) {
++  for (int i=0; i<(rgXgm?11:7); i++) {
+     oscBuf[i]->begin(len);
+   }
+ 
+@@ -215,15 +228,15 @@ void DivPlatformGenesis::acquire_nuked(short** buf, size_t len) {
+       if (i==5) {
+         if (fm.dacen) {
+           if (softPCM) {
+-            oscBuf[5]->putSample(h,chan[5].dacOutput<<6);
+-            oscBuf[6]->putSample(h,chan[6].dacOutput<<6);
++            if (rgXgm) oscBuf[5]->putSample(h,0);
++            for (int j=rgPcm0; j<rgPcm1; j++) oscBuf[j]->putSample(h,chan[j].dacOutput<<6);
+           } else {
+             oscBuf[i]->putSample(h,((fm.dacdata^0x100)-0x100)<<6);
+             oscBuf[6]->putSample(h,0);
+           }
+         } else {
+           oscBuf[i]->putSample(h,CLAMP(fm.ch_out[i]<<(chipType==2?1:6),-32768,32767));
+-          oscBuf[6]->putSample(h,0);
++          for (int j=6; j<rgPcm1; j++) oscBuf[j]->putSample(h,0);
+         }
+       } else {
+         oscBuf[i]->putSample(h,CLAMP(fm.ch_out[i]<<(chipType==2?1:6),-32768,32767));
+@@ -242,7 +255,7 @@ void DivPlatformGenesis::acquire_nuked(short** buf, size_t len) {
+     buf[1][h]=os[1];
+   }
+ 
+-  for (int i=0; i<7; i++) {
++  for (int i=0; i<(rgXgm?11:7); i++) {
+     oscBuf[i]->end(len);
+   }
+ }
+@@ -252,7 +265,7 @@ void DivPlatformGenesis::acquire_ymfm(short** buf, size_t len) {
+ 
+   ymfm::ym2612::fm_engine* fme=fm_ymfm->debug_engine();
+ 
+-  for (int i=0; i<7; i++) {
++  for (int i=0; i<(rgXgm?11:7); i++) {
+     oscBuf[i]->begin(len);
+   }
+ 
+@@ -329,15 +342,15 @@ void DivPlatformGenesis::acquire_ymfm(short** buf, size_t len) {
+       if (i==5) {
+         if (fm_ymfm->debug_dac_enable()) {
+           if (softPCM) {
+-            oscBuf[5]->putSample(h,chan[5].dacOutput<<6);
+-            oscBuf[6]->putSample(h,chan[6].dacOutput<<6);
++            if (rgXgm) oscBuf[5]->putSample(h,0);
++            for (int j=rgPcm0; j<rgPcm1; j++) oscBuf[j]->putSample(h,chan[j].dacOutput<<6);
+           } else {
+             oscBuf[i]->putSample(h,((fm_ymfm->debug_dac_data()^0x100)-0x100)<<6);
+             oscBuf[6]->putSample(h,0);
+           }
+         } else {
+           oscBuf[i]->putSample(h,chOut);
+-          oscBuf[6]->putSample(h,0);
++          for (int j=6; j<rgPcm1; j++) oscBuf[j]->putSample(h,0);
+         }
+       } else {
+         oscBuf[i]->putSample(h,chOut);
+@@ -354,7 +367,7 @@ void DivPlatformGenesis::acquire_ymfm(short** buf, size_t len) {
+     buf[1][h]=os[1];
+   }
+ 
+-  for (int i=0; i<7; i++) {
++  for (int i=0; i<(rgXgm?11:7); i++) {
+     oscBuf[i]->end(len);
+   }
+ }
+@@ -386,9 +399,8 @@ inline void DivPlatformGenesis::acquire276OscSub(int h) {
+         lleOscData[i]=0;
+       }
+ 
+-      if (softPCM && chan[5].dacMode) {
+-        oscBuf[5]->putSample(h,chan[5].dacOutput<<6);
+-        oscBuf[6]->putSample(h,chan[6].dacOutput<<6);
++      if (softPCM && (rgXgm || chan[5].dacMode)) {
++        for (int j=rgPcm0; j<rgPcm1; j++) oscBuf[j]->putSample(h,chan[j].dacOutput<<6);
+       } else {
+         oscBuf[6]->putSample(h,0);
+       }
+@@ -410,9 +422,8 @@ inline void DivPlatformGenesis::acquire276OscSub(int h) {
+         //oscBuf[i]->putSample(h,>>=1);
+       }
+ 
+-      if (softPCM && chan[5].dacMode) {
+-        oscBuf[5]->putSample(h,chan[5].dacOutput<<6);
+-        oscBuf[6]->putSample(h,chan[6].dacOutput<<6);
++      if (softPCM && (rgXgm || chan[5].dacMode)) {
++        for (int j=rgPcm0; j<rgPcm1; j++) oscBuf[j]->putSample(h,chan[j].dacOutput<<6);
+       } else {
+         oscBuf[6]->putSample(h,0);
+       }
+@@ -422,7 +433,7 @@ inline void DivPlatformGenesis::acquire276OscSub(int h) {
+ 
+ // thanks LTVA
+ void DivPlatformGenesis::acquire_nuked276(short** buf, size_t len) {
+-  for (int i=0; i<7; i++) {
++  for (int i=0; i<(rgXgm?11:7); i++) {
+     oscBuf[i]->begin(len);
+   }
+ 
+@@ -651,7 +662,7 @@ void DivPlatformGenesis::acquire_nuked276(short** buf, size_t len) {
+     }
+   }
+ 
+-  for (int i=0; i<7; i++) {
++  for (int i=0; i<(rgXgm?11:7); i++) {
+     oscBuf[i]->end(len);
+   }
+ }
+@@ -690,7 +701,7 @@ void DivPlatformGenesis::tick(bool sysTick) {
+     interruptSim=interruptSimCycles*(useYMFM==0?4:1);
+   }
+ 
+-  for (int i=0; i<(softPCM?7:6); i++) {
++  for (int i=0; i<(softPCM?rgPcm1:6); i++) {
+     if (i==2 && extMode) continue;
+     chan[i].std.next();
+ 
+@@ -879,7 +890,7 @@ void DivPlatformGenesis::tick(bool sysTick) {
+   for (int i=0; i<512; i++) {
+     if (pendingWrites[i]!=oldWrites[i]) {
+       // RG: com nota de FM presa (fmUnder), a tecla fica: o DAC só cobre o canal, como no chip
+-      if (i==0x2b && pendingWrites[i]!=0 && !parent->song.compatFlags.brokenDACMode && !chan[5].fmUnder) {
++      if (i==0x2b && pendingWrites[i]!=0 && !parent->song.compatFlags.brokenDACMode && !chan[5].fmUnder && !rgXgm) {
+         if (chan[5].keyOn) chan[5].keyOn=false;
+         chan[5].keyOff=true;
+       }
+@@ -968,7 +979,11 @@ void DivPlatformGenesis::tick(bool sysTick) {
+           if (chan[i].legacyDac && chan[i].dacSample>=0 && chan[i].dacSample<parent->song.sampleLen) chan[i].dacRate=parent->getSample(chan[i].dacSample)->centerRate;
+         }
+         if (chan[i].dacRate<1) chan[i].dacRate=1;
+-        if (dumpWrites && !isMuted[i]) addWrite(0xffff0001,chan[i].dacRate);
++        // RG: taxa praticamente igual à da soma (ou à metade): exata, para não pular nem repetir amostra
++        if (rgXgm) {
++          for (int k=1; k<=2; k++) if (abs(chan[i].dacRate-rgPcmRate/k)*300<rgPcmRate) chan[i].dacRate=(rgPcmRate+k-1)/k;
++        }
++        if (dumpWrites && !isMuted[i]) addWrite(0xffff0001|(rgXgm?((i-rgPcm0)<<8):0),chan[i].dacRate);
+       }
+       chan[i].freqChanged=false;
+     }
+@@ -982,6 +997,13 @@ void DivPlatformGenesis::tick(bool sysTick) {
+     }
+   }
+ 
++  // RG: volume dos samples, para quem exporta (o .xgm não tem volume: ele vai aplicado no sample)
++  if (dumpWrites) for (int i=rgPcm0; i<rgPcm1; i++) {
++    if (!chan[i].dacMode || chan[i].dacSample<0 || isMuted[i] || rgVolOut[i]==(chan[i].outVol&127)) continue;
++    rgVolOut[i]=chan[i].outVol&127;
++    addWrite(0xffff0006|(rgXgm?((i-rgPcm0)<<8):0),rgVolOut[i]);
++  }
++
+   // hard reset handling
+   if (mustHardReset) {
+     immWrite(0xfffffffe,hardResetCycles-hardResetElapsed);
+@@ -1059,9 +1081,9 @@ void DivPlatformGenesis::muteChannel(int ch, bool mute) {
+     return;
+   }
+   isMuted[ch]=mute;
+-  if (ch>6) return;
++  if (ch>=(rgXgm?rgPcm1:7)) return;
+   if (ch<6) {
+-    if (ch==5) immWrite(0x2a,0x80);
++    if (ch==5 && !rgXgm) immWrite(0x2a,0x80);
+     for (int j=0; j<4; j++) {
+       unsigned short baseAddr=chanOffs[ch]|opOffs[j];
+       DivInstrumentFM::Operator& op=chan[ch].state.op[j];
+@@ -1076,7 +1098,7 @@ void DivPlatformGenesis::muteChannel(int ch, bool mute) {
+       }
+     }
+   } else {
+-    ch--;
++    ch=5;
+   }
+   rWrite(chanOffs[ch]+ADDR_LRAF,(IS_REALLY_MUTED(ch)?0:(chan[ch].pan<<6))|(chan[ch].state.fms&7)|((chan[ch].state.ams&3)<<4));
+   rgPoeTLfx();
+@@ -1169,7 +1191,11 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+           break;
+         }
+       }
+-      if (c.chan>=5) {
++      if (rgXgm && rgIsPcm(c.chan)) {
++        if (ins->type!=DIV_INS_AMIGA) break;   // (só samples nestes canais)
++        chan[c.chan].legacyDac=false;
++        chan[c.chan].dacMode=1;
++      } else if (c.chan>=5 && !rgXgm) {
+         // RG: a tecla do FM 6 continua presa enquanto o DAC toca por cima (como no chip); um legato para um instrumento de
+         // FM religa a nota (ver DIV_CMD_LEGATO)
+         if (ins->type!=DIV_INS_AMIGA) {
+@@ -1188,7 +1214,7 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+           chan[c.chan].sampleNoteDelta=0;
+         }
+       }
+-      if (c.chan>=5 && chan[c.chan].dacMode) {
++      if (c.chan>=rgPcm0 && chan[c.chan].dacMode) {
+         //if (skipRegisterWrites) break;
+         if (c.value!=DIV_NOTE_NULL) {
+           chan[c.chan].dacSample=ins->amiga.getSample(c.value);
+@@ -1201,13 +1227,13 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+         }
+         if (chan[c.chan].dacSample<0 || chan[c.chan].dacSample>=parent->song.sampleLen) {
+           chan[c.chan].dacSample=-1;
+-          if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0002,0);
++          if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0002|(rgXgm?((c.chan-rgPcm0)<<8):0),0);
+           break;
+         } else {
+           rWrite(0x2b,1<<7);
+           if (dumpWrites && !isMuted[c.chan]) {
+-            addWrite(0xffff0000,chan[c.chan].dacSample);
+-            addWrite(0xffff0003,chan[c.chan].dacDirection);
++            addWrite(0xffff0000|(rgXgm?((c.chan-rgPcm0)<<8):0),chan[c.chan].dacSample);
++            addWrite(0xffff0003|(rgXgm?((c.chan-rgPcm0)<<8):0),chan[c.chan].dacDirection);
+           }
+         }
+         if (chan[c.chan].setPos) {
+@@ -1260,10 +1286,14 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+       break;
+     }
+     case DIV_CMD_NOTE_OFF:
+-      if (c.chan>=5 && c.chan<csmChan) {
++      if (c.chan>=rgPcm0 && c.chan<csmChan) {
+         chan[c.chan].fmUnder=false;
+         chan[c.chan].dacSample=-1;
+-        if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0002,0);
++        if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0002|(rgXgm?((c.chan-rgPcm0)<<8):0),0);
++        if (rgXgm) {
++          chan[c.chan].active=false;
++          break;
++        }
+         if (parent->song.compatFlags.brokenDACMode) {
+           rWrite(0x2b,0);
+           if (chan[c.chan].dacMode) break;
+@@ -1274,10 +1304,10 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+       chan[c.chan].active=false;
+       break;
+     case DIV_CMD_NOTE_OFF_ENV:
+-      if (c.chan>=5) {
++      if (c.chan>=rgPcm0) {
+         chan[c.chan].fmUnder=false;
+         chan[c.chan].dacSample=-1;
+-        if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0002,0);
++        if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0002|(rgXgm?((c.chan-rgPcm0)<<8):0),0);
+       }
+       chan[c.chan].keyOff=true;
+       chan[c.chan].keyOn=false;
+@@ -1411,28 +1441,30 @@ int DivPlatformGenesis::dispatch(DivCommand c) {
+     }
+     case DIV_CMD_SAMPLE_MODE: {
+       if (c.value2==7) { // RG: 2Fxx
++        if (rgXgm) break;
+         if (c.chan==5 && (c.value==0x10 || c.value==0x11)) { // RG: 2F10/2F11: desliga/liga o DAC na hora (17xx antigo)
+           chan[5].dacMode=c.value&1;
+           rWrite(0x2b,(c.value&1)<<7);
+         } else if (c.chan==5) chan[5].underNext=true;
+         break;
+       }
++      if (rgXgm) break;   // (canais fixos)
+       if (c.chan<5) c.chan=5;
+       chan[c.chan].dacMode=c.value;
+       rWrite(0x2b,c.value<<7);
+       break;
+     }
+     case DIV_CMD_SAMPLE_DIR: {
+-      if (c.chan<5) c.chan=5;
++      if (c.chan<rgPcm0) c.chan=rgPcm0;
+       chan[c.chan].dacDirection=c.value;
+-      if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0003,chan[c.chan].dacDirection);
++      if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0003|(rgXgm?((c.chan-rgPcm0)<<8):0),chan[c.chan].dacDirection);
+       break;
+     }
+     case DIV_CMD_SAMPLE_POS:
+-      if (c.chan<5) c.chan=5;
++      if (c.chan<rgPcm0) c.chan=rgPcm0;
+       chan[c.chan].dacPos=c.value;
+       chan[c.chan].setPos=true;
+-      if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0005,chan[c.chan].dacPos);
++      if (dumpWrites && !isMuted[c.chan]) addWrite(0xffff0005|(rgXgm?((c.chan-rgPcm0)<<8):0),chan[c.chan].dacPos);
+       break;
+     case DIV_CMD_LEGATO: {
+       // RG: a nota de FM que ficou presa por baixo do DAC volta a soar, sem ataque novo
+@@ -1811,7 +1843,9 @@ void DivPlatformGenesis::forceIns() {
+   }
+   immWrite(0x2b,0x00);
+   //rWrite(0x2a,0x00);
+-  if (chan[5].dacMode) {
++  if (rgXgm) {
++    for (int i=rgPcm0; i<rgPcm1; i++) chan[i].dacSample=-1;
++  } else if (chan[5].dacMode) {
+     chan[5].dacSample=-1;
+     chan[6].dacSample=-1;
+   }
+@@ -1838,6 +1872,11 @@ unsigned short DivPlatformGenesis::getPan(int ch) {
+ }
+ 
+ DivSamplePos DivPlatformGenesis::getSamplePos(int ch) {
++  if (extSys && ch>=6) ch-=3;   // RG: (faltava descontar os operadores do canal 3)
++  if (rgXgm) {
++    if (ch<rgPcm0 || ch>=rgPcm1) return DivSamplePos();
++    return DivSamplePos(chan[ch].dacSample,chan[ch].dacPos,chan[ch].dacRate);
++  }
+   if (!chan[5].dacMode) return DivSamplePos();
+   if (ch<5) return DivSamplePos();
+   if (ch>5 && !softPCM) return DivSamplePos();
+@@ -1973,7 +2012,7 @@ void DivPlatformGenesis::reset() {
+   if (dumpWrites) {
+     softReset();
+   }
+-  for (int i=0; i<10; i++) {
++  for (int i=0; i<12; i++) {
+     chan[i]=DivPlatformGenesis::Channel(parent->song.compatFlags.linearPitch);
+     if (i==csmChan) chan[i].pitchTable=&csmPitchTable;
+     chan[i].std.setEngine(parent);
+@@ -1996,9 +2035,9 @@ void DivPlatformGenesis::reset() {
+   delay=0;
+ 
+   if (softPCM) {
+-    chan[5].dacMode=true;
+-    chan[6].dacMode=true;
++    for (int i=rgPcm0; i<rgPcm1; i++) chan[i].dacMode=true;
+   }
++  for (int i=0; i<12; i++) rgVolOut[i]=-1;
+ 
+   // normal sample direction
+   if (dumpWrites) addWrite(0xffff0003,0);
+@@ -2020,7 +2059,7 @@ bool DivPlatformGenesis::keyOffAffectsPorta(int ch) {
+ }
+ 
+ void DivPlatformGenesis::notifyInsChange(int ins) {
+-  for (int i=0; i<10; i++) {
++  for (int i=0; i<12; i++) {
+     if (chan[i].ins==ins) {
+       chan[i].insChanged=true;
+     }
+@@ -2028,20 +2067,20 @@ void DivPlatformGenesis::notifyInsChange(int ins) {
+ }
+ 
+ void DivPlatformGenesis::notifyInsDeletion(void* ins) {
+-  for (int i=0; i<10; i++) {
++  for (int i=0; i<12; i++) {
+     chan[i].std.notifyInsDeletion((DivInstrument*)ins);
+   }
+ }
+ 
+ void DivPlatformGenesis::notifyPitchTable(int sample) {
+   csmPitchTable.init(parent->song.tuning,chipClock,CHIP_DIVIDER,0x400,true,parent->song.compatFlags.linearPitch);
+-  samplePitchTable.update<Channel>(chan,10,parent->song.tuning,1,1,0x3ffff,false,parent->song.compatFlags.linearPitch,sample);
++  samplePitchTable.update<Channel>(chan,12,parent->song.tuning,1,1,0x3ffff,false,parent->song.compatFlags.linearPitch,sample);
+ }
+ 
+ unsigned int DivPlatformGenesis::getMaxFreq(int ch) {
+   if (ch==csmChan) return 0x3ff;
+   // DAC mode maximum
+-  if (ch>=5) return 0x3ffff;
++  if (ch>=rgPcm0) return 0x3ffff;
+   return 0x3fff;
+ }
+ 
+@@ -2065,6 +2104,15 @@ void DivPlatformGenesis::setSoftPCM(bool value) {
+   softPCM=value;
+ }
+ 
++// RG: canais do driver XGM (SGDK): FM 1 a 6 e 4 canais de PCM, somados por software no DAC
++void DivPlatformGenesis::setXgm(bool value) {
++  rgXgm=value;
++  softPCM=value;
++  rgPcm0=value?6:5;
++  rgPcm1=value?10:7;
++  csmChan=value?10:7;
++}
++
+ void DivPlatformGenesis::setFlags(const DivConfig& flags) {
+   switch (flags.getInt("clockSel",0)) {
+     case 1:
+@@ -2095,6 +2143,8 @@ void DivPlatformGenesis::setFlags(const DivConfig& flags) {
+   fbAllOps=flags.getBool("fbAllOps",false);
+   msw=flags.getBool("msw",false);
+   interruptSimCycles=flags.getInt("interruptSimCycles",0);
++  // RG: taxa da soma: XGM 14000 Hz; XGM2 a do Timer A do driver (a mesma do DualPCM, 13317 Hz)
++  rgXgm2=flags.getBool("xgm2",false);
+   switch (chipType) {
+     case 1: // YM2612
+       OPN2_SetChipType(&fm,ym3438_mode_ym2612);
+@@ -2108,6 +2158,7 @@ void DivPlatformGenesis::setFlags(const DivConfig& flags) {
+   }
+   OPN2_SetMSW(&fm,msw?1:0);
+   CHECK_CUSTOM_CLOCK;
++  rgPcmRate=(rgXgm && !rgXgm2)?14000:(chipClock/576);
+   if (useYMFM==1 || useYMFM==3) {
+     if (fm_ymfm!=NULL) delete fm_ymfm;
+     if (chipType==1) {
+@@ -2121,7 +2172,7 @@ void DivPlatformGenesis::setFlags(const DivConfig& flags) {
+   } else {
+     rate=chipClock/36;
+   }
+-  for (int i=0; i<10; i++) {
++  for (int i=0; i<12; i++) {
+     oscBuf[i]->setRate(rate);
+   }
+ 
+@@ -2135,7 +2186,7 @@ int DivPlatformGenesis::init(DivEngine* p, int channels, int sugRate, const DivC
+   chipType=0;
+   skipRegisterWrites=false;
+   flushFirst=false;
+-  for (int i=0; i<10; i++) {
++  for (int i=0; i<12; i++) {
+     isMuted[i]=false;
+     oscBuf[i]=new DivDispatchOscBuffer;
+   }
+@@ -2152,12 +2203,12 @@ int DivPlatformGenesis::init(DivEngine* p, int channels, int sugRate, const DivC
+ }
+ 
+ void DivPlatformGenesis::quit() {
+-  for (int i=0; i<10; i++) {
++  for (int i=0; i<12; i++) {
+     delete oscBuf[i];
+   }
+   if (fm_ymfm!=NULL) delete fm_ymfm;
+   rgvgm_stop(&fm_vgm);
+-  samplePitchTable.destroy<Channel>(chan,10);
++  samplePitchTable.destroy<Channel>(chan,12);
+ }
+ 
+ DivPlatformGenesis::~DivPlatformGenesis() {
+diff --git a/src/engine/platform/genesis.h b/src/engine/platform/genesis.h
+index 21d97954f..a585610a5 100644
+--- a/src/engine/platform/genesis.h
++++ b/src/engine/platform/genesis.h
+@@ -73,9 +73,17 @@ class DivPlatformGenesis: public DivPlatformOPN {
+         dacPitch(0),
+         dacOutput(0) {}
+     };
+-    Channel chan[10];
+-    DivDispatchOscBuffer* oscBuf[10];
+-    bool isMuted[10];
++    // RG: 12: o sistema XGM tem FM 1 a 6 (0 a 5) e PCM 1 a 4 (6 a 9)
++    Channel chan[12];
++    DivDispatchOscBuffer* oscBuf[12];
++    bool isMuted[12];
++    // RG: canais de PCM somados por software: DualPCM = 5 e 6; XGM = 6 a 9 (o FM 6 fica com coluna própria)
++    bool rgXgm, rgXgm2;
++    int rgPcm0, rgPcm1, rgPcmRate;
++    int rgVolOut[12]; // (registro para exportar: volume de sample já avisado)
++    bool rgIsPcm(int ch) { return ch>=rgPcm0; }
++    bool rgPcmAtivo() { for (int i=rgPcm0; i<rgPcm1; i++) if (chan[i].dacSample!=-1) return true; return false; }
++    bool rgPcmMudo() { for (int i=rgPcm0; i<rgPcm1; i++) if (!isMuted[i]) return false; return true; }
+     ym3438_t fm;
+     fmopn2_t fm_276;
+ 
+@@ -144,6 +152,7 @@ class DivPlatformGenesis: public DivPlatformOPN {
+     void notifyPitchTable(int sample=-1);
+     unsigned int getMaxFreq(int ch);
+     void setSoftPCM(bool value);
++    void setXgm(bool value);
+     int getPortaFloor(int ch);
+     void poke(unsigned int addr, unsigned short val);
+     void poke(std::vector<DivRegWrite>& wlist);
+@@ -155,6 +164,7 @@ class DivPlatformGenesis: public DivPlatformOPN {
+     int init(DivEngine* parent, int channels, int sugRate, const DivConfig& flags);
+     void quit();
+     DivPlatformGenesis():
++      rgXgm(false), rgXgm2(false), rgPcm0(5), rgPcm1(7), rgPcmRate(0),
+       rgVge(false),
+       DivPlatformOPN(2, 6, 6, 6, 6, 9437184.0, 72, 32, false, 7) {}
+     ~DivPlatformGenesis();
+diff --git a/src/engine/platform/genesisext.cpp b/src/engine/platform/genesisext.cpp
+index 21b354983..9da15f995 100644
+--- a/src/engine/platform/genesisext.cpp
++++ b/src/engine/platform/genesisext.cpp
+@@ -25,7 +25,7 @@
+ #define CHIP_FREQBASE fmFreqBase
+ #define CHIP_DIVIDER fmDivBase
+ 
+-#define IS_REALLY_MUTED(x) (isMuted[x] && (x<5 || !softPCM || (isMuted[5] && isMuted[6])))
++#define IS_REALLY_MUTED(x) (isMuted[x] && (x<5 || !softPCM || (isMuted[5] && rgPcmMudo())))
+ 
+ void DivPlatformGenesisExt::commitStateExt(int ch, DivInstrument* ins) {
+   int ordch=orderedOps[ch];
+@@ -824,7 +824,9 @@ void DivPlatformGenesisExt::forceIns() {
+       chan[i].freqChanged=true;
+     }
+   }
+-  if (chan[5].dacMode) {
++  if (rgXgm) {
++    for (int i=rgPcm0; i<rgPcm1; i++) chan[i].dacSample=-1;
++  } else if (chan[5].dacMode) {
+     chan[5].dacSample=-1;
+     chan[6].dacSample=-1;
+     rWrite(0x2b,0x80);
+diff --git a/src/engine/s98Ops.cpp b/src/engine/s98Ops.cpp
+index 47e720a53..43d158e74 100644
+--- a/src/engine/s98Ops.cpp
++++ b/src/engine/s98Ops.cpp
+@@ -33,7 +33,9 @@ bool DivEngine::supportedByS98(DivSystem which) {
+     case DIV_SYSTEM_YM2612:
+     case DIV_SYSTEM_YM2612_CSM:
+     case DIV_SYSTEM_YM2612_EXT:
++    case DIV_SYSTEM_YM2612_XGM:
+     case DIV_SYSTEM_YM2612_DUALPCM:
++    case DIV_SYSTEM_YM2612_XGM_EXT:
+     case DIV_SYSTEM_YM2612_DUALPCM_EXT:
+     case DIV_SYSTEM_YM2151:
+     case DIV_SYSTEM_OPLL:
+@@ -120,7 +122,7 @@ SafeWriter* DivEngine::saveS98(float tickRate, bool* sysToExport, bool loop, int
+     // check whether YM2612 DualPCM is present
+     // if so then assume a high tick rate
+     for (int i: toExport) {
+-      if (song.system[i]==DIV_SYSTEM_YM2612_DUALPCM || song.system[i]==DIV_SYSTEM_YM2612_DUALPCM_EXT) {
++      if (song.system[i]==DIV_SYSTEM_YM2612_XGM || song.system[i]==DIV_SYSTEM_YM2612_XGM_EXT || song.system[i]==DIV_SYSTEM_YM2612_DUALPCM || song.system[i]==DIV_SYSTEM_YM2612_DUALPCM_EXT) {
+         logD("YM2612 DualPCM detected - using high rate");
+         giveUp=true;
+         break;
+@@ -271,7 +273,9 @@ SafeWriter* DivEngine::saveS98(float tickRate, bool* sysToExport, bool loop, int
+       case DIV_SYSTEM_YM2612:
+       case DIV_SYSTEM_YM2612_CSM:
+       case DIV_SYSTEM_YM2612_EXT:
++      case DIV_SYSTEM_YM2612_XGM:
+       case DIV_SYSTEM_YM2612_DUALPCM:
++      case DIV_SYSTEM_YM2612_XGM_EXT:
+       case DIV_SYSTEM_YM2612_DUALPCM_EXT:
+         sys=3;
+         break;
+diff --git a/src/engine/sysDef.cpp b/src/engine/sysDef.cpp
+index be7394395..34ceaad2b 100644
+--- a/src/engine/sysDef.cpp
++++ b/src/engine/sysDef.cpp
+@@ -2461,6 +2461,53 @@ void DivEngine::registerSystems() {
+     fmExtChEffectHandlerMap
+   );
+ 
++  // Registro Gamer: os canais do driver XGM (SGDK)
++  sysDefs[DIV_SYSTEM_YM2612_XGM]=new DivSysDef(
++    _("Yamaha YM2612 (OPN2) with 4 PCM (XGM)"), NULL, 0xfa, 0, 10, 10, 10,
++    true, false, 0x150, false, 1U<<DIV_SAMPLE_DEPTH_8BIT, 0, 0,
++    _("the YM2612 as used by the XGM sound driver (SGDK, Sega Mega Drive/Genesis).\nfour sample channels are mixed by software (at 14kHz) and sent to the chip's only DAC, which takes the place of FM 6 while a sample plays."),
++    DivChanDefFunc({
++      DivChanDef(_("FM 1")      , "F1", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 2")      , "F2", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 3")      , "F3", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 4")      , "F4", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 5")      , "F5", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 6")      , "F6", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("PCM 1")     , "P1", DIV_CH_PCM, DIV_INS_AMIGA),
++      DivChanDef(_("PCM 2")     , "P2", DIV_CH_PCM, DIV_INS_AMIGA),
++      DivChanDef(_("PCM 3")     , "P3", DIV_CH_PCM, DIV_INS_AMIGA),
++      DivChanDef(_("PCM 4")     , "P4", DIV_CH_PCM, DIV_INS_AMIGA)
++    }),
++    fmOPN2EffectHandlerMap,
++    fmOPN2PostEffectHandlerMap
++  );
++
++  // Registro Gamer: os canais do driver XGM (SGDK)
++  sysDefs[DIV_SYSTEM_YM2612_XGM_EXT]=new DivSysDef(
++    _("Yamaha YM2612 (OPN2) Extended Channel 3 with 4 PCM (XGM)"), NULL, 0xfb, 0, 14, 14, 14,
++    true, false, 0x150, false, 1U<<DIV_SAMPLE_DEPTH_8BIT, 0, 0,
++    _("the YM2612 as used by the XGM sound driver (SGDK, Sega Mega Drive/Genesis).\nfour sample channels are mixed by software (at 14kHz) and sent to the chip's only DAC, which takes the place of FM 6 while a sample plays.\nthis one is in Extended Channel mode, which turns the third FM channel into four operators with independent notes/frequencies, and has CSM mode control.\nnote: on real hardware CSM works with the XGM driver, but not with XGM2, which uses the same timer to play samples."),
++    DivChanDefFunc({
++      DivChanDef(_("FM 1")      , "F1", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 2")      , "F2", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 3 OP1")  , "O1", DIV_CH_OP , DIV_INS_FM),
++      DivChanDef(_("FM 3 OP2")  , "O2", DIV_CH_OP , DIV_INS_FM),
++      DivChanDef(_("FM 3 OP3")  , "O3", DIV_CH_OP , DIV_INS_FM),
++      DivChanDef(_("FM 3 OP4")  , "O4", DIV_CH_OP , DIV_INS_FM),
++      DivChanDef(_("FM 4")      , "F4", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 5")      , "F5", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("FM 6")      , "F6", DIV_CH_FM , DIV_INS_FM),
++      DivChanDef(_("PCM 1")     , "P1", DIV_CH_PCM, DIV_INS_AMIGA),
++      DivChanDef(_("PCM 2")     , "P2", DIV_CH_PCM, DIV_INS_AMIGA),
++      DivChanDef(_("PCM 3")     , "P3", DIV_CH_PCM, DIV_INS_AMIGA),
++      DivChanDef(_("PCM 4")     , "P4", DIV_CH_PCM, DIV_INS_AMIGA),
++      DivChanDef(_("CSM Timer") , "CSM", DIV_CH_TIMER, DIV_INS_FM, DIV_INS_NULL, DIV_CHFLAG_AUXILIARY|DIV_CHFLAG_NO_VOLUME)
++    }),
++    fmOPN2EffectHandlerMap,
++    fmOPN2PostEffectHandlerMap,
++    fmExtChEffectHandlerMap
++  );
++
+   sysDefs[DIV_SYSTEM_T6W28]=new DivSysDef(
+     _("T6W28"), NULL, 0xbf, 0, 4, 4, 4,
+     false, true, 0x160, false, 0, 0, 0,
+diff --git a/src/engine/sysDef.h b/src/engine/sysDef.h
+index 204626e62..0d03c3ea8 100644
+--- a/src/engine/sysDef.h
++++ b/src/engine/sysDef.h
+@@ -285,6 +285,8 @@ enum DivSystem {
+   DIV_SYSTEM_PSX, // Registro Gamer
+   DIV_SYSTEM_SCSP, // Registro Gamer
+   DIV_SYSTEM_AICA, // Registro Gamer: Sega Dreamcast
++  DIV_SYSTEM_YM2612_XGM, // Registro Gamer: YM2612 com os canais de PCM do driver XGM (SGDK)
++  DIV_SYSTEM_YM2612_XGM_EXT, // Registro Gamer: idem, com o canal 3 expandido
+ 
+   DIV_SYSTEM_MAX
+ };
+diff --git a/src/engine/vgmOps.cpp b/src/engine/vgmOps.cpp
+index 795e6234e..c4132a550 100644
+--- a/src/engine/vgmOps.cpp
++++ b/src/engine/vgmOps.cpp
+@@ -215,7 +215,9 @@ void DivEngine::performVGMWrite(SafeWriter* w, DivSystem sys, DivRegWrite& write
+   switch (sys) {
+     case DIV_SYSTEM_YM2612:
+     case DIV_SYSTEM_YM2612_EXT:
++    case DIV_SYSTEM_YM2612_XGM:
+     case DIV_SYSTEM_YM2612_DUALPCM:
++    case DIV_SYSTEM_YM2612_XGM_EXT:
+     case DIV_SYSTEM_YM2612_DUALPCM_EXT:
+     case DIV_SYSTEM_YM2612_CSM:
+       switch (write.addr>>8) {
+@@ -565,6 +567,11 @@ void DivEngine::performVGMWrite(SafeWriter* w, DivSystem sys, DivRegWrite& write
+ }
+ 
+ SafeWriter* DivEngine::saveVGM(bool* sysToExport, bool loop, int version, bool patternHints, bool directStream, int trailingTicks, bool dpcm07, int correctedRate) {
++  // Registro Gamer: os 4 canais de PCM do sistema XGM saem já somados no DAC (o VGM só tem um)
++  for (int i=0; i<song.systemLen; i++) {
++    if ((song.system[i]==DIV_SYSTEM_YM2612_XGM || song.system[i]==DIV_SYSTEM_YM2612_XGM_EXT) && (sysToExport==NULL || sysToExport[i])) directStream=true;
++  }
++
+   if (version<0x150) {
+     lastError=_("VGM version is too low");
+     return NULL;
+@@ -935,7 +942,9 @@ SafeWriter* DivEngine::saveVGM(bool* sysToExport, bool loop, int version, bool p
+         break;
+       case DIV_SYSTEM_YM2612:
+       case DIV_SYSTEM_YM2612_EXT:
++      case DIV_SYSTEM_YM2612_XGM:
+       case DIV_SYSTEM_YM2612_DUALPCM:
++      case DIV_SYSTEM_YM2612_XGM_EXT:
+       case DIV_SYSTEM_YM2612_DUALPCM_EXT:
+       case DIV_SYSTEM_YM2612_CSM:
+         if (!hasOPN2) {
+@@ -1877,7 +1886,9 @@ SafeWriter* DivEngine::saveVGM(bool* sysToExport, bool loop, int version, bool p
+       switch (song.system[i]) {
+         case DIV_SYSTEM_YM2612:
+         case DIV_SYSTEM_YM2612_EXT:
++        case DIV_SYSTEM_YM2612_XGM:
+         case DIV_SYSTEM_YM2612_DUALPCM:
++        case DIV_SYSTEM_YM2612_XGM_EXT:
+         case DIV_SYSTEM_YM2612_DUALPCM_EXT:
+         case DIV_SYSTEM_YM2612_CSM:
+           w->writeC(0x90);
+diff --git a/src/gui/debug.cpp b/src/gui/debug.cpp
+index 6746fe71c..321bc20be 100644
+--- a/src/gui/debug.cpp
++++ b/src/gui/debug.cpp
+@@ -240,7 +240,9 @@ void putDispatchChip(void* data, int type) {
+   switch (type) {
+     case DIV_SYSTEM_YM2612:
+     case DIV_SYSTEM_YM2612_EXT:
++    case DIV_SYSTEM_YM2612_XGM:
+     case DIV_SYSTEM_YM2612_DUALPCM:
++    case DIV_SYSTEM_YM2612_XGM_EXT:
+     case DIV_SYSTEM_YM2612_DUALPCM_EXT: {
+       GENESIS_CHIP_DEBUG;
+       break;
+@@ -575,11 +577,13 @@ void putDispatchChan(void* data, int chanNum, int type) {
+       break;
+     }
+     case DIV_SYSTEM_YM2612:
++    case DIV_SYSTEM_YM2612_XGM:
+     case DIV_SYSTEM_YM2612_DUALPCM: {
+       GENESIS_CHAN_DEBUG;
+       break;
+     }
+     case DIV_SYSTEM_YM2612_EXT:
++    case DIV_SYSTEM_YM2612_XGM_EXT:
+     case DIV_SYSTEM_YM2612_DUALPCM_EXT: {
+       if (chanNum>=2 && chanNum<=5) {
+         DivPlatformOPN::OPNOpChannelStereo* ch=(DivPlatformOPN::OPNOpChannelStereo*)data;
+diff --git a/src/gui/guiConst.cpp b/src/gui/guiConst.cpp
+index 89405856a..d33c5cff4 100644
+--- a/src/gui/guiConst.cpp
++++ b/src/gui/guiConst.cpp
+@@ -1291,6 +1291,8 @@ const int availableSystems[]={
+   DIV_SYSTEM_YM2612_CSM,
+   DIV_SYSTEM_YM2612_DUALPCM,
+   DIV_SYSTEM_YM2612_DUALPCM_EXT,
++  DIV_SYSTEM_YM2612_XGM, // RG
++  DIV_SYSTEM_YM2612_XGM_EXT, // RG
+   DIV_SYSTEM_SMS,
+   DIV_SYSTEM_GB,
+   DIV_SYSTEM_PCE,
+@@ -1404,6 +1406,8 @@ const int chipsFM[]={
+   DIV_SYSTEM_YM2612_CSM,
+   DIV_SYSTEM_YM2612_DUALPCM,
+   DIV_SYSTEM_YM2612_DUALPCM_EXT,
++  DIV_SYSTEM_YM2612_XGM, // RG
++  DIV_SYSTEM_YM2612_XGM_EXT, // RG
+   DIV_SYSTEM_YM2151,
+   DIV_SYSTEM_YM2610_FULL,
+   DIV_SYSTEM_YM2610_FULL_EXT,
+diff --git a/src/gui/presets/gameConsoles.cpp b/src/gui/presets/gameConsoles.cpp
+index acb64f6ee..b3056842e 100644
+--- a/src/gui/presets/gameConsoles.cpp
++++ b/src/gui/presets/gameConsoles.cpp
+@@ -51,6 +51,18 @@ void initSystemPresetsGameConsoles(std::vector<FurnaceGUISysCategory>& sysCatego
+         CH(DIV_SYSTEM_SMS, 0.5f, 0, "")
+       }
+     );
++    SUB_ENTRY( // Registro Gamer
++      _("Sega Genesis (XGM: 4 PCM channels)"), {
++        CH(DIV_SYSTEM_YM2612_XGM, 1.0f, 0, ""),
++        CH(DIV_SYSTEM_SMS, 0.5f, 0, "")
++      }
++    );
++    SUB_ENTRY( // Registro Gamer
++      _("Sega Genesis (XGM: 4 PCM channels, extended channel 3)"), {
++        CH(DIV_SYSTEM_YM2612_XGM_EXT, 1.0f, 0, ""),
++        CH(DIV_SYSTEM_SMS, 0.5f, 0, "")
++      }
++    );
+     SUB_ENTRY(
+       _("Sega Genesis (with Sega CD)"), {
+         CH(DIV_SYSTEM_YM2612, 1.0f, 0, ""),
+diff --git a/src/gui/sysConf.cpp b/src/gui/sysConf.cpp
+index 716413983..1583a8efe 100644
+--- a/src/gui/sysConf.cpp
++++ b/src/gui/sysConf.cpp
+@@ -34,7 +34,9 @@ bool FurnaceGUI::drawSysConf(int chan, int sysPos, DivSystem type, DivConfig& fl
+   switch (type) {
+     case DIV_SYSTEM_YM2612:
+     case DIV_SYSTEM_YM2612_EXT: 
++    case DIV_SYSTEM_YM2612_XGM:
+     case DIV_SYSTEM_YM2612_DUALPCM:
++    case DIV_SYSTEM_YM2612_XGM_EXT:
+     case DIV_SYSTEM_YM2612_DUALPCM_EXT:
+     case DIV_SYSTEM_YM2612_CSM: {
+       int clockSel=flags.getInt("clockSel",0);
+@@ -90,7 +92,7 @@ bool FurnaceGUI::drawSysConf(int chan, int sysPos, DivSystem type, DivConfig& fl
+       }
+       ImGui::Unindent();
+ 
+-      if (type==DIV_SYSTEM_YM2612_EXT || type==DIV_SYSTEM_YM2612_DUALPCM_EXT || type==DIV_SYSTEM_YM2612_CSM) {
++      if (type==DIV_SYSTEM_YM2612_EXT || type==DIV_SYSTEM_YM2612_DUALPCM_EXT || type==DIV_SYSTEM_YM2612_XGM_EXT || type==DIV_SYSTEM_YM2612_CSM) {
+         if (ImGui::Checkbox(_("Disable ExtCh FM macros (compatibility)"),&noExtMacros)) {
+           altered=true;
+         }
+@@ -108,6 +110,15 @@ bool FurnaceGUI::drawSysConf(int chan, int sysPos, DivSystem type, DivConfig& fl
+         }
+       }
+ 
++      // Registro Gamer: XGM2 soma a 13,3 kHz; o XGM, a 14 kHz
++      if (type==DIV_SYSTEM_YM2612_XGM || type==DIV_SYSTEM_YM2612_XGM_EXT) {
++        bool xgm2=flags.getBool("xgm2",false);
++        if (ImGui::Checkbox(_("XGM2 driver (samples mixed at 13.3kHz, 3 channels)"),&xgm2)) {
++          e->lockSave([&]() { flags.set("xgm2",xgm2); });
++          altered=true;
++        }
++      }
++
+       ImGui::Text(_("DAC interrupt simulation:"));
+       if (CWSliderInt(_("cycles##InterruptSim"),&interruptSimCycles,0,256)) {
+         if (interruptSimCycles<0) interruptSimCycles=0;
+diff --git a/src/gui/sysMiscInfo.cpp b/src/gui/sysMiscInfo.cpp
+index 577928f1b..0a46a9f11 100644
+--- a/src/gui/sysMiscInfo.cpp
++++ b/src/gui/sysMiscInfo.cpp
+@@ -86,7 +86,9 @@ const char* FurnaceGUI::getSystemPartNumber(DivSystem sys, DivConfig& flags) {
+       break;
+     case DIV_SYSTEM_YM2612:
+     case DIV_SYSTEM_YM2612_CSM:
++    case DIV_SYSTEM_YM2612_XGM:
+     case DIV_SYSTEM_YM2612_DUALPCM:
++    case DIV_SYSTEM_YM2612_XGM_EXT:
+     case DIV_SYSTEM_YM2612_DUALPCM_EXT:
+     case DIV_SYSTEM_YM2612_EXT:{
+       int chipType=0;
+-- 
+2.43.0
+
