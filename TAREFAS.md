@@ -116,6 +116,7 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
   (mudar antes de cada build). Teste real no Windows: Actions → Testar instalador (0.1.0 → 0.1.61 passou em 23/12).
 - SID/GSF/2SF abriam devagar: a medida de volume rodava inteira antes de tocar, na linha da janela. Agora mede 0,25 s, toca, e o
   resto vai num processo à parte (`--rg-volume`). Osciloscópio por canal do PC: `programa/src-tauri/src/canais.rs` (`--rg-canais`).
+  O Windows compilava os motores sem /O2 (corrigido no build.rs, 0.1.63): 3 a 5 vezes mais rápido. Teste: Actions → Testar instalador → tocar.
   Site e Android seguem com o Worker (sem a varredura da música inteira). Os canais aparecem quando tocam.
 - Saída de áudio: na padrão, o programa segue a troca caixa de som ↔ fone do Windows/Mac (falta o Luciano confirmar no PC dele).
 - APK assinado.
