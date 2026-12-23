@@ -1813,36 +1813,86 @@
       for(var c=0;c<n;c++){ var m=0,b=c*d.w; for(var q=0;q<d.w;q++){ var z=d.data[b+q]; if(z<0) z=-z; if(z>m) m=z; } V.cn[c].a=m; if(m>0.0015) V.cn[c].viu=true; if(m>V.cnM) V.cnM=m; }
       V.cnT=performance.now();
     };
-    var VU_DB=[-20,-10,-7,-5,-3,-2,-1,0,1,2,3], VU_A=0.86;
+    var VU_DB=[-20,-10,-7,-5,-3,-2,-1,0,1,2,3], VU_A=0.80;
     function vuPos(db){ return Math.pow(10,(db-3)/20); }                    // 0 a 1: o ponteiro anda pela amplitude, por isso a escala aperta \u00e0 esquerda
-    function vuAng(x){ return -VU_A+2*VU_A*Math.max(-0.02,Math.min(1.04,x)); }
-    // o mostrador (fundo, escala e letras) \u00e9 desenhado uma vez s\u00f3 por tamanho
-    function vuFace(mw,mh,k,nome){
-      var id=mw+'x'+mh+nome; V.fc=V.fc||{}; if(V.fc[id]) return V.fc[id]; if(Object.keys(V.fc).length>6) V.fc={};
-      var cv=document.createElement('canvas'); cv.width=mw; cv.height=mh; var c=cv.getContext('2d'), cx=mw/2, cy=mh*1.02, R=mh*0.74, i, a, u=mh/100;
-      var gb=c.createLinearGradient(0,0,0,mh); gb.addColorStop(0,'#0b1a0b'); gb.addColorStop(1,'#030803'); rr(c,1,1,mw-2,mh-2,5*u); c.fillStyle=gb; c.fill(); c.strokeStyle='#1e4a1e'; c.lineWidth=Math.max(1,u); c.stroke();
-      c.save(); c.clip(); var gl=c.createRadialGradient(cx,mh*0.95,mh*0.1,cx,mh*0.95,mh*0.95); gl.addColorStop(0,'rgba(57,255,20,.20)'); gl.addColorStop(1,'rgba(57,255,20,0)'); c.fillStyle=gl; c.fillRect(0,0,mw,mh); c.restore();
-      function arco(x0,x1,cor2,lg){ c.beginPath(); c.arc(cx,cy,R,vuAng(x0)-Math.PI/2,vuAng(x1)-Math.PI/2); c.strokeStyle=cor2; c.lineWidth=lg; c.stroke(); }
-      arco(0,vuPos(0),'#2fae2f',1.4*u); arco(vuPos(0),1,'#ff4040',3.4*u);
-      c.textAlign='center'; c.textBaseline='middle';
-      for(i=0;i<VU_DB.length;i++){
-        var d=VU_DB[i]; a=vuAng(vuPos(d)); var s=Math.sin(a), o=-Math.cos(a), gr=d===-20||d===-10||d===-5||d===0||d===3, r2=R+(gr?7:4)*u;
-        c.strokeStyle=d>=0?'#ff5a5a':'#7fe07f'; c.lineWidth=(gr?1.6:1)*u; c.beginPath(); c.moveTo(cx+s*R,cy+o*R); c.lineTo(cx+s*r2,cy+o*r2); c.stroke();
-        if(d===-2||d===-1||d===2||d===1) continue;
-        c.fillStyle=d>=0?'#ff7070':'#9fe89f'; c.font='bold '+(7.6*u).toFixed(1)+'px monospace'; c.fillText(d>0?'+'+d:String(Math.abs(d)),cx+s*(R+13*u),cy+o*(R+13*u));
-      }
-      c.fillStyle='#4fbf4f'; c.font='bold '+(13*u).toFixed(1)+'px sans-serif'; c.fillText('VU',cx,cy-R*0.55);
-      c.font=(7*u).toFixed(1)+'px monospace'; c.fillStyle='#3f8f3f'; c.textAlign='left'; c.fillText(nome,7*u,mh-8*u); c.textAlign='right'; c.fillText('PEAK',mw-14*u,mh-8*u);
-      V.fc[id]=cv; return cv;
+    function vuAng(x){ return -VU_A+2*VU_A*Math.max(-0.03,Math.min(1.05,x)); }
+    // o aparelho \u00e9 desenhado uma vez s\u00f3 por tamanho, em duas camadas: V.fc (moldura, papel e impress\u00e3o) e V.gl (tampa do eixo, sombra e vidro)
+    function vuGeo(mw,mh){ var u=mh/100; return {u:u,b:4.2*u,cx:mw/2,cy:mh*1.04,R:mh*0.70}; }
+    // papel de cada tema (do centro, perto da l\u00e2mpada, para a borda): verde no Player, azul-arroxeado no Studio
+    var VU_TEMA={verde:['#def6c6','#b4e096','#7fc268','#43853c'],roxo:['#f0eeff','#d8d5f8','#b0abe6','#736cb4']};
+    function vuTela(mw,mh){ var cv=document.createElement('canvas'); cv.width=mw; cv.height=mh; return cv; }
+    function vuFace(mw,mh,nome){
+      var tm=VU_TEMA[V.tema]||VU_TEMA.verde, id=mw+'x'+mh+nome+(V.tema||'')+(V.marca||''); V.fc=V.fc||{}; if(V.fc[id]) return V.fc[id]; if(Object.keys(V.fc).length>6) V.fc={};
+      var g=vuGeo(mw,mh), u=g.u, b=g.b, cx=g.cx, cy=g.cy, R=g.R, F=vuTela(mw,mh), c=F.getContext('2d'), i, a, s, o, pw=Math.ceil(mw-2*b), ph=Math.ceil(mh-2*b);
+      // papel envelhecido, iluminado por uma l\u00e2mpada embaixo
+      var P=vuTela(mw,mh), p=P.getContext('2d'), gr=p.createRadialGradient(cx,mh*0.92,mh*0.06,cx,mh*0.80,mw*0.62);
+      gr.addColorStop(0,tm[0]); gr.addColorStop(0.35,tm[1]); gr.addColorStop(0.7,tm[2]); gr.addColorStop(1,tm[3]); p.fillStyle=gr; p.fillRect(0,0,mw,mh);
+      // impress\u00e3o (tinta preta e vermelha, um tico borrada pelo papel)
+      var T=vuTela(mw,mh), t=T.getContext('2d'), INK='#1d1712', RED='#b3201a', FT='"Helvetica Neue",Helvetica,Arial,sans-serif';
+      function arco(r,x0,x1,cor2,lg){ t.beginPath(); t.arc(cx,cy,r,vuAng(x0)-Math.PI/2,vuAng(x1)-Math.PI/2); t.strokeStyle=cor2; t.lineWidth=lg; t.stroke(); }
+      function risco(x,r1,r2,cor2,lg){ a=vuAng(x); s=Math.sin(a); o=-Math.cos(a); t.strokeStyle=cor2; t.lineWidth=lg; t.beginPath(); t.moveTo(cx+s*r1,cy+o*r1); t.lineTo(cx+s*r2,cy+o*r2); t.stroke(); }
+      function texto(x,r,tx,tam,cor2,peso,reto){ a=vuAng(x); t.save(); t.translate(cx+Math.sin(a)*r,cy-Math.cos(a)*r); if(!reto) t.rotate(a*0.92); t.font=(peso||'')+' '+(tam*u).toFixed(2)+'px '+FT; t.fillStyle=cor2; t.textAlign='center'; t.textBaseline='middle'; t.fillText(tx,0,0); t.restore(); }
+      arco(R,0,vuPos(0),INK,0.75*u); arco(R+1.5*u,vuPos(0),1.015,RED,3.4*u);
+      for(i=0;i<VU_DB.length;i++){ var d=VU_DB[i], x=vuPos(d), gd=d===-20||d===-10||d===-7||d===-5||d===-3||d===0||d===3; risco(x,R,R+(gd?6.6:4.8)*u,d>0?RED:INK,(gd?0.85:0.6)*u); texto(x,R+11.2*u,String(Math.abs(d)),d===0?7.4:6.5,d>0?RED:INK,d===0?'600':'500'); }
+      [-15,-13,-12,-11,-9,-8,-6,-4,-2.5,-1.5,-0.5].forEach(function(d){ risco(vuPos(d),R,R+2.9*u,INK,0.42*u); });
+      texto(-0.028,R+3*u,'\u2212',8,INK,'600',1); texto(1.055,R+5*u,'+',8,RED,'600',1);
+      // escala de baixo: porcentagem de modula\u00e7\u00e3o
+      arco(R-3.4*u,0,vuPos(0),INK,0.4*u); for(i=0;i<=10;i++) risco(i/10*vuPos(0),R-3.4*u,R-(i%2?5.2:6.6)*u,INK,0.42*u);
+      for(i=0;i<=100;i+=20) texto(i/100*vuPos(0),R-10*u,i===100?'100%':String(i),4.3,INK,'');
+      t.fillStyle=INK; t.textAlign='center'; t.textBaseline='alphabetic'; t.font='700 '+(14*u).toFixed(1)+'px '+FT; t.fillText('VU',cx,cy-R*0.50);
+      t.font=(3.6*u).toFixed(1)+'px '+FT; t.fillText(V.marca||'CHIPTUNE PLAYER',cx,cy-R*0.50+6.2*u);
+      t.font='600 '+(6.4*u).toFixed(1)+'px '+FT; t.textAlign='left'; t.fillText(nome,b+5*u,mh-b-17*u);
+      p.globalAlpha=0.30; p.drawImage(T,0.16*u,0.12*u); p.drawImage(T,-0.14*u,0); p.globalAlpha=0.90; p.drawImage(T,0,0); p.globalAlpha=1;
+      // gr\u00e3o do papel e falhas da tinta, umas fibras e manchas do tempo
+      try{
+        var im=p.getImageData(0,0,mw,mh), D=im.data, sem=nome==='L'?7:23, fr=0; function al(){ sem=(sem*1103515245+12345)&0x7fffffff; return sem/0x7fffffff; }
+        for(i=0;i<D.length;i+=4){ fr=fr*0.55+(al()-0.5)*0.45; var z=(al()-0.5)*9+fr*26; if(D[i]<120) z=z*0.7+al()*16; D[i]+=z; D[i+1]+=z; D[i+2]+=z*0.92; }
+        p.putImageData(im,0,0);
+        for(i=0;i<70;i++){ var fx=al()*mw, fy=al()*mh, fa=al()*6.28, fl=(2+al()*5)*u; p.strokeStyle=al()<0.5?'rgba(40,45,35,.07)':'rgba(255,255,245,.12)'; p.lineWidth=0.3*u; p.beginPath(); p.moveTo(fx,fy); p.quadraticCurveTo(fx+Math.cos(fa)*fl,fy+Math.sin(fa)*fl,fx+Math.cos(fa+0.7)*fl*1.6,fy+Math.sin(fa+0.7)*fl*1.6); p.stroke(); }
+        for(i=0;i<5;i++){ var qx=al()*mw, qy=al()*mh*0.7, qr=(6+al()*16)*u, mq=p.createRadialGradient(qx,qy,0,qx,qy,qr); mq.addColorStop(0,'rgba(60,60,45,.07)'); mq.addColorStop(0.8,'rgba(60,60,45,.045)'); mq.addColorStop(1,'rgba(60,60,45,0)'); p.fillStyle=mq; p.fillRect(qx-qr,qy-qr,2*qr,2*qr); }
+      }catch(e){}
+      // moldura de pl\u00e1stico preto fosco, com o chanfro pegando luz de cima
+      var gb=c.createLinearGradient(0,0,0,mh); gb.addColorStop(0,'#3b3a38'); gb.addColorStop(0.06,'#1f1e1d'); gb.addColorStop(0.9,'#121110'); gb.addColorStop(1,'#050505'); rr(c,0,0,mw,mh,4.5*u); c.fillStyle=gb; c.fill();
+      c.strokeStyle='rgba(255,255,255,.10)'; c.lineWidth=0.5*u; rr(c,0.6*u,0.6*u,mw-1.2*u,mh-1.2*u,4*u); c.stroke();
+      c.save(); rr(c,b,b,pw,ph,2.2*u); c.clip(); c.drawImage(P,0,0); c.restore();
+      V.fc[id]=F; return F;
+    }
+    function vuVidro(mw,mh){
+      var id=mw+'x'+mh; V.gl=V.gl||{}; if(V.gl[id]) return V.gl[id]; if(Object.keys(V.gl).length>4) V.gl={};
+      var g=vuGeo(mw,mh), u=g.u, b=g.b, cx=g.cx, G=vuTela(mw,mh), c=G.getContext('2d'), W=mw-2*b, H=mh-2*b, i, gr, y=mh-b-13*u;
+      c.save(); rr(c,b,b,W,H,2.2*u); c.clip();
+      // tampa do eixo, com a sombra dela no papel
+      for(i=6;i>0;i--){ c.fillStyle='rgba(14,16,14,.055)'; c.beginPath(); c.moveTo(b,y+3*u-i*0.8*u); c.lineTo(cx-25*u,y+3*u-i*0.8*u); c.quadraticCurveTo(cx,y-13*u-i*0.8*u,cx+25*u,y+3*u-i*0.8*u); c.lineTo(mw-b,y+3*u-i*0.8*u); c.lineTo(mw-b,mh); c.lineTo(b,mh); c.fill(); }
+      gr=c.createLinearGradient(0,y-6*u,0,mh-b); gr.addColorStop(0,'#383634'); gr.addColorStop(0.25,'#201f1e'); gr.addColorStop(1,'#0e0d0d'); c.fillStyle=gr;
+      c.beginPath(); c.moveTo(b,y+3*u); c.lineTo(cx-25*u,y+3*u); c.quadraticCurveTo(cx,y-13*u,cx+25*u,y+3*u); c.lineTo(mw-b,y+3*u); c.lineTo(mw-b,mh); c.lineTo(b,mh); c.closePath(); c.fill(); c.strokeStyle='rgba(255,240,210,.20)'; c.lineWidth=0.45*u; c.stroke();
+      // parafuso de ajuste do zero
+      var sy=y+5*u, pr=3.6*u; gr=c.createLinearGradient(cx-pr,sy-pr,cx+pr,sy+pr); gr.addColorStop(0,'#d9d4c8'); gr.addColorStop(0.5,'#8d877b'); gr.addColorStop(1,'#3e3a34'); c.beginPath(); c.arc(cx,sy,pr,0,7); c.fillStyle=gr; c.fill(); c.strokeStyle='#0a0908'; c.lineWidth=0.6*u; c.stroke();
+      c.save(); c.translate(cx,sy); c.rotate(-0.5); c.fillStyle='#15120f'; c.fillRect(-pr*0.8,-0.5*u,pr*1.6,u); c.fillStyle='rgba(255,255,255,.25)'; c.fillRect(-pr*0.8,0.5*u,pr*1.6,0.3*u); c.restore();
+      c.fillStyle='#a49a86'; c.font=(3.5*u).toFixed(1)+'px Arial,sans-serif'; c.textAlign='right'; c.textBaseline='middle'; c.fillText('PEAK',mw-b-10.5*u,mh-b-5*u);
+      // sombra da moldura no papel
+      [[0,0,0,13*u,.50],[0,0,8*u,0,.34]].forEach(function(z){ var q=c.createLinearGradient(b,b,b+z[2],b+z[3]); q.addColorStop(0,'rgba(10,13,10,'+z[4]+')'); q.addColorStop(0.35,'rgba(10,13,10,'+z[4]*0.35+')'); q.addColorStop(1,'rgba(10,13,10,0)'); c.fillStyle=q; c.fillRect(b,b,W,H); });
+      gr=c.createLinearGradient(mw-b,0,mw-b-5*u,0); gr.addColorStop(0,'rgba(10,13,10,.25)'); gr.addColorStop(1,'rgba(10,13,10,0)'); c.fillStyle=gr; c.fillRect(b,b,W,H);
+      // vidro: reflexo largo e fraco em diagonal, e um fio de luz na borda de cima
+      c.beginPath(); c.moveTo(b,b); c.lineTo(b+W*0.52,b); c.bezierCurveTo(b+W*0.40,b+H*0.30,b+W*0.22,b+H*0.55,b,b+H*0.72); c.closePath(); gr=c.createLinearGradient(b,b,b+W*0.42,b+H*0.6); gr.addColorStop(0,'rgba(255,255,255,.20)'); gr.addColorStop(0.6,'rgba(255,255,255,.07)'); gr.addColorStop(1,'rgba(255,255,255,.015)'); c.fillStyle=gr; c.fill();
+      c.beginPath(); c.moveTo(mw-b-W*0.16,b); c.lineTo(mw-b-W*0.10,b); c.lineTo(mw-b-W*0.30,mh-b); c.lineTo(mw-b-W*0.36,mh-b); c.closePath(); c.fillStyle='rgba(255,255,255,.035)'; c.fill();
+      c.restore(); c.strokeStyle='rgba(0,0,0,.85)'; c.lineWidth=0.9*u; rr(c,b,b,W,H,2.2*u); c.stroke(); c.strokeStyle='rgba(255,255,255,.13)'; c.lineWidth=0.4*u; c.beginPath(); c.moveTo(b+3*u,mh-b+0.8*u); c.lineTo(mw-b-3*u,mh-b+0.8*u); c.stroke();
+      V.gl[id]=G; return G;
     }
     function vuUm(c,x,y,mw,mh,k,ag,nome){
-      c.drawImage(vuFace(mw,mh,k,nome),x,y);
-      var u=mh/100, cx=x+mw/2, cy=y+mh*1.02, R=mh*0.74, a=vuAng(ag.p), s=Math.sin(a), o=-Math.cos(a);
-      c.save(); c.beginPath(); c.rect(x+2,y+2,mw-4,mh-4); c.clip(); c.lineCap='round';
-      c.beginPath(); c.moveTo(cx,cy); c.lineTo(cx+s*(R+5*u),cy+o*(R+5*u)); c.strokeStyle='rgba(190,255,170,.18)'; c.lineWidth=5*u; c.stroke(); c.strokeStyle='#eaffe4'; c.lineWidth=1.5*u; c.stroke();
-      c.beginPath(); c.arc(cx,cy,11*u,0,7); c.fillStyle='#0f2a0f'; c.fill(); c.strokeStyle='#2a6a2a'; c.lineWidth=u; c.stroke(); c.restore();
-      var lx=x+mw-8*u, ly=y+mh-8*u, on=ag.led>0; if(on){ c.beginPath(); c.arc(lx,ly,6.5*u,0,7); c.fillStyle='rgba(255,50,50,.3)'; c.fill(); }
-      c.beginPath(); c.arc(lx,ly,3*u,0,7); c.fillStyle=on?'#ff3c3c':'#3a1010'; c.fill();
+      c.drawImage(vuFace(mw,mh,nome),x,y);
+      var g=vuGeo(mw,mh), u=g.u, b=g.b, cx=x+g.cx, cy=y+g.cy, a=vuAng(ag.p), s=Math.sin(a), o=-Math.cos(a), r1=g.R+4.2*u, r0=mh*0.12, q;
+      c.save(); c.beginPath(); c.rect(x+b,y+b,mw-2*b,mh-2*b); c.clip();
+      // sombra do ponteiro no papel (a luz vem de cima, \u00e0 esquerda) e a l\u00e2mina: larga embaixo, um fio na ponta
+      c.lineCap='round'; for(q=3;q>0;q--){ c.beginPath(); c.moveTo(cx+s*r0+1.6*u,cy+o*r0+2.2*u); c.lineTo(cx+s*r1+1.6*u,cy+o*r1+2.2*u); c.strokeStyle='rgba(18,22,18,.10)'; c.lineWidth=(0.5+q*0.75)*u; c.stroke(); }
+      function lam(w0,w1,cor2){ c.beginPath(); c.moveTo(cx+s*r0+o*w0,cy+o*r0-s*w0); c.lineTo(cx+s*r1+o*w1,cy+o*r1-s*w1); c.lineTo(cx+s*r1-o*w1,cy+o*r1+s*w1); c.lineTo(cx+s*r0-o*w0,cy+o*r0+s*w0); c.closePath(); c.fillStyle=cor2; c.fill(); }
+      lam(0.85*u,0.27*u,'#17120e'); c.beginPath(); c.moveTo(cx+s*r0-0.25*u,cy+o*r0); c.lineTo(cx+s*r1*0.96-0.08*u,cy+o*r1*0.96); c.strokeStyle='rgba(255,235,200,.22)'; c.lineWidth=0.25*u; c.stroke();
+      // a l\u00e2mpada acende com a m\u00fasica e apaga devagar
+      if(V.luz<0.995){ c.fillStyle='rgba(5,8,5,'+(0.62*(1-V.luz)).toFixed(3)+')'; c.fillRect(x+b,y+b,mw-2*b,mh-2*b); }
+      c.restore(); c.drawImage(vuVidro(mw,mh),x,y);
+      // luz de pico: um LED redondo com a lente
+      var lx=x+mw-b-5.8*u, ly=y+mh-b-5*u, on=Math.min(1,ag.led/0.12), lr=2.3*u;
+      if(on>0){ q=c.createRadialGradient(lx,ly,0,lx,ly,lr*4); q.addColorStop(0,'rgba(255,60,30,'+0.55*on+')'); q.addColorStop(1,'rgba(255,40,20,0)'); c.fillStyle=q; c.fillRect(lx-lr*4,ly-lr*4,lr*8,lr*8); }
+      q=c.createRadialGradient(lx-lr*0.3,ly-lr*0.35,lr*0.1,lx,ly,lr); q.addColorStop(0,on>0?'#ffd9c8':'#8a3a34'); q.addColorStop(0.45,on>0?'#ff3a22':'#4d1512'); q.addColorStop(1,on>0?'#a80c06':'#240807'); c.beginPath(); c.arc(lx,ly,lr,0,7); c.fillStyle=q; c.fill(); c.strokeStyle='#000'; c.lineWidth=0.5*u; c.stroke();
     }
     V.vu=function(c,w,h,k,topo){
       var agora=performance.now(), dt=Math.min(0.1,(agora-(V.vuU||agora))/1000), i, vivo=V.vuD&&agora-V.vuT<250; V.vuU=agora; topo=topo||0;
@@ -1852,6 +1902,7 @@
         if(g.p<0){ g.p=0; g.v=0; } if(g.p>1.04){ g.p=1.04; g.v=0; }
         g.led=vivo&&V.vuD[i+2]*V.ganho>=0.98?0.35:Math.max(0,g.led-dt);
       }
+      V.tema=document.documentElement.getAttribute('data-rgskin')==='studio'?'roxo':'verde'; V.luz=V.luz==null?0.35:V.luz; V.luz+=((vivo?1:0.35)-V.luz)*(1-Math.exp(-dt/(vivo?0.35:0.9)));
       c.fillStyle='#020702'; c.fillRect(0,0,w,h);
       var info=V.info||{n:0}, L=[], cn=V.cn, vCn=cn&&info.n===cn.length&&agora-V.cnT<1500, o0=info.order&&info.order.length===info.n?info.order:null;
       if(cn&&info.n===cn.length) for(i=0;i<info.n;i++){ var ch=o0?o0[i]:i; if(cn[ch].viu) L.push([ch,i]); }

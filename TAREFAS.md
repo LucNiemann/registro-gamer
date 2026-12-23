@@ -14,6 +14,9 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
 ### Ordem combinada (2026-12-22, noite)
 1. [x] XGM com 4 canais de PCM no Tracker (importar, VGM e .xgm).
 2. [x] Conversor "gravação → voz CSM" dentro do Tracker (botão 🎙 Voz). Falta o Luciano testar com a voz dele.
+   - [x] Também nos outros Yamaha com CSM que o Tracker tem: YM2203, YM2608, YM2610 e YM2610B (escolha do chip na janela).
+   - [ ] YM2151 (OPM) e OPL (YM3526/Y8950/YM3812) também têm CSM, mas o motor do Furnace não: precisa mexer no motor.
+   - VU: papel verde na skin Chiptune Player e azul-arroxeado na skin Chiptune Studio, só no player (não no Studio).
 3. [ ] Voltar ao modo "Para editar" das trilhas em VGM do Mega Drive, com os projetos do BlueElectric05 como gabarito: menos efeitos, mais precisos.
    Mais fracas: Fuze, Little Money Avenue e Boss Theme 1. (Acid Rain e Blue Electric em .dmf: aprovadas pelo Luciano, sem defeito.)
 
