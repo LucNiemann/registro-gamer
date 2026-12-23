@@ -23,7 +23,7 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
 - [x] Windows: MSI também em português.
 - Motor nativo que falta: só XGM (.xgm/.xgc/.xgz), bytebeat e FamiStudio (.fms, não toca em lugar nenhum).
 - Estudo do ZXTune (código aberto, LGPL 3): 14 catálogos online de terceiros + servidor de cópia próprio. Ideias para nós: rádio
-  (faixas sorteadas), usar a música como toque do celular, ler dentro de .zip/.7z/.rar, detectar silêncio e ligar ao equalizador do Android.
+  (faixas sorteadas), usar a música como toque do celular, ler dentro de .zip/.7z/.rar, pausar quando o fone sai (Android) e ligar ao equalizador do Android.
 
 ### Onde paramos
 
