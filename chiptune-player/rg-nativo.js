@@ -249,6 +249,8 @@
     }
     return out;
   };
+  // níveis do VU meter: [RMS esq., RMS dir., pico esq., pico dir.]
+  N.niveis = function () { return invoke('nativo_niveis').catch(function () { return null; }); };
   N.amostras = function (n) {
     return invoke('nativo_amostras', { n: n }).then(function (b) { return new Float32Array(b instanceof ArrayBuffer ? b : new Uint8Array(b).buffer); });
   };

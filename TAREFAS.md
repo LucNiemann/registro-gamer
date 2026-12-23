@@ -17,6 +17,14 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
 3. [ ] Voltar ao modo "Para editar" das trilhas em VGM do Mega Drive, com os projetos do BlueElectric05 como gabarito: menos efeitos, mais precisos.
    Mais fracas: Fuze, Little Money Avenue e Boss Theme 1. (Acid Rain e Blue Electric em .dmf: aprovadas pelo Luciano, sem defeito.)
 
+### Feito em 2026-12-23
+- [x] VU meter (ponteiros L/R, luz de pico e nível de cada canal) ao lado de BARRAS e NOTAS: site, celular, programa de PC e Android.
+- [x] Android (APK do site): "Abrir arquivo" abre o seletor de arquivos do sistema, não a lista de pastas.
+- [x] Windows: MSI também em português.
+- Motor nativo que falta: só XGM (.xgm/.xgc/.xgz), bytebeat e FamiStudio (.fms, não toca em lugar nenhum).
+- Estudo do ZXTune (código aberto, LGPL 3): 14 catálogos online de terceiros + servidor de cópia próprio. Ideias para nós: rádio
+  (faixas sorteadas), usar a música como toque do celular, ler dentro de .zip/.7z/.rar, detectar silêncio e ligar ao equalizador do Android.
+
 ### Onde paramos
 
 **OPM com OKI ficou pronto em 2026-12-09** (é o "PCM da OKI" que ficou na memória):

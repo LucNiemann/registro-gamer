@@ -201,6 +201,11 @@
     // O analisador mede o som ANTES do volume: o auto volume do gadget precisa do nível original da música
     // (se medisse depois, ele "corrigiria" o próprio ganho e o volume que você escolheu)
     fadeGain.connect(analyser);
+    // VU meter: esquerdo e direito separados (música mono vai igual nos dois)
+    try {
+      var est = ctx.createGain(), sep = ctx.createChannelSplitter(2); est.channelCount = 2; est.channelCountMode = 'explicit'; est.channelInterpretation = 'speakers';
+      fadeGain.connect(est); est.connect(sep); vuAn = [0, 1].map(function (c) { var a = ctx.createAnalyser(); a.fftSize = 2048; sep.connect(a, c); return a; });
+    } catch (e) { vuAn = null; }
     return ctx;
   }
   // ───────────────────────── equalizador ─────────────────────────
@@ -242,7 +247,13 @@
 
   // ───────────────────────── visualizador ─────────────────────────
   var visTimer = null;
-  var oscBuf = null, fftBuf = null;
+  var oscBuf = null, fftBuf = null, vuAn = null, vuBuf = null;
+  // níveis para o VU: [RMS esq., RMS dir., pico esq., pico dir.] (amplitude, antes do volume), dos últimos ~45 ms
+  function vuCalc() {
+    if (!vuAn) return null; if (!vuBuf) vuBuf = new Float32Array(2048); var r = [0, 0, 0, 0];
+    for (var c = 0; c < 2; c++) { vuAn[c].getFloatTimeDomainData(vuBuf); var s = 0, m = 0; for (var i = 0; i < 2048; i++) { var x = vuBuf[i]; s += x * x; if (x < 0) x = -x; if (x > m) m = x; } r[c] = Math.sqrt(s / 2048); r[c + 2] = m; }
+    return r;
+  }
   function startVis() {
     if (visTimer) return;
     visTimer = setInterval(function () {
@@ -255,7 +266,7 @@
       var st = Math.floor(oscBuf.length / 256);
       for (var i = 0; i < 256; i++) osc[i] = oscBuf[i * st];
       for (var j = 0; j < 128; j++) fft[j] = fftBuf[Math.floor(j * fftBuf.length / 128)];
-      var vd = { type: 'visdata', osc: osc, fft: fft }, tr = [];
+      var vd = { type: 'visdata', osc: osc, fft: fft, vu: vuCalc() }, tr = [];
       if (spec.on) specCalc(vd, tr);
       send(vd, tr.length ? tr : undefined);
       scopeSend();
@@ -269,13 +280,14 @@
   function nativoVis() {
     if (nativoVisOcupado || document.hidden || !self.RGNativo) return;
     nativoVisOcupado = true;
-    RGNativo.amostras(spec.on ? 8192 : 2048).then(function (x) {
+    Promise.all([RGNativo.amostras(spec.on ? 8192 : 2048), RGNativo.niveis()]).then(function (rs) {
+      var x = rs[0];
       nativoVisOcupado = false;
       var n = x.length, x2 = x.subarray(n - 2048), osc = new Uint8Array(256), fft = new Float32Array(128);
       for (var i = 0; i < 256; i++) osc[i] = Math.max(0, Math.min(255, Math.round(128 + x2[i * 8] * 128)));
       var f = RGNativo.espectro(x2, 0.8);
       for (var j = 0; j < 128; j++) fft[j] = f[Math.floor(j * f.length / 128)];
-      var vd = { type: 'visdata', osc: osc, fft: fft }, tr = [];
+      var vd = { type: 'visdata', osc: osc, fft: fft, vu: rs[1] }, tr = [];
       if (spec.on && n >= 8192) specNativo(vd, tr, RGNativo.espectro(x, 0.5));
       send(vd, tr.length ? tr : undefined);
       nativoScopes();

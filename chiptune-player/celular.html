@@ -482,7 +482,7 @@ body.mini #rexp{display:none!important}
     </div>
     <div class="rexp-vis" id="rexp-vis">
       <button class="rvis-tam" id="rexp-vis-tam"></button>
-      <div class="rvis-modos" id="rvis-modos"><button data-m="bars">BARRAS</button><button data-m="notes">NOTAS</button><button data-m="canais">OSCILOSC&#211;PIOS</button></div>
+      <div class="rvis-modos" id="rvis-modos"><button data-m="bars">BARRAS</button><button data-m="notes">NOTAS</button><button data-m="vu">VU</button><button data-m="canais">OSCILOSC&#211;PIOS</button></div>
       <canvas class="rexp-vis-osc" id="rexp-vis-osc"></canvas>
       <div class="rexp-vis-div"></div>
       <canvas class="rexp-vis-fft" id="rexp-vis-fft"></canvas>
@@ -1929,7 +1929,7 @@ body.mini #rexp{display:none!important}
   var expTC=g('rexp-tc'), expTD=g('rexp-td'), expFill=g('rexp-fill'), expThumb=g('rexp-thumb'), expBar=g('rexp-bar');
   var expPP=g('rexp-pp'), expLV=g('rexp-lv'), expLD=g('rexp-ld');
 
-  var RG_PLAYER_VERSAO=35;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+  var RG_PLAYER_VERSAO=36;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
   var pb=RGPlayback({
     playerBase:PLAYER, rawBase:RAW, iframe:elIF, version:RG_PLAYER_VERSAO,
     silenceUrl:'https://lucniemann.github.io/registro-gamer/silence.mp3',
@@ -3799,7 +3799,7 @@ body.mini #rexp{display:none!important}
   })();
   // oscilosc\u00f3pios minimizados: a coluna do meio ganha o espa\u00e7o e o player para de separar os canais
   var scMin=false; try{ scMin=localStorage.getItem('rgScopeMin')==='1'; }catch(e){}
-  function scPede(){ pb.setScopes((expLargo&&scMode==='ch'&&!scMin)||scCanais()); visPede(); }
+  function scPede(){ pb.setScopes((expLargo&&scMode==='ch'&&!scMin)||scCanais()||visEf()==='vu'); visPede(); }
   // coluna \u00fanica em tela cheia, no modo OSCILOSC\u00d3PIOS: os oscilosc\u00f3pios de cada canal ocupam o lugar do espectro
   function scCanais(){ return expOpen&&!expLargo&&visCheia&&visModo==='canais'; }
   function scModoEf(){ return scCanais()?'ch':scMode; }
@@ -3955,9 +3955,10 @@ body.mini #rexp{display:none!important}
   // Formato que n\u00e3o separa os canais: as teclas acendem pelo som misturado e o rastro sobe a partir do teclado.
   function rgVisMake(){
     var V={legY:6,nd:null,ndT:0,info:{n:0},mask:null,kh:[],range:null,kb:null,kbId:'',FUT:1.15};
-    V.reset=function(info){ V.info=info||{n:0}; V.nd=null; V.range=null; V.kh=[]; V.kbId=''; };
+    V.reset=function(info){ V.cn=null; V.info=info||{n:0}; V.nd=null; V.range=null; V.kh=[]; V.kbId=''; };
     V.notedata=function(d){ V.nd=d; V.ndT=performance.now(); };
     V.vis=function(d){
+      if(d.vu){ V.vuD=d.vu; V.vuT=performance.now(); }
       if(d.keys){ V.kh.push({t:performance.now(),k:d.keys}); while(V.kh.length>80) V.kh.shift(); }
     };
     // cor de cada canal pela posi\u00e7\u00e3o na lista (as cores ficam bem separadas umas das outras)
@@ -4123,11 +4124,81 @@ body.mini #rexp{display:none!important}
       }
       if(!porCanal&&msgSem){ var mw=c.measureText(msgSem).width; c.fillStyle='rgba(2,7,2,.8)'; c.fillRect(4*k,top-17*k,mw+6*k,13*k); c.fillStyle='rgba(110,170,110,.9)'; c.textBaseline='top'; c.fillText(msgSem,7*k,top-15*k); }
     };
+    // \u2500\u2500 VU meter: dois ponteiros (esquerdo e direito) e, embaixo, o n\u00edvel de cada canal \u2500\u2500
+    // O ponteiro tem o peso do aparelho de verdade: leva ~0,3 s para chegar e passa um pouquinho do ponto. A escala \u00e9 a
+    // cl\u00e1ssica (-20 a +3); 0 VU = -14 dB RMS do som j\u00e1 com o volume AUTO (V.ganho), sem contar o volume escolhido.
+    V.ganho=1; V.vuD=null; V.vuT=0; V.ag=[{p:0,v:0,led:0},{p:0,v:0,led:0}]; V.cn=null;
+    V.scope=function(d){
+      var n=d&&d.n|0; if(!n||!d.data) return; if(!V.cn||V.cn.length!==n){ V.cn=[]; for(var i=0;i<n;i++) V.cn.push({a:0,l:0,h:0,ht:0,viu:false}); V.cnM=0.05; }
+      for(var c=0;c<n;c++){ var m=0,b=c*d.w; for(var q=0;q<d.w;q++){ var z=d.data[b+q]; if(z<0) z=-z; if(z>m) m=z; } V.cn[c].a=m; if(m>0.0015) V.cn[c].viu=true; if(m>V.cnM) V.cnM=m; }
+      V.cnT=performance.now();
+    };
+    var VU_DB=[-20,-10,-7,-5,-3,-2,-1,0,1,2,3], VU_A=0.86;
+    function vuPos(db){ return Math.pow(10,(db-3)/20); }                    // 0 a 1: o ponteiro anda pela amplitude, por isso a escala aperta \u00e0 esquerda
+    function vuAng(x){ return -VU_A+2*VU_A*Math.max(-0.02,Math.min(1.04,x)); }
+    // o mostrador (fundo, escala e letras) \u00e9 desenhado uma vez s\u00f3 por tamanho
+    function vuFace(mw,mh,k,nome){
+      var id=mw+'x'+mh+nome; V.fc=V.fc||{}; if(V.fc[id]) return V.fc[id]; if(Object.keys(V.fc).length>6) V.fc={};
+      var cv=document.createElement('canvas'); cv.width=mw; cv.height=mh; var c=cv.getContext('2d'), cx=mw/2, cy=mh*1.02, R=mh*0.74, i, a, u=mh/100;
+      var gb=c.createLinearGradient(0,0,0,mh); gb.addColorStop(0,'#0b1a0b'); gb.addColorStop(1,'#030803'); rr(c,1,1,mw-2,mh-2,5*u); c.fillStyle=gb; c.fill(); c.strokeStyle='#1e4a1e'; c.lineWidth=Math.max(1,u); c.stroke();
+      c.save(); c.clip(); var gl=c.createRadialGradient(cx,mh*0.95,mh*0.1,cx,mh*0.95,mh*0.95); gl.addColorStop(0,'rgba(57,255,20,.20)'); gl.addColorStop(1,'rgba(57,255,20,0)'); c.fillStyle=gl; c.fillRect(0,0,mw,mh); c.restore();
+      function arco(x0,x1,cor2,lg){ c.beginPath(); c.arc(cx,cy,R,vuAng(x0)-Math.PI/2,vuAng(x1)-Math.PI/2); c.strokeStyle=cor2; c.lineWidth=lg; c.stroke(); }
+      arco(0,vuPos(0),'#2fae2f',1.4*u); arco(vuPos(0),1,'#ff4040',3.4*u);
+      c.textAlign='center'; c.textBaseline='middle';
+      for(i=0;i<VU_DB.length;i++){
+        var d=VU_DB[i]; a=vuAng(vuPos(d)); var s=Math.sin(a), o=-Math.cos(a), gr=d===-20||d===-10||d===-5||d===0||d===3, r2=R+(gr?7:4)*u;
+        c.strokeStyle=d>=0?'#ff5a5a':'#7fe07f'; c.lineWidth=(gr?1.6:1)*u; c.beginPath(); c.moveTo(cx+s*R,cy+o*R); c.lineTo(cx+s*r2,cy+o*r2); c.stroke();
+        if(d===-2||d===-1||d===2||d===1) continue;
+        c.fillStyle=d>=0?'#ff7070':'#9fe89f'; c.font='bold '+(7.6*u).toFixed(1)+'px monospace'; c.fillText(d>0?'+'+d:String(Math.abs(d)),cx+s*(R+13*u),cy+o*(R+13*u));
+      }
+      c.fillStyle='#4fbf4f'; c.font='bold '+(13*u).toFixed(1)+'px sans-serif'; c.fillText('VU',cx,cy-R*0.55);
+      c.font=(7*u).toFixed(1)+'px monospace'; c.fillStyle='#3f8f3f'; c.textAlign='left'; c.fillText(nome,7*u,mh-8*u); c.textAlign='right'; c.fillText('PEAK',mw-14*u,mh-8*u);
+      V.fc[id]=cv; return cv;
+    }
+    function vuUm(c,x,y,mw,mh,k,ag,nome){
+      c.drawImage(vuFace(mw,mh,k,nome),x,y);
+      var u=mh/100, cx=x+mw/2, cy=y+mh*1.02, R=mh*0.74, a=vuAng(ag.p), s=Math.sin(a), o=-Math.cos(a);
+      c.save(); c.beginPath(); c.rect(x+2,y+2,mw-4,mh-4); c.clip(); c.lineCap='round';
+      c.beginPath(); c.moveTo(cx,cy); c.lineTo(cx+s*(R+5*u),cy+o*(R+5*u)); c.strokeStyle='rgba(190,255,170,.18)'; c.lineWidth=5*u; c.stroke(); c.strokeStyle='#eaffe4'; c.lineWidth=1.5*u; c.stroke();
+      c.beginPath(); c.arc(cx,cy,11*u,0,7); c.fillStyle='#0f2a0f'; c.fill(); c.strokeStyle='#2a6a2a'; c.lineWidth=u; c.stroke(); c.restore();
+      var lx=x+mw-8*u, ly=y+mh-8*u, on=ag.led>0; if(on){ c.beginPath(); c.arc(lx,ly,6.5*u,0,7); c.fillStyle='rgba(255,50,50,.3)'; c.fill(); }
+      c.beginPath(); c.arc(lx,ly,3*u,0,7); c.fillStyle=on?'#ff3c3c':'#3a1010'; c.fill();
+    }
+    V.vu=function(c,w,h,k,topo){
+      var agora=performance.now(), dt=Math.min(0.1,(agora-(V.vuU||agora))/1000), i, vivo=V.vuD&&agora-V.vuT<250; V.vuU=agora; topo=topo||0;
+      for(i=0;i<2;i++){
+        var g=V.ag[i], alvo=vivo?Math.min(1.06,V.vuD[i]*V.ganho/0.1995*vuPos(0)):0;   // 0,1995 = -14 dB
+        for(var q=0,np=Math.max(1,Math.ceil(dt/0.004)),e=dt/np;q<np;q++){ g.v+=(210*(alvo-g.p)-23.5*g.v)*e; g.p+=g.v*e; }
+        if(g.p<0){ g.p=0; g.v=0; } if(g.p>1.04){ g.p=1.04; g.v=0; }
+        g.led=vivo&&V.vuD[i+2]*V.ganho>=0.98?0.35:Math.max(0,g.led-dt);
+      }
+      c.fillStyle='#020702'; c.fillRect(0,0,w,h);
+      var info=V.info||{n:0}, L=[], cn=V.cn, vCn=cn&&info.n===cn.length&&agora-V.cnT<1500, o0=info.order&&info.order.length===info.n?info.order:null;
+      if(cn&&info.n===cn.length) for(i=0;i<info.n;i++){ var ch=o0?o0[i]:i; if(cn[ch].viu) L.push([ch,i]); }
+      var m=8*k, H=h-topo, fx=L.length&&H>190*k?Math.round(Math.min(H*0.34,170*k)):0, aw=w-2*m, ah=H-fx-2*m, lado=aw/ah>2.1, mw, mh;
+      if(lado){ mw=(aw-m)/2; mh=ah; } else { mw=aw; mh=(ah-m)/2; }
+      if(mw/mh>1.75) mw=mh*1.75; else if(mw/mh<1.45) mh=mw/1.45;
+      mw=Math.floor(mw); mh=Math.floor(mh); if(mw<20||mh<20) return;
+      var tw=lado?2*mw+m:mw, th=lado?mh:2*mh+m, x0=Math.round((w-tw)/2), y0=Math.round(topo+m+(ah-th)/2);
+      vuUm(c,x0,y0,mw,mh,k,V.ag[0],'L'); vuUm(c,lado?x0+mw+m:x0,lado?y0:y0+mh+m,mw,mh,k,V.ag[1],'R');
+      if(!fx) return;
+      // canais: colunas de luzes, na cor que o canal tem nas NOTAS; o tra\u00e7o em cima segura o pico
+      V.cnM=Math.max(0.05,V.cnM*(1-0.03*dt));
+      var n=L.length, cw=Math.min(aw/n,64*k), xs=(w-cw*n)/2, by=h-m-13*k, bh=fx-m-15*k, sg=Math.max(6,Math.min(20,Math.floor(bh/(5*k)))), sh=bh/sg;
+      c.font=Math.round(9*k)+'px monospace'; c.textBaseline='top';
+      for(i=0;i<n;i++){
+        var C=cn[L[i][0]], ou=ouvido(L[i][0]), al=vCn&&vivo&&ou?Math.pow(Math.min(1,C.a/V.cnM),0.6):0;
+        C.l=al>C.l?al:Math.max(al,C.l-1.6*dt); if(C.l>=C.h){ C.h=C.l; C.ht=agora; } else if(agora-C.ht>700) C.h=Math.max(C.l,C.h-0.9*dt);
+        var bx=xs+i*cw+cw*0.14, bw=cw*0.72, ac=Math.round(C.l*sg), hp=Math.round(C.h*sg)-1;
+        for(q=0;q<sg;q++){ c.fillStyle=q<ac?(q>=sg*0.88?'#ff4040':cor(L[i][1],0.95)):(q===hp&&hp>0?cor(L[i][1],2):'rgba(57,255,20,.07)'); c.fillRect(bx,by-(q+1)*sh+1,bw,Math.max(1,sh-1.5*k)); }
+        var nm=(info.names&&info.names[L[i][0]])||('Ch '+(L[i][0]+1)); c.fillStyle=ou?'#8fbf8f':'#e05050'; var mx=Math.floor((cw-2)/c.measureText('M').width); if(nm.length>mx) nm=nm.replace(/\s+/g,'').slice(0,Math.max(1,mx)); c.fillText(nm,xs+i*cw+(cw-c.measureText(nm).width)/2,by+4*k);
+      }
+    };
     return V;
   }
   var rgV=rgVisMake(), visModo='bars';
   rgV.legY=34;   // a legenda fica abaixo do bot\u00e3o REDUZIR da tela cheia
-  try{ var _vm0=localStorage.getItem('rgVisModo'); if(_vm0==='notes'||_vm0==='canais') visModo=_vm0; }catch(e){}
+  try{ var _vm0=localStorage.getItem('rgVisModo'); if(_vm0==='notes'||_vm0==='canais'||_vm0==='vu') visModo=_vm0; }catch(e){}
   // o modo vale na tela larga e, na coluna \u00fanica, s\u00f3 em tela cheia (OSCILOSC\u00d3PIOS \u00e9 s\u00f3 dela: na larga os canais t\u00eam a coluna deles)
   function visEf(){ return !expOpen||(!expLargo&&!visCheia)||(expLargo&&visModo==='canais')?'bars':visModo; }
   function visPede(){ var ef=visEf(); pb.setNotes(ef==='notes'); pb.setSpec(ef==='notes'); }
@@ -4137,7 +4208,7 @@ body.mini #rexp{display:none!important}
     var bx=g('rvis-modos'); if(!bx) return;
     function pinta(){
       bx.querySelectorAll('button').forEach(function(b){ var m=b.getAttribute('data-m'); b.classList.toggle('on',m===visModo);
-        b.textContent=m==='bars'?rgT('BARRAS','BARS'):(m==='canais'?rgT('OSCILOSC\u00d3PIOS','OSCILLOSCOPES'):rgT('NOTAS','NOTES')); });
+        b.textContent=m==='bars'?rgT('BARRAS','BARS'):(m==='canais'?rgT('OSCILOSC\u00d3PIOS','OSCILLOSCOPES'):m==='vu'?'VU':rgT('NOTAS','NOTES')); });
     }
     pinta(); rgI18n.on(pinta);
     bx.addEventListener('click',function(e){
@@ -4188,6 +4259,7 @@ body.mini #rexp{display:none!important}
       }
       // notas: redesenha a cada quadro da tela (as notas descem lisas entre um pacote e outro do player)
       if(ef==='notes'&&!scCheia&&fe&&fe.width>0){ rgV.mask=voiceMask; rgV.solo=soloSet; rgV.notas(fe.getContext('2d'),fe.width,fe.height,esc,rgT('notas do som misturado (este formato ainda n\u00e3o separa os canais)','notes from the mixed sound (this format does not split channels yet)')); }
+      if(ef==='vu'&&!scCheia&&fe&&fe.width>0){ rgV.mask=voiceMask; rgV.solo=soloSet; rgV.ganho=pb.agc.factor(); rgV.vu(fe.getContext('2d'),fe.width,fe.height,esc,expLargo?26*esc:0); }
       var md=g('rvis-modos'); if(md&&fe){ var tp=(fe.offsetTop+6)+'px'; if(md.style.top!==tp) md.style.top=tp; }
       if((expLargo&&!scMin)||scCanais()) drawScopes(esc);
     }
@@ -4252,7 +4324,7 @@ body.mini #rexp{display:none!important}
     cv.style.cursor='pointer';
     cv.title=rgT('Clique: calar/soltar o canal \u00b7 bot\u00e3o direito ou Shift+clique: solo','Click: mute/unmute the channel \u00b7 right-click or Shift+click: solo');
   })();
-  pb.on('scopedata',function(d){ scData=d; });
+  pb.on('scopedata',function(d){ scData=d; if(visEf()==='vu') rgV.scope(d); });
   pb.on('track',function(){ scInfo={n:0,names:[],chips:[],why:''}; scData=null; scPico=[]; scAtivos=null; scVivo=[]; });
   // quantas colunas: a que deixa cada quadro maior, com propor\u00e7\u00e3o perto de 2:1
   function scGrade(n,W,H){
