@@ -112,6 +112,9 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - Som nativo (C/C++) para VGM, NSF, SPC, GBS, HES, AY, SID, MOD/XM/S3M/IT, MDX, V2M e MIDI.
 - Abrir música com duplo clique.
 - Atualização automática pelo GitHub Releases (chaves cadastradas).
+  Cada build sai como 0.1.<número>; `programa/publicar-versao.py` monta o latest.json; novidades em `programa/novidades.txt`
+  (mudar antes de cada build). Teste real no Windows: Actions → Testar instalador (0.1.0 → 0.1.61 passou em 23/12).
+- Saída de áudio: na padrão, o programa segue a troca caixa de som ↔ fone do Windows/Mac (falta o Luciano confirmar no PC dele).
 - APK assinado.
 - Android: interface do celular, abaixo das barras do sistema; aviso "Tocando" para tocar com a tela apagada; a saída de som se reabre sozinha.
 - Conversor MP3/FLAC etc. funcionando sem internet. Os downloads vão para Downloads/Chiptune Player.
