@@ -943,8 +943,19 @@
       return key;
     };
     A.medindoOn=function(){ if(!A.medindo){ A.medindo=true; onGain(); } };
-    A.medido=function(ch,db){
-      A.medindo=false;
+    // parcial: estimativa do come\u00e7o da m\u00fasica (n\u00e3o guarda); depois: a medida completa chegou com a m\u00fasica tocando (acerta aos poucos)
+    var rampa=null;
+    A.medido=function(ch,db,parcial,depois){
+      A.medindo=false; clearInterval(rampa);
+      if(db!=null&&isFinite(db)&&(parcial||depois)){
+        if(!parcial) psSet(ch,db);
+        if(ch===key){
+          A.fixed=true; want=db; dirty=false;
+          if(!depois||!A.on) A.db=A.on?db:0;
+          else rampa=setInterval(function(){ if(ch!==key||!A.on){ clearInterval(rampa); return; } var d=want-A.db; if(Math.abs(d)<0.13){ A.db=want; clearInterval(rampa); } else A.db+=d>0?0.12:-0.12; onGain(); },60);
+        }
+        onGain(); return;
+      }
       if(db!=null&&isFinite(db)){ psSet(ch,db); if(ch===key){ A.fixed=true; want=db; A.db=A.on?db:0; dirty=false; } }
       onGain();
     };
@@ -1927,10 +1938,10 @@
     };
     return V;
   }
-    var CT_PLAYER_VERSAO=39;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+    var CT_PLAYER_VERSAO=40;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
     var ctV=rgVisMake(), ctVfSub='bars';
     try{var _sv=localStorage.getItem('rgVisModo');if(_sv==='notes'||_sv==='vu')ctVfSub=_sv;}catch(e){}
-    var ctVf={on:false,modo:'osc',info:{n:0},dados:null,ativos:null,vivo:[],pico:[],vis:null,ult:null};
+    var ctVf={on:false,modo:'osc',info:{n:0},dados:null,cel:{},vivo:[],pico:[],vis:null,ult:null};
     try{if(localStorage.getItem('rgVfModo')==='fft')ctVf.modo='fft';}catch(e){}
     function ctVfPede(){return ctVf.on&&(ctVf.modo==='osc'||ctVfSub==='vu');}
     function ctVfManda(){var f=cg('ct-iframe');if(f&&f.contentWindow&&ctNewReady){var fr=ctVf.on&&ctVf.modo==='fft';f.contentWindow.postMessage({type:'scopes',on:ctVfPede()},'*');f.contentWindow.postMessage({type:'notes',on:fr&&ctVfSub==='notes'},'*');f.contentWindow.postMessage({type:'spec',on:fr&&ctVfSub==='notes'},'*');}}
@@ -1994,11 +2005,12 @@
     window.addEventListener('message',function(e){
       var d=e.data,f=cg('ct-iframe');if(!d||typeof d!=='object'||!f||e.source!==f.contentWindow)return;
       if(d.type==='notedata'){ctV.notedata(d);return;}
-      if(d.type==='scopeinfo'){ctV.reset(d);ctVf.info=d;ctVf.dados=null;ctVf.ativos=null;ctVf.vivo=[];ctVf.pico=[];ctVf.ult=null;}
-      else if(d.type==='scopedata'){ctVf.dados=d;ctV.scope(d);}
-      else if(d.type==='scopeactive'){if(d.active&&d.active.length===(ctVf.info.n|0))ctVf.ativos=d.active;}
-      else if(d.type==='loaded'){ctVf.info={n:0};ctVf.dados=null;ctVf.ativos=null;}
+      if(d.type==='scopeinfo'){ctV.reset(d);ctVf.info=d;ctVf.dados=null;ctVf.cel={};ctVf.vivo=[];ctVf.pico=[];ctVf.ult=null;}
+      else if(d.type==='scopedata'){ctVf.dados=d;ctVfAcende(d);ctV.scope(d);}
+      else if(d.type==='loaded'){ctVf.info={n:0};ctVf.dados=null;ctVf.vivo=[];ctVf.cel={};}
     });
+    // cada canal entra na tela na hora em que toca pela primeira vez (e fica); canal que nunca toca n\u00e3o aparece
+    function ctVfAcende(d){if(d.n!==(ctVf.info.n|0))return;for(var i=0;i<d.n;i++){if(ctVf.vivo[i])continue;var mn=9,mx=-9;for(var o=i*d.w,f=o+d.w;o<f;o++){var v=d.data[o];if(v<mn)mn=v;if(v>mx)mx=v;}if(mx-mn>0.003)ctVf.vivo[i]=true;}}
     function ctVfVis(d){ctVf.vis=d;ctV.vis(d);}
     function ctVfGrade(n,W,H){var best=1,sc=-1;for(var c=1;c<=n;c++){var r=Math.ceil(n/c),s2=Math.min(W/c/2,H/r);if(s2>sc){sc=s2;best=c;}}return {c:best,r:Math.ceil(n/best)};}
     function ctVfDesenha(){
@@ -2036,18 +2048,28 @@
         return;
       }
       var dd=ctVf.dados&&ctVf.dados.n===nTot?ctVf.dados:null;
-      if(dd===ctVf.ult&&!mud)return;ctVf.ult=dd;
+      if(dd===ctVf.ult&&!mud&&!ctVf.anda)return;ctVf.ult=dd;
       var ord=[],o0=info.order;for(var q=0;q<nTot;q++)ord.push(o0&&o0.length===nTot?o0[q]:q);
-      if(ctVf.ativos){var fl=ord.filter(function(i2){return ctVf.ativos[i2]||ctVf.vivo[i2];});if(fl.length)ord=fl;}
+      ord=ord.filter(function(i2){return ctVf.vivo[i2];});
       ctVf.visiveis=ord;var n=ord.length;
       if(tit){var tt=rgT('OSCILOSC\u00d3PIOS \u00b7 '+n+(n<nTot?' DE '+nTot:'')+' CANAIS','OSCILLOSCOPES \u00b7 '+n+(n<nTot?' OF '+nTot:'')+' CHANNELS');if(tit.textContent!==tt)tit.textContent=tt;}
       c.fillStyle='#020602';c.fillRect(0,0,W,H);
       var g3=ctVfGrade(n,W,H),cw=W/g3.c,ch=H/g3.r,w=dd?dd.w:0,pA=new Path2D(),pQ=new Path2D(),pM=new Path2D(),rot=[];
+      // onde fica cada quadro: quando entra um canal novo, os outros deslizam at\u00e9 o lugar novo
+      var cels=[];ctVf.anda=false;
+      for(var qq=0;qq<n;qq++){
+        var ax=(qq%g3.c)/g3.c,ay=Math.floor(qq/g3.c)/g3.r,aw=1/g3.c,ah=1/g3.r,ce=ctVf.cel[ord[qq]];
+        if(!ce)ce=ctVf.cel[ord[qq]]=n===1?{x:ax,y:ay,w:aw,h:ah}:{x:ax+aw*0.3,y:ay+ah*0.3,w:aw*0.4,h:ah*0.4};
+        var dx=ax-ce.x,dy=ay-ce.y,dw=aw-ce.w,dh=ah-ce.h;
+        if(Math.abs(dx)+Math.abs(dy)+Math.abs(dw)+Math.abs(dh)>0.004){ce.x+=dx*0.3;ce.y+=dy*0.3;ce.w+=dw*0.3;ce.h+=dh*0.3;ctVf.anda=true;}
+        else{ce.x=ax;ce.y=ay;ce.w=aw;ce.h=ah;}
+        cels.push([ce.x*W,ce.y*H,ce.w*W,ce.h*H]);
+      }
       c.strokeStyle='#0d1e0d';c.lineWidth=1;c.beginPath();
-      for(var jj=0;jj<n;jj++){var x0=(jj%g3.c)*cw,y0=Math.floor(jj/g3.c)*ch;c.rect(Math.round(x0)+.5,Math.round(y0)+.5,Math.round(cw)-1,Math.round(ch)-1);c.moveTo(x0+3,Math.round(y0+ch/2)+.5);c.lineTo(x0+cw-3,Math.round(y0+ch/2)+.5);}
+      for(var jj=0;jj<n;jj++){var x0=cels[jj][0],y0=cels[jj][1];cw=cels[jj][2];ch=cels[jj][3];c.rect(Math.round(x0)+.5,Math.round(y0)+.5,Math.round(cw)-1,Math.round(ch)-1);c.moveTo(x0+3,Math.round(y0+ch/2)+.5);c.lineTo(x0+cw-3,Math.round(y0+ch/2)+.5);}
       c.stroke();
       for(var j2=0;j2<n;j2++){
-        var i3=ord[j2],x1=(j2%g3.c)*cw,y1=Math.floor(j2/g3.c)*ch,mid=y1+ch/2,ativo=false,mudo=_ctVoiceMask&&_ctVoiceMask[i3]===false;
+        var i3=ord[j2],x1=cels[j2][0],y1=cels[j2][1],mid=(cw=cels[j2][2],ch=cels[j2][3],y1+ch/2),ativo=false,mudo=_ctVoiceMask&&_ctVoiceMask[i3]===false;
         if(dd){
           var b=i3*w,pk=0,dt=dd.data;for(var m=0;m<w;m++){var z=dt[b+m];if(z<0)z=-z;if(z>pk)pk=z;}
           var pp=Math.max(pk,(ctVf.pico[i3]||0)*0.96);ctVf.pico[i3]=pp;ativo=pk>0.0015;if(ativo)ctVf.vivo[i3]=true;
@@ -2217,7 +2239,7 @@
         case 'error':rgDbgLog('ERRO do player: '+d.msg);if(d.known==='opl4')cg('ct-track').textContent=rgT('\u26a0 OPL4 (YMF278B): este chip precisa dos sons da Yamaha, que t\u00eam direitos autorais e n\u00e3o podem ser distribu\u00eddos \u2014 pulando...','\u26a0 OPL4 (YMF278B): this chip needs Yamaha\u0027s sound ROM, which is copyrighted and can\u0027t be distributed \u2014 skipping...');setTimeout(function(){ctDoNav(1);},d.known?4000:1500);return [];
         case 'visdata':if(ctAgc)ctAgc.frame(d.osc||[]);return [d];
         case 'medindo':if(ctAgc)ctAgc.medindoOn();return [];   // an\u00e1lise pr\u00e9via do volume
-        case 'medido':if(ctAgc)ctAgc.medido(d.chave,d.db);return [];
+        case 'medido':if(ctAgc)ctAgc.medido(d.chave,d.db,d.parcial,d.depois);return [];
         default:return [d];
       }
     }

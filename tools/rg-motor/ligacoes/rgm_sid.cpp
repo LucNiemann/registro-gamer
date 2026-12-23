@@ -50,6 +50,21 @@ static bool restart(unsigned int song) {
 #else
 #define RG_POR_THREAD thread_local
 #endif
+#ifndef __EMSCRIPTEN__
+#include <thread>
+#include <vector>
+#endif
+// cópias do osciloscópio: são independentes. No programa, uma linha de execução para cada; no site, uma depois da outra
+template <class F> static void cadaVoz(int n, F f) {
+#ifndef __EMSCRIPTEN__
+  std::vector<std::thread> t;
+  for (int i = 1; i < n; i++) t.emplace_back(f, i);
+  if (n > 0) f(0);
+  for (auto& x : t) x.join();
+#else
+  for (int i = 0; i < n; i++) f(i);
+#endif
+}
 extern RG_POR_THREAD int rg_sid_avanco;
 extern RG_POR_THREAD unsigned long rg_sid_mudancas;
 
@@ -287,27 +302,38 @@ EMSCRIPTEN_KEEPALIVE int rgm_sid_scope_open(const unsigned char* data, unsigned 
 }
 EMSCRIPTEN_KEEPALIVE int rgm_sid_scope_render(unsigned int frames) {
   if (scOutLen < scN * frames) { free(scOut); scOut = (float*)malloc(scN * frames * 4); scOutLen = scN * frames; }
-  if (scBufLen < frames) { free(scBuf); scBuf = (short*)malloc(frames * 4); scBufLen = frames; }
-  for (int i = 0; i < scN; i++) {
-    float* o = scOut + i * frames;
-    unsigned int got = sc[i].e->play(scBuf, frames * 2) / 2;
-    for (unsigned int k = 0; k < got; k++) o[k] = (scBuf[k * 2] + scBuf[k * 2 + 1]) / 65536.0f;
+  if (scBufLen < frames * 9) { free(scBuf); scBuf = (short*)malloc(frames * 4 * 9); scBufLen = frames * 9; }
+  cadaVoz(scN, [frames](int i) {
+    float* o = scOut + i * frames; short* bf = scBuf + i * frames * 2;
+    unsigned int got = sc[i].e->play(bf, frames * 2) / 2;
+    for (unsigned int k = 0; k < got; k++) o[k] = (bf[k * 2] + bf[k * 2 + 1]) / 65536.0f;
     for (unsigned int k = got; k < frames; k++) o[k] = 0;
-  }
+  });
   return scN;
 }
 EMSCRIPTEN_KEEPALIVE float* rgm_sid_scope_out(void) { return scOut; }
 EMSCRIPTEN_KEEPALIVE void rgm_sid_scope_set_speed(int pct) { for (int i = 0; i < scN; i++) sc[i].e->fastForward(pct < 100 ? 100 : pct); }
 // avança sem som até `frames` quadros (na taxa de saída) — o SID não pula direto
 EMSCRIPTEN_KEEPALIVE void rgm_sid_scope_skip(unsigned int frames) {
-  const unsigned int CH = 8192;
-  if (scBufLen < CH) { free(scBuf); scBuf = (short*)malloc(CH * 4); scBufLen = CH; }
-  for (int i = 0; i < scN; i++) {
-    unsigned int left = frames / 32 + 1;
+  // a mesma conta do rgm_sid_skip_to_ms (o SID não é emulado ciclo a ciclo): cai no mesmo ponto do player principal
+  const unsigned int CH = 2048;
+  const double sr = rate, ms = frames * 1000.0 / sr;
+  cadaVoz(scN, [=](int i) {
+    short bf[CH * 2];
+    rg_sid_avanco = 1;
     sc[i].e->fastForward(3200);
-    while (left > 0) { unsigned int n = left < CH ? left : CH; unsigned int got = sc[i].e->play(scBuf, n * 2) / 2; if (!got) break; left -= got < left ? got : left; }
+    const double base = (double)sc[i].e->timeMs();
+    for (int guarda = 0; guarda < 400000; guarda++) {
+      const double falta = ms - ((double)sc[i].e->timeMs() - base);
+      if (falta <= 0) break;
+      unsigned int n = (unsigned int)(falta * sr / 1000.0 / 32.0);
+      if (n > CH) n = CH;
+      if (n < 64) n = 64;
+      if (!sc[i].e->play(bf, n * 2)) break;
+    }
     sc[i].e->fastForward(speedPct);
-  }
+    rg_sid_avanco = 0;
+  });
 }
 
 }

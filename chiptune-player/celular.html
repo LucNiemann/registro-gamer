@@ -683,8 +683,19 @@ body.mini #rexp{display:none!important}
       return key;
     };
     A.medindoOn=function(){ if(!A.medindo){ A.medindo=true; onGain(); } };
-    A.medido=function(ch,db){
-      A.medindo=false;
+    // parcial: estimativa do come\u00e7o da m\u00fasica (n\u00e3o guarda); depois: a medida completa chegou com a m\u00fasica tocando (acerta aos poucos)
+    var rampa=null;
+    A.medido=function(ch,db,parcial,depois){
+      A.medindo=false; clearInterval(rampa);
+      if(db!=null&&isFinite(db)&&(parcial||depois)){
+        if(!parcial) psSet(ch,db);
+        if(ch===key){
+          A.fixed=true; want=db; dirty=false;
+          if(!depois||!A.on) A.db=A.on?db:0;
+          else rampa=setInterval(function(){ if(ch!==key||!A.on){ clearInterval(rampa); return; } var d=want-A.db; if(Math.abs(d)<0.13){ A.db=want; clearInterval(rampa); } else A.db+=d>0?0.12:-0.12; onGain(); },60);
+        }
+        onGain(); return;
+      }
       if(db!=null&&isFinite(db)){ psSet(ch,db); if(ch===key){ A.fixed=true; want=db; A.db=A.on?db:0; dirty=false; } }
       onGain();
     };
@@ -815,7 +826,7 @@ body.mini #rexp{display:none!important}
         case 'duration': durMs=d.durMs||0; emit('position',{posMs:posMs,durMs:durMs}); break;
         case 'visdata': agc.frame(d.osc||[]); emit('vis',d); break;
         case 'medindo': loadSentAt=Date.now(); lastAdvance=Date.now(); agc.medindoOn(); break;   // an\u00e1lise pr\u00e9via do volume (n\u00e3o travou)
-        case 'medido': agc.medido(d.chave,d.db); break;
+        case 'medido': agc.medido(d.chave,d.db,d.parcial,d.depois); break;
         case 'scopeinfo': emit('scopeinfo',d); break;
         case 'sinks': sinkEspera.splice(0).forEach(function(f){ f(d); }); break;
         case 'scopedata': emit('scopedata',d); break;
@@ -1929,7 +1940,7 @@ body.mini #rexp{display:none!important}
   var expTC=g('rexp-tc'), expTD=g('rexp-td'), expFill=g('rexp-fill'), expThumb=g('rexp-thumb'), expBar=g('rexp-bar');
   var expPP=g('rexp-pp'), expLV=g('rexp-lv'), expLD=g('rexp-ld');
 
-  var RG_PLAYER_VERSAO=36;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+  var RG_PLAYER_VERSAO=37;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
   var pb=RGPlayback({
     playerBase:PLAYER, rawBase:RAW, iframe:elIF, version:RG_PLAYER_VERSAO,
     silenceUrl:'https://lucniemann.github.io/registro-gamer/silence.mp3',
@@ -3615,6 +3626,7 @@ body.mini #rexp{display:none!important}
         if(opc.discord) x.push({t:rgT('\ud83c\udfae Mostrar no Discord','\ud83c\udfae Show on Discord'),on:discordOn,f:function(){ discordOn=!discordOn; lsS('rgDiscord',discordOn); discordAtualiza(true); }});
         x.push({t:rgT('\ud83d\udcc1 Pastas da biblioteca\u2026','\ud83d\udcc1 Library folders\u2026'),f:function(){ bibliotecaJanela(document.querySelector('.rmais-btn')); }});
         x.push({t:rgT('\u2328 Atalhos globais\u2026','\u2328 Global shortcuts\u2026'),f:function(){ atgJanela(document.querySelector('.rmais-btn')); }});
+        x.push({t:rgT('\u2b73 Procurar atualiza\u00e7\u00e3o','\u2b73 Check for updates'),f:function(){ RGX.toast(rgT('Procurando atualiza\u00e7\u00e3o\u2026','Checking for updates\u2026')); inv('atualizar'); }});
       }
       if(LOJA){   // exigidos na Play Store: pol\u00edtica de privacidade e os cr\u00e9ditos das bibliotecas dentro do programa
         x.push({t:rgT('\ud83d\udd12 Privacidade','\ud83d\udd12 Privacy'),f:function(){ lojaPagina('privacidade.html'); }});
@@ -4320,9 +4332,17 @@ body.mini #rexp{display:none!important}
   // O player manda, ~30 vezes por segundo, a janela de cada canal que est\u00e1 saindo na caixa de som agora
   // (scopedata). Cada canal tem a sua escala autom\u00e1tica: canal baixinho aparece do mesmo tamanho dos outros.
   var scMode='ch', scInfo={n:0,names:[],chips:[],why:''}, scData=null, scPico=[];
-  // canais que tocam na m\u00fasica (o player passa a m\u00fasica inteira num Worker \u00e0 parte e vai avisando);
-  // os que nunca tocam n\u00e3o aparecem. scVivo: o que acendeu tocando (garante que nenhum canal que toca suma)
-  var scAtivos=null, scVivo=[];
+  // scVivo: os canais que j\u00e1 soaram. Cada canal entra na tela na hora em que toca pela primeira vez (e fica);
+  // canal que nunca toca n\u00e3o aparece. scCel: onde est\u00e1 o quadro de cada canal (desliza quando entra um novo)
+  var scVivo=[], scCel={};
+  function scAcende(d){
+    if(!d||d.n!==(scInfo.n|0)) return;
+    for(var i=0;i<d.n;i++){
+      if(scVivo[i]) continue;
+      var mn=9, mx=-9; for(var o=i*d.w, f=o+d.w;o<f;o++){ var v=d.data[o]; if(v<mn) mn=v; if(v>mx) mx=v; }
+      if(mx-mn>0.003) scVivo[i]=true;
+    }
+  }
   try{ if(localStorage.getItem('rgScopeModo')==='mix') scMode='mix'; }catch(e){}
   (function(){
     var bx=g('rsc-modes'); if(!bx) return;
@@ -4335,7 +4355,7 @@ body.mini #rexp{display:none!important}
       scPede();
     });
   })();
-  pb.on('scopeinfo',function(d){ scInfo=d||{n:0}; scData=null; scPico=[]; scAtivos=null; scVivo=[]; });
+  pb.on('scopeinfo',function(d){ scInfo=d||{n:0}; scData=null; scPico=[]; scVivo=[]; scCel={}; });
   // tela cheia dos oscilosc\u00f3pios: o painel cobre a tela (e, se o navegador deixar, a tela do aparelho tamb\u00e9m); Esc ou o bot\u00e3o reduzem
   var scCheia=false;
   var SVG_AMPLIA='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="10,1 15,1 15,6"/><polyline points="6,15 1,15 1,10"/><line x1="15" y1="1" x2="9" y2="7"/><line x1="1" y1="15" x2="7" y2="9"/></svg>';
@@ -4354,7 +4374,6 @@ body.mini #rexp{display:none!important}
   if(g('rsc-full')) g('rsc-full').addEventListener('click',function(){ scTelaCheia(!scCheia); });
   document.addEventListener('fullscreenchange',function(){ if(!document.fullscreenElement&&scCheia) scTelaCheia(false); });
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&scCheia){ e.preventDefault(); scTelaCheia(false); } });
-  pb.on('scopeactive',function(d){ if(d&&d.active&&d.active.length===(scInfo.n|0)) scAtivos=d.active; });
   // clique num quadro: cala ou solta o canal; com o bot\u00e3o direito (ou Shift): solo
   (function(){
     var cv=g('rsc-cv'); if(!cv) return;
@@ -4375,8 +4394,8 @@ body.mini #rexp{display:none!important}
     cv.style.cursor='pointer';
     cv.title=rgT('Clique: calar/soltar o canal \u00b7 bot\u00e3o direito ou Shift+clique: solo','Click: mute/unmute the channel \u00b7 right-click or Shift+click: solo');
   })();
-  pb.on('scopedata',function(d){ scData=d; if(visEf()==='vu') rgV.scope(d); });
-  pb.on('track',function(){ scInfo={n:0,names:[],chips:[],why:''}; scData=null; scPico=[]; scAtivos=null; scVivo=[]; });
+  pb.on('scopedata',function(d){ scData=d; scAcende(d); if(visEf()==='vu') rgV.scope(d); });
+  pb.on('track',function(){ scInfo={n:0,names:[],chips:[],why:''}; scData=null; scPico=[]; scVivo=[]; scCel={}; });
   // quantas colunas: a que deixa cada quadro maior, com propor\u00e7\u00e3o perto de 2:1
   function scGrade(n,W,H){
     var best=1,score=-1;
@@ -4385,11 +4404,10 @@ body.mini #rexp{display:none!important}
   }
   // ordem dos quadros: a dos grupos do player (FM/PCM primeiro, PSG por \u00faltimo); j = posi\u00e7\u00e3o, devolve o canal
   function scOrdem(){ var n=scInfo.n|0, o=scInfo.order, a=[]; for(var j=0;j<n;j++) a.push(o&&o.length===n?o[j]:j); return a; }
-  // os quadros que aparecem: s\u00f3 os canais que tocam (enquanto a an\u00e1lise n\u00e3o achou nenhum, todos)
+  // os quadros que aparecem: s\u00f3 os canais que j\u00e1 tocaram
   var _scVis=[];
   function scVisiveis(){
-    var t=scOrdem();
-    if(scAtivos){ var f=t.filter(function(i){ return scAtivos[i]||scVivo[i]; }); if(f.length) t=f; }
+    var t=scOrdem().filter(function(i){ return scVivo[i]; });
     _scVis=t; return t;
   }
   function scCanal(j){ return _scVis.length?_scVis[j]:j; }
@@ -4398,10 +4416,9 @@ body.mini #rexp{display:none!important}
     var antes=j>0?(scInfo.chips&&scInfo.chips[scCanal(j-1)]):null;
     return chip&&(j===0||antes!==chip)?chip+' \u00b7 '+nm:nm;
   }
-  // Desenho leve: s\u00f3 redesenha quando chega janela nova (~30 por segundo), a grade fica pronta numa imagem
-  // \u00e0 parte, e todas as ondas v\u00e3o num caminho s\u00f3, tra\u00e7ado duas vezes (brilho largo e fino + linha) em vez
+  // Desenho leve: s\u00f3 redesenha quando chega janela nova ou um quadro est\u00e1 deslizando, e todas as ondas v\u00e3o num caminho s\u00f3, tra\u00e7ado duas vezes (brilho largo e fino + linha) em vez
   // de sombra (a sombra do canvas \u00e9 o que mais pesa). A fra\u00e7\u00e3o de amostra do gatilho deixa a onda parada.
-  var _scUlt=null, _scGrade=null, _scGradeK='', _scMed={};
+  var _scUlt=null, _scMed={};
   function scMedir(c,t){ var m=_scMed[t]; if(m===undefined){ m=_scMed[t]=c.measureText(t).width; } return m; }
   function drawScopes(esc){
     var cv=g('rsc-cv'); if(!cv||!cv.offsetWidth) return;
@@ -4424,26 +4441,27 @@ body.mini #rexp{display:none!important}
     }
     var dados=scData&&scData.n===nTot?scData:null;
     var estado=n+'|'+vis.join(',')+'|'+voiceMask.join('')+'|'+Object.keys(soloSet).join(',');
-    if(dados===_scUlt&&!mudou&&estado===drawScopes._e) return;          // nada novo: n\u00e3o redesenha
+    if(dados===_scUlt&&!mudou&&estado===drawScopes._e&&!drawScopes._anda) return;          // nada novo: n\u00e3o redesenha
     _scUlt=dados; drawScopes._e=estado;
     var gr=scGrade(n,W,H), cw=W/gr.c, chh=H/gr.r, w=dados?dados.w:0;
-    // grade (fundo, molduras e linha do meio) pronta numa imagem: s\u00f3 refaz se mudar o tamanho ou os canais
-    var gk=W+'x'+H+'|'+n+'|'+gr.c;
-    if(gk!==_scGradeK){
-      _scGradeK=gk; _scGrade=document.createElement('canvas'); _scGrade.width=W; _scGrade.height=H;
-      var gc=_scGrade.getContext('2d'); gc.fillStyle='#020602'; gc.fillRect(0,0,W,H);
-      gc.strokeStyle='#0d1e0d'; gc.lineWidth=1; gc.beginPath();
-      for(var q=0;q<n;q++){
-        var qx=(q%gr.c)*cw, qy=Math.floor(q/gr.c)*chh, qm=Math.round(qy+chh/2)+.5;
-        gc.rect(Math.round(qx)+.5,Math.round(qy)+.5,Math.round(cw)-1,Math.round(chh)-1);
-        gc.moveTo(qx+4,qm); gc.lineTo(qx+cw-4,qm);
-      }
-      gc.stroke();
+    // onde fica cada quadro: quando entra um canal novo, os outros deslizam at\u00e9 o lugar novo (r\u00e1pido)
+    var cels=[], anda=false;
+    for(var q=0;q<n;q++){
+      var qi=scCanal(q), ax=(q%gr.c)*cw/W, ay=Math.floor(q/gr.c)*chh/H, aw=1/gr.c, ah=1/gr.r, ce=scCel[qi];
+      if(!ce) ce=scCel[qi]=n===1?{x:ax,y:ay,w:aw,h:ah}:{x:ax+aw*0.3,y:ay+ah*0.3,w:aw*0.4,h:ah*0.4};
+      var dx=ax-ce.x, dy=ay-ce.y, dw=aw-ce.w, dh=ah-ce.h;
+      if(Math.abs(dx)+Math.abs(dy)+Math.abs(dw)+Math.abs(dh)>0.004){ ce.x+=dx*0.3; ce.y+=dy*0.3; ce.w+=dw*0.3; ce.h+=dh*0.3; anda=true; }
+      else { ce.x=ax; ce.y=ay; ce.w=aw; ce.h=ah; }
+      cels.push([ce.x*W,ce.y*H,ce.w*W,ce.h*H]);
     }
-    c.drawImage(_scGrade,0,0);
+    drawScopes._anda=anda;
+    c.fillStyle='#020602'; c.fillRect(0,0,W,H);
+    c.strokeStyle='#0d1e0d'; c.lineWidth=1; c.beginPath();
+    cels.forEach(function(r){ var qm=Math.round(r[1]+r[3]/2)+.5; c.rect(Math.round(r[0])+.5,Math.round(r[1])+.5,Math.round(r[2])-1,Math.round(r[3])-1); c.moveTo(r[0]+4,qm); c.lineTo(r[0]+r[2]-4,qm); });
+    c.stroke();
     var pAtivo=new Path2D(), pQuieto=new Path2D(), pMudo=new Path2D(), temA=false, temQ=false, temM=false, rot=[];
     for(var jj=0;jj<n;jj++){
-      var i=scCanal(jj), x0=(jj%gr.c)*cw, y0=Math.floor(jj/gr.c)*chh, mid=y0+chh/2, ativo=false;
+      var i=scCanal(jj), rc=cels[jj], x0=rc[0], y0=rc[1], cw=rc[2], chh=rc[3], mid=y0+chh/2, ativo=false;
       var mudo=voiceMask.length>i&&voiceMask[i]===false, so=!!soloSet[i];
       if(dados){
         var o=i*w, pico=0, d=dados.data;

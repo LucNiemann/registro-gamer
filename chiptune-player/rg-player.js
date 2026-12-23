@@ -30,7 +30,7 @@
  *   eq {on, pre, bands: [[Hz, dB, Q], ...]}   (equalizador)
  * Respostas (player → gadget):
  *   ready   loaded {...}   position {posMs, durMs}   visdata {osc, fft}
- *   scopeinfo {n, names}   scopedata {n, w, data}   scopeactive {active, done}   (osciloscópio de cada canal, ver rg-scope-worker.js)
+ *   scopeinfo {n, names}   scopedata {n, w, data}   (osciloscópio de cada canal, ver rg-scope-worker.js)
  *   notedata {n, h0, k, now, hopMs, nt, pf, ns, lv}   (notas de cada canal, para o piano em pé: ver notas abaixo)
  *   visdata também leva keys (as 88 teclas, para as notas do som misturado) e spec com spec {on}
  *   ended   error {msg}   ms-action {action}
@@ -256,8 +256,10 @@
   }
   function startVis() {
     if (visTimer) return;
+    var vez = 0;
     visTimer = setInterval(function () {
-      if (cur && cur.engine.kind === 'native') { nativoVis(); return; }
+      if (cur && cur.engine.kind === 'native') { if (RGNativo.pc) quadroNativo(!(vez++ & 1)); else if (!(vez++ & 1)) nativoVis(); return; }
+      if (vez++ & 1) return;
       if (!analyser || !ctx || ctx.state !== 'running' || document.hidden) return;
       if (!oscBuf) { oscBuf = new Uint8Array(analyser.fftSize); fftBuf = new Float32Array(analyser.frequencyBinCount); }
       analyser.getByteTimeDomainData(oscBuf);
@@ -271,7 +273,37 @@
       send(vd, tr.length ? tr : undefined);
       scopeSend();
       notesSend();
-    }, 33);
+    }, 16);
+  }
+
+  // programa de PC: um pedido por quadro traz tudo do mesmo instante do som. Os canais vão a ~60 por segundo; o
+  // espectro, o VU e as notas, um sim, um não (cheio)
+  function quadroNativo(cheio) {
+    if (nativoVisOcupado || document.hidden || !self.RGNativo) return;
+    var ch = scope.on && scope.nativo && !notes.on, quer = scope.on && scope.nativo;
+    if (!cheio && !ch) return;
+    nativoVisOcupado = true;
+    var t = cur, id = scope.id;
+    RGNativo.quadro(!cheio ? 0 : spec.on ? 8192 : 2048, quer).then(function (q) {
+      nativoVisOcupado = false;
+      if (t !== cur) return;
+      if (cheio) {
+        var x = q.x, n = x.length, x2 = x.subarray(n - 2048), osc = new Uint8Array(256), fft = new Float32Array(128);
+        for (var i = 0; i < 256; i++) osc[i] = Math.max(0, Math.min(255, Math.round(128 + x2[i * 8] * 128)));
+        var f = RGNativo.espectro(x2, 0.8);
+        for (var j = 0; j < 128; j++) fft[j] = f[Math.floor(j * f.length / 128)];
+        var vd = { type: 'visdata', osc: osc, fft: fft, vu: q.vu }, tr = [];
+        if (spec.on && n >= 8192) specNativo(vd, tr, RGNativo.espectro(x, 0.5));
+        send(vd, tr.length ? tr : undefined);
+        if (notes.on) { nativoScopes(); notesSend(); }
+      }
+      if (quer && scope.nativo && id === scope.id) {
+        if (q.n > 0) {
+          if (scope.nNat !== q.n) { scope.nNat = q.n; scopeInfo(q.n); }
+          send({ type: 'scopedata', n: q.n, w: q.w, data: q.data, frac: q.frac }, [q.data.buffer, q.frac.buffer]);
+        } else if (q.n === 0 && scope.nNat !== 0) { scope.nNat = 0; scopeInfo(0, 'erro'); }
+      }
+    }, function () { nativoVisOcupado = false; });
   }
 
   // programa (motor nativo): o som sai pela placa de som direto, então o osciloscópio de cima e o espectro
@@ -434,28 +466,8 @@
   }
   function scopeInfo(n, why) { send({ type: 'scopeinfo', n: n, names: n ? scope.names.slice(0, n) : [], chips: n ? scope.chips.slice(0, n) : [], order: n ? (scope.order || []).filter(function (i) { return i < n; }) : [], why: why || '' }); }
   function scopeStop() {
-    scope.ready = false; scope.n = 0; scope.id++;
+    scope.ready = false; scope.n = 0; scope.nativo = false; scope.id++;
     if (scope.worker) { try { scope.worker.postMessage({ t: 'close' }); } catch (e) {} }
-    if (scope.scanner) { try { scope.scanner.terminate(); } catch (e) {} scope.scanner = null; }
-  }
-  // Quais canais tocam na música: um segundo Worker passa a música inteira (até a duração, no máximo 5 min)
-  // o mais rápido que der e vai avisando; o gadget esconde os canais que nunca tocam.
-  function scopeScan(t, inf, id) {
-    var w;
-    try { w = new Worker(BASE + 'rg-scope-worker.js?v=3'); } catch (e) { return; }
-    scope.scanner = w;
-    var d = t.engine.durInfo ? t.engine.durInfo(1) : null, ms = (d && d.durMs) || (t.durMs || 0);
-    if (!(ms > 0)) ms = 150000;
-    ms = Math.min(ms, 300000);
-    w.onmessage = function (e) {
-      var m = e.data;
-      if (m.id !== id || scope.id !== id) return;
-      if (m.active) send({ type: 'scopeactive', active: m.active, ms: Math.round(m.ms || 0), done: !!m.done });
-      if (m.done) { try { w.terminate(); } catch (x) {} if (scope.scanner === w) scope.scanner = null; }
-    };
-    var dados = inf.data.slice();
-    // começa um pouco depois: no primeiro segundo o processador fica para o som e para os osciloscópios
-    setTimeout(function () { if (scope.scanner === w && scope.id === id) w.postMessage({ t: 'scan', id: id, cls: inf.cls, data: dados, sub: inf.sub || 0, loops: 1, sr: SR, ms: ms }); }, 1500);
   }
   function scopeReset() {
     notesReset();
@@ -468,8 +480,6 @@
     if (!(scope.on || notes.on) || !t) return;
     var inf = t.engine.scopeInfo ? t.engine.scopeInfo() : null;
     if (!inf) { scopeInfo(0, 'formato'); return; }
-    var w = scopeWorker();
-    if (!w) { scopeInfo(0, 'erro'); return; }
     var id = ++scope.id;
     var vz = t.engine.voices();
     scope.names = (vz.names || []).slice();
@@ -480,9 +490,12 @@
     (vz.groups || []).forEach(function (g) { (g.voices || []).forEach(function (v) { scope.order.push(v.idx); }); });
     for (var oi = 0; oi < scope.names.length; oi++) if (scope.order.indexOf(oi) < 0) scope.order.push(oi);
     t.scopeFrom = t.scopeFrom || 0;
+    // programa de PC: os canais saem do motor nativo; o Worker só abre para as notas (altura de cada canal)
+    if (t.engine.kind === 'native' && self.RGNativo && RGNativo.pc) { scope.nativo = true; scope.nNat = scope.names.length; scopeInfo(scope.nNat); if (!notes.on) return; }
+    var w = scopeWorker();
+    if (!w) { if (!scope.nativo) scopeInfo(0, 'erro'); return; }
     // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
     w.postMessage({ t: 'open', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
-    scopeScan(t, inf, id);
   }
   function scopeMsg(e) {
     var m = e.data;
@@ -492,7 +505,7 @@
       scope.bufs = []; for (var i = 0; i < m.n; i++) scope.bufs.push(new Float32Array(scope.cap));
       scope.ready = true; scope.gen = ring.gen; scope.upTo = 0;
       notesReset(m.n);
-      scopeInfo(m.n);
+      if (!scope.nativo) scopeInfo(m.n);
       // o player já renderizou ~1 s adiante enquanto o Worker abria: pede esse trecho também (a partir do que
       // está tocando agora), senão os quadros ficam vazios até a música chegar no primeiro bloco novo
       var t = cur;
@@ -511,7 +524,7 @@
       scope.upTo = Math.max(scope.upTo, p0 + m.n);
       if (m.pt) notesPut(Math.round(m.R / NOTE_HOP) + (m.ph0 || 0), m.pk, m.pt);
     } else if (m.t === 'fail') {
-      scope.ready = false; scopeInfo(0, 'erro');
+      scope.ready = false; if (!scope.nativo) scopeInfo(0, 'erro');
     }
   }
   // um bloco renderizado: pede o mesmo bloco de cada canal
@@ -520,7 +533,7 @@
     scope.worker.postMessage({ t: 'chunk', id: scope.id, from: t.scopeFrom || 0, at: t.scopeAt || 0, n: n, R: ring.rendered, gen: ring.gen, pitch: notes.on });
   }
   function scopeSend() {
-    if (!scope.on || !scope.ready || !scope.n || (!ctx && !(cur && cur.engine.kind === 'native'))) return;
+    if (!scope.on || scope.nativo || !scope.ready || !scope.n || (!ctx && !(cur && cur.engine.kind === 'native'))) return;
     var tocado;
     if (cur && cur.engine.kind === 'native') tocado = cur.engine.tocadoQuadros(SR);
     else {
@@ -529,9 +542,11 @@
       tocado = Math.min(tocado, ring.rendered);
     }
     var pos = Math.floor(tocado / SCOPE_DEC);
+    // os canais ficaram para trás do som (computador ocupado): linha parada até alcançar, nunca som atrasado
+    var atrasado = pos > scope.upTo + SR / SCOPE_DEC * 0.12;
     pos = Math.min(pos, scope.upTo);
     var W = SCOPE_W, cap = scope.cap, n = scope.n, out = new Float32Array(n * W), frac = new Float32Array(n);
-    if (pos < W * 3) { send({ type: 'scopedata', n: n, w: W, data: out, frac: frac }, [out.buffer, frac.buffer]); return; }
+    if (pos < W * 3 || atrasado) { send({ type: 'scopedata', n: n, w: W, data: out, frac: frac }, [out.buffer, frac.buffer]); return; }
     for (var c = 0; c < n; c++) {
       var b = scope.bufs[c], ini = pos - W, k, v, mn = 1e9, mx = -1e9;
       for (k = pos - 2 * W; k < pos; k++) { v = b[k % cap]; if (v < mn) mn = v; if (v > mx) mx = v; }
@@ -2486,8 +2501,17 @@
           var dm = d;
           medirAntes(dm.url, dm.sub || 0, 240000).then(function (res) {
             if (res === null) return;   // outro pedido de tocar chegou no meio
-            send({ type: 'medido', chave: dm.medir, db: ganhoMedido(res), p90: res && res.p90, peakDb: res && res.peakDb });
+            // não deu para medir tudo no instante de espera: toca já com a estimativa e acerta quando a medida terminar
+            var parcial = !!(res && res.cortada && self.RGNativo && RGNativo.pc);
+            send({ type: 'medido', chave: dm.medir, db: ganhoMedido(parcial ? { p90: res.p90, peakDb: res.peakDb, secs: 100 } : res), p90: res && res.p90, peakDb: res && res.peakDb, parcial: parcial });
             loadTrack(dm.url, Math.max(1, dm.loops || 1), dm.sub || 0, dm.durMs || 0);
+            if (parcial) {
+              var nm = fileName(dm.url);
+              RGNativo.engine((nm.split('.').pop() || '').toLowerCase(), nativoH()).medirResto(nm, dm.sub || 0, 120000).then(function (r) {
+                r.inteira = r.secs < 119;
+                send({ type: 'medido', chave: dm.medir, db: ganhoMedido(r), p90: r.p90, peakDb: r.peakDb, depois: true });
+              }, function () {});
+            }
           });
         } else if (d.url) loadTrack(d.url, Math.max(1, d.loops || 1), d.sub || 0, d.durMs || 0);
         break;
@@ -2571,7 +2595,7 @@
         break;
       case 'scopes':
         scope.on = !!d.on;
-        if (scope.on) { var ww = scopeWorker(); if (ww) ww.postMessage({ t: 'warm' }); if (cur && !scope.ready) scopeStart(cur); }   // já carrega o motor do Worker
+        if (scope.on) { var ww = self.RGNativo && RGNativo.pc && cur && cur.engine.kind === 'native' ? null : scopeWorker(); if (ww) ww.postMessage({ t: 'warm' }); if (cur && !scope.ready && !scope.nativo) scopeStart(cur); }   // já carrega o motor do Worker
         else if (!notes.on) scopeStop();
         break;
       case 'notes':          // piano em pé: o Worker dos canais também mede a nota de cada canal

@@ -114,6 +114,9 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 - Atualização automática pelo GitHub Releases (chaves cadastradas).
   Cada build sai como 0.1.<número>; `programa/publicar-versao.py` monta o latest.json; novidades em `programa/novidades.txt`
   (mudar antes de cada build). Teste real no Windows: Actions → Testar instalador (0.1.0 → 0.1.61 passou em 23/12).
+- SID/GSF/2SF abriam devagar: a medida de volume rodava inteira antes de tocar, na linha da janela. Agora mede 0,25 s, toca, e o
+  resto vai num processo à parte (`--rg-volume`). Osciloscópio por canal do PC: `programa/src-tauri/src/canais.rs` (`--rg-canais`).
+  Site e Android seguem com o Worker (sem a varredura da música inteira). Os canais aparecem quando tocam.
 - Saída de áudio: na padrão, o programa segue a troca caixa de som ↔ fone do Windows/Mac (falta o Luciano confirmar no PC dele).
 - APK assinado.
 - Android: interface do celular, abaixo das barras do sistema; aviso "Tocando" para tocar com a tela apagada; a saída de som se reabre sozinha.

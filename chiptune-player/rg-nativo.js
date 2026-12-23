@@ -23,7 +23,7 @@
   function listen(nome, fn) { listen0(nome, function (ev) { try { fn(ev); } catch (e) {} }).then(function (u) { solta.push(u); }); }
   self.addEventListener('pagehide', function () { solta.splice(0).forEach(function (u) { try { u(); } catch (e) {} }); });
 
-  var N = self.RGNativo = { ativo: null, vol: 1, eq: null };
+  var N = self.RGNativo = { ativo: null, vol: 1, eq: null, pc: !/Android/i.test(navigator.userAgent) };   // pc: osciloscópio por canal nativo (canais.rs)
   var suportados = /^(mmf|pv|com|sv|prg|vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|sap|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco|kss|mo3|ams|c67|m15|mms|nst|plm|sfx|stp|wsr|dsf|minidsf|spu)$/i;
   var familiaPsf = /^(ssf|minissf|dsf|minidsf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
@@ -85,10 +85,13 @@
       medir: function (data, path, url, sub, maxMs) {
         return eng._prepara(data, url).then(function (d) {
           return invoke('nativo_dados', d, { headers: { 'rg-slot': 'musica' } });
-        }).then(function () {
-          return invoke('nativo_medir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), ms: maxMs || 45000 });
+        }).then(function (id) {
+          // no máximo um instante de espera: o que faltar (SID, DS, N64...) é medido depois, com a música já tocando
+          return invoke('nativo_medir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), ms: maxMs || 45000, teto: N.pc ? 250 : 1500, id: id });
         });
       },
+      // o resto da medida, num processo à parte (programa de PC)
+      medirResto: function (path, sub, maxMs) { return invoke('nativo_volume', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), ms: maxMs || 120000 }); },
       // os bytes que o motor recebe: a música (PSF e família: todos os arquivos num bloco só) e o .pdx do MDX
       _prepara: function (data, url) {
         var pdxP = Promise.resolve(null);
@@ -122,8 +125,8 @@
         });
         return pdxP.then(function () {
           return invoke('nativo_dados', data, { headers: { 'rg-slot': 'musica' } });
-        }).then(function () {
-          return invoke('nativo_abrir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), voltas: 1 });
+        }).then(function (id) {
+          return invoke('nativo_abrir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), voltas: 1, id: id });
         }).then(function (r) {
           info = r; base = r.durInfo || {}; eng.cls = r.cls;
           eng._pos = 0; eng._at = performance.now(); eng._fim = false; eng._pausado = false;
@@ -251,6 +254,14 @@
   };
   // níveis do VU meter: [RMS esq., RMS dir., pico esq., pico dir.]
   N.niveis = function () { return invoke('nativo_niveis').catch(function () { return null; }); };
+  // tudo o que a tela precisa, do mesmo instante do som, num pedido só: {x: amostras, vu, n: canais (-1 = abrindo,
+  // 0 = não separa), w, frac, data}. Os canais vêm do motor nativo (src-tauri/src/canais.rs)
+  N.quadro = function (n, canais) {
+    return invoke('nativo_quadro', { n: n, canais: !!canais }).then(function (b) {
+      var f = b instanceof ArrayBuffer ? new Float32Array(b) : new Float32Array(new Uint8Array(b).buffer), na = f[0], nc = f[1], w = f[2], o = 8 + na, m = Math.max(0, nc);
+      return { x: f.slice(8, o), vu: [f[3], f[4], f[5], f[6]], n: nc, w: w, frac: f.slice(o, o + m), data: f.slice(o + m, o + m + m * w) };
+    });
+  };
   N.amostras = function (n) {
     return invoke('nativo_amostras', { n: n }).then(function (b) { return new Float32Array(b instanceof ArrayBuffer ? b : new Uint8Array(b).buffer); });
   };
