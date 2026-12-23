@@ -49,7 +49,7 @@ TETO_PICO = 1.5    # dB que o pico pode passar de 0 dBFS (o limitador suave abso
 MAX_MS = 150000    # no máximo 2,5 min por faixa (ou até o fim do 1º loop)
 TEMPO_LIMITE = 240 # s por faixa antes de desistir
 
-EXTS = {'vgm', 'vgz', 'gym', 'spc', 'nsf', 'nsfe', 'gbs', 'ay', 'hes', 'mod', 's3m', 'xm', 'it', 'mptm',
+EXTS = {'vgm', 'vgz', 'gym', 'xgm', 'xgc', 'xgz', 'spc', 'nsf', 'nsfe', 'gbs', 'ay', 'hes', 'mod', 's3m', 'xm', 'it', 'mptm',
         'sid', 'mid', 'midi', 'psf', 'minipsf', 'psf2', 'minipsf2', 'gsf', 'minigsf', 'usf', 'miniusf',
         '2sf', 'mini2sf', 'kss', 'sap', 'ahx', 'thx',
         # módulos de tracker que o player toca pelo motor do Furnace (sem isto o player media só o começo na hora)

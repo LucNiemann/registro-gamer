@@ -61,7 +61,7 @@
   var NOSOUND_END_MS = 15000;       // faixa que nunca soou
   var DEFAULT_LEN_MS = 180000;      // duração padrão quando o arquivo não informa
 
-  var EXT_CHIP = /\.(vgm|vgz|gym|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
+  var EXT_CHIP = /\.(vgm|vgz|gym|xgm|xgc|xgz|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
   var EXT_WOTHKE = {
     psx: /\.(psf|minipsf)$/i,
     gsf: /\.(gsf|minigsf)$/i,
@@ -768,11 +768,17 @@
     var hlt = function (o) { return o >= 2 && ((b[o - 2] << 8) | b[o - 1]) === 0x14F; };
     return hlt(v1) && hlt(v2) && hlt(v3);
   }
+  // XGM, XGM2 e XGC (SGDK, Mega Drive): o leitor refaz o driver do Z80 (mistura os canais de PCM) e entrega um VGM ao libvgm
+  var xgmPromise = null;
+  function loadXgm() {
+    if (!xgmPromise) xgmPromise = loadScript(BASE + 'rg-xgm.js?v=1').then(function () { return self.RGXGM; }).catch(function (e) { xgmPromise = null; throw e; });
+    return xgmPromise;
+  }
   function chipClassFor(ext) {
     if (ext === 'mdx') return 'mdx';
     if (ext === 'v2m') return 'v2m';
     if (ext === 'sid' || ext === 'mus') return 'sid';   // MUS = Compute's Sidplayer (Commodore 64), tocado pelo motor do SID
-    if (/^(vgm|vgz|gym)$/.test(ext)) return 'vgm';
+    if (/^(vgm|vgz|gym|xgm|xgc|xgz)$/.test(ext)) return 'vgm';   // (XGM: vira VGM em rg-xgm.js)
     if (/^(spc|nsf|nsfe|gbs|ay|hes)$/.test(ext)) return 'gme';
     if (/^(mod|s3m|xm|it|mptm)$/.test(ext)) return 'xmp';
     return 'midi';
@@ -927,6 +933,13 @@
         if (r > 0) { sidFim = r; durMudou(eng); }
       })();
     }
+    var xgm = null;   // XGM aberto: { le, raw, ext, n, t }
+    function abrirXgm(t) {
+      xgm.t = Math.min(t, xgm.n - 1);
+      var v = xgm.le.toVgm(xgm.raw, { ext: xgm.ext, track: xgm.t }), p = memDados(v), e = M._rgm_vgm_open(p, v.length, SR); M._free(p);
+      if (e) throw new Error('XGM não abriu (' + e + ')');
+      st.data = v; vgm = readVgmHeader(v); contarVozes();
+    }
     function abrirSid(song) {
       var p = memDados(st.data), e = M._rgm_sid_open(p, st.data.length, SR, song); M._free(p);
       if (e) throw new Error('SID: ' + (textoMotor(M._rgm_sid_error()) || 'não abriu (' + e + ')'));
@@ -938,6 +951,14 @@
         motorAtivo = eng;
         st.ended = false; st.seekTarget = null; st.data = data; st.seekId++;
         var p, e;
+        if (cls === 'vgm' && /^xg[mcz]$/.test(ext)) {
+          return Promise.all([loadXgm(), gunzipIfNeeded(data)]).then(function (a) {
+            if (motorAtivo !== eng) return;
+            var x = ext === 'xgz' ? 'xgm' : ext;
+            xgm = { le: a[0], raw: a[1], ext: x, n: a[0].tracks(a[1], x), t: 0 };
+            return abrirXgm(Math.max(0, sub || 0));
+          });
+        }
         if (cls === 'vgm') {
           p = memDados(data); e = M._rgm_vgm_open(p, data.length, SR); M._free(p);
           if (e) return Promise.reject(new Error('VGM não abriu (' + e + ')'));
@@ -1113,16 +1134,17 @@
         try { aplicarMudos(); } catch (e) {}
       },
       numSubtunes: function () {
-        try { if (cls === 'gme') return M._rgm_gme_track_count() || 1; if (cls === 'sid') return M._rgm_sid_songs() || 1; } catch (e) {}
+        try { if (cls === 'gme') return M._rgm_gme_track_count() || 1; if (cls === 'sid') return M._rgm_sid_songs() || 1; if (xgm) return xgm.n; } catch (e) {}
         return 1;
       },
       subtune: function () {
-        try { if (cls === 'gme') return st.track || 0; if (cls === 'sid') return Math.max(0, M._rgm_sid_current() - 1); } catch (e) {}
+        try { if (cls === 'gme') return st.track || 0; if (cls === 'sid') return Math.max(0, M._rgm_sid_current() - 1); if (xgm) return xgm.t; } catch (e) {}
         return 0;
       },
       playSubtune: function (i) {
         st.ended = false; st.seekId++; st.seekTarget = null;
         if (cls === 'gme') { st.track = i; M._rgm_gme_start(i); eng.setIndefinite(st.own); aplicarMudos(); return; }
+        if (xgm) { if (i === xgm.t) return; M._rgm_vgm_close(); abrirXgm(i); aplicarMudos(); return; }
         if (cls === 'sid') { if (i === sidSong) return; sidSong = i; M._rgm_sid_select(i + 1); aplicarMudos(); }
       },
       title: function () {

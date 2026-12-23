@@ -4118,6 +4118,10 @@ var RGVGM = (function () {
         if (fk === 'gym' && !rg.info.system) rg.info.system = 'Mega Drive';
         return rg;
       }
+      if (fk === 'xgm') {   // SGDK (Mega Drive): o leitor refaz o driver e entrega um VGM
+        var rx = parse(RGXGM.toVgm(b, { ext: String(opts && opts.name || '').replace(/^.*\./, ''), track: opts && opts.track || 0 }), opts);
+        if (!rx.info.system) rx.info.system = 'Mega Drive'; return rx;
+      }
       if (fk === 's98') {
         var cv = FMT.s98toVGM(b), rs = parse(cv.vgm, opts);
         rs.format = 'S98';

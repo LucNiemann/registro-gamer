@@ -1175,3 +1175,15 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - 84 músicas: tempo com altura fora >20 cents 1.962 -> 1.738 s, efeitos 215 mil -> 183 mil, diferenças 1.468 -> 1.337. Acid Rain: 145 -> 43
   instrumentos, som 1,57 -> 0,75 dB por faixa; Blue Electric: 130 -> 58, 1,23 -> 0,80 dB, mesma linha do autor (3/2 tiques).
 - Ainda fracas: Fuze, Little Money Avenue e Boss Theme 1 (motores rápidos).
+
+## XGM, XGM2 e XGC (SGDK, Mega Drive) (2026-12-22)
+- `tools/xgm.js` (vira chiptune-player/rg-xgm.js e entra no vgm-midi.js): refaz o driver do Z80 e entrega um VGM ao libvgm e ao Tracker.
+  Tipos: .xgm, .xgc (compilado), .xgz (gzip), XGM2 (.xgm) e XGM2 compilado (.xgc, com LZ), com várias faixas e textos GD3/XD3.
+- PCM: XGM mistura 4 canais a 14 kHz, XGM2 3 a 13,3 kHz (ou metade). A soma satura a cada canal, como no driver; com um sample só o VGM
+  aponta para o sample original (0xE0), com mais de um a mistura vai para o banco. Prioridade: maior ou igual troca.
+- O xgm2.txt do SGDK diz que o deslocamento do LZ vem antes dos literais; o empacotador grava depois, e negativo. Segue o empacotador.
+- Sample atravessando a volta do laço: o laço é escrito duas vezes (senão, uma).
+- Conferência (tools/testes/xgm, músicas do acervo passadas pelo xgmtool/xgm2tool): XGM e XGC com zero registrador diferente do conversor
+  oficial; XGM2 só com escritas 1 quadro antes ou depois (o próprio conversor adianta). Volume no player a 0,2 dB do VGM.
+- Falta: no Tracker os samples que tocam juntos ainda chegam misturados num canal só (como no VGM). Próximo passo: sistema com 4 canais de
+  PCM somados por software (ampliar o DualPCM do YM2612) e exportar .xgm.

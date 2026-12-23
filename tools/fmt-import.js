@@ -28,6 +28,7 @@ var RGFMT_MAKE = function (api) {
     if (b.length >= 16 && tag(b, 0, 8) === 'DBRAWOPL') return 'dro';
     if (b.length >= 428 && tag(b, 0, 4) === 'GYMX') return 'gym';
     if (ext === 'gym' && b.length > 0) return 'gym';
+    if (typeof RGXGM !== 'undefined' && RGXGM.detect(b, /^xg/.test(ext) ? ext : '')) return 'xgm';
     if (b.length >= 1084) {
       var t = tag(b, 1080, 4);
       if (/^(M\.K\.|M!K!|M&K!|FLT[48]|EXO[48]|OKTA|OCTA|CD81|CD61|N\.T\.|FEST|\d\dCH|\d\dCN|\dCHN|TDZ\d)$/.test(t)) return 'mod';

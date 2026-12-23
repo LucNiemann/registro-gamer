@@ -6,6 +6,9 @@ são do Registro Gamer (código-fonte em tools/rg-motor/ no repositório do blog
 de chips de som abaixo são bibliotecas de código aberto, usadas como seus autores as publicaram,
 cada uma sob a sua licença:
 
+XGM, XGM2 e XGC (SGDK, Mega Drive) — leitor próprio (rg-xgm.js), escrito a partir da especificação e do driver do Z80
+  SGDK, de Stephane Dallongeville — https://github.com/Stephane-D/SGDK — licença MIT
+
 libvgm — VGM, VGZ, GYM, S98, DRO
   Valley Bell e colaboradores — https://github.com/ValleyBell/libvgm
   Cada emulador de chip dentro do libvgm traz a licença do projeto de origem (MAME, Nuked,
