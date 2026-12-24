@@ -2111,6 +2111,13 @@
       pos: function () { if (cur && cur.engine.kind === 'native') { reportPosition(); } },
       fim: function () { var t = cur; if (t && t.engine.kind === 'native' && !t.endedSent) { t.endedSent = true; status('Fim', ''); send({ type: 'ended' }); } },
       mdxNomePdx: mdxNomePdx, baixarPdx: baixarPdx, psgPorUltimo: psgPorUltimo,
+      // XGM: { n: quantas músicas, vgm(i): o VGM da música i }
+      xgm: function (data, ext) {
+        return Promise.all([loadXgm(), gunzipIfNeeded(data)]).then(function (a) {
+          var L = a[0], b = a[1], x = ext === 'xgz' ? 'xgm' : ext;
+          return { n: L.tracks(b, x), vgm: function (i) { return L.toVgm(b, { ext: x, track: i }); } };
+        });
+      },
       psfTags: psfTags, psfCadeia: psfCadeia, parseTime: parseTime, DEFAULT_LEN_MS: DEFAULT_LEN_MS, FADE_MS: FADE_MS
     };
   }

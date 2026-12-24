@@ -24,7 +24,7 @@
   self.addEventListener('pagehide', function () { solta.splice(0).forEach(function (u) { try { u(); } catch (e) {} }); });
 
   var N = self.RGNativo = { ativo: null, vol: 1, eq: null, pc: !/Android/i.test(navigator.userAgent) };   // pc: osciloscópio por canal nativo (canais.rs)
-  var suportados = /^(mmf|pv|com|sv|prg|vgm|vgz|gym|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|sap|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco|kss|mo3|ams|c67|m15|mms|nst|plm|sfx|stp|wsr|dsf|minidsf|spu)$/i;
+  var suportados = /^(mmf|pv|com|sv|prg|vgm|vgz|gym|xgm|xgc|xgz|xg2|xgm2|s98|dro|spc|nsf|nsfe|gbs|ay|hes|sid|mus|mod|s3m|xm|it|mptm|mdx|v2m|mid|midi|rmi|smf|ssf|minissf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|sap|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ahx|thx|ptcop|pttune|org|kt|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|ult|far|dbm|digi|psm|amf|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|stx|emod|rtm|abk|fnk|liq|mgt|coco|kss|mo3|ams|c67|m15|mms|nst|plm|sfx|stp|wsr|dsf|minidsf|spu)$/i;
   var familiaPsf = /^(ssf|minissf|dsf|minidsf|snsf|minisnsf|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|qsf|miniqsf|ncsf|minincsf)$/i;
   N.suporta = function (ext) { return suportados.test(String(ext || '')); };
 
@@ -79,19 +79,23 @@
   // h: {pos(), fim(), mdxNomePdx(u8), baixarPdx(url, nome), psgPorUltimo(groups)}
   N.engine = function (ext, h) {
     var info = null, base = null, dados = null, ext0 = String(ext).toLowerCase(), psf = familiaPsf.test(ext0), tags = {};
+    // XGM (SGDK): o leitor (rg-xgm.js) refaz o driver e entrega um VGM, que é o que o motor nativo recebe; uma música por vez
+    var xg = /^xg(m|c|z|2|m2)$/.test(ext0), ext1 = xg ? 'vgm' : ext0, xgo = null, xgT = 0;
+    function xgVgm(data, sub) { return (xgo ? Promise.resolve(xgo) : h.xgm(data, ext0)).then(function (o) { xgo = o; xgT = Math.max(0, Math.min(sub || 0, o.n - 1)); return o.vgm(xgT); }); }
+    function subN(sub) { return xg ? 0 : Math.max(0, sub || 0); }
     var eng = {
       kind: 'native', cls: '', _h: h, _pos: 0, _at: 0, _dur: 0, _fim: false, _pausado: false,
       // normalização de volume (análise prévia): manda os arquivos ao motor e mede sem tocar; o load vem depois
       medir: function (data, path, url, sub, maxMs) {
-        return eng._prepara(data, url).then(function (d) {
+        return (xg ? xgVgm(data, sub) : eng._prepara(data, url)).then(function (d) {
           return invoke('nativo_dados', d, { headers: { 'rg-slot': 'musica' } });
         }).then(function (id) {
           // no máximo um instante de espera: o que faltar (SID, DS, N64...) é medido depois, com a música já tocando
-          return invoke('nativo_medir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), ms: maxMs || 45000, teto: N.pc ? 250 : 1500, id: id });
+          return invoke('nativo_medir', { ext: ext1, nome: String(path || ''), sub: subN(sub), ms: maxMs || 45000, teto: N.pc ? 250 : 1500, id: id });
         });
       },
       // o resto da medida, num processo à parte (programa de PC)
-      medirResto: function (path, sub, maxMs) { return invoke('nativo_volume', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), ms: maxMs || 120000 }); },
+      medirResto: function (path, sub, maxMs) { return invoke('nativo_volume', { ext: ext1, nome: String(path || ''), sub: subN(sub), ms: maxMs || 120000 }); },
       // os bytes que o motor recebe: a música (PSF e família: todos os arquivos num bloco só) e o .pdx do MDX
       _prepara: function (data, url) {
         var pdxP = Promise.resolve(null);
@@ -111,6 +115,7 @@
       load: function (data, path, url, sub) {
         N.ativo = eng; dados = data;
         var pdxP = Promise.resolve(null);
+        if (xg) pdxP = xgVgm(data, sub).then(function (v) { data = dados = v; });
         if (ext0 === 'mdx' && h.mdxNomePdx) {
           var pn = h.mdxNomePdx(data);
           pdxP = h.baixarPdx(url, pn).then(function (b) { return b ? invoke('nativo_dados', b, { headers: { 'rg-slot': 'pdx', 'rg-nome': encodeURIComponent(pn.split('/').pop()) } }) : null; });
@@ -126,9 +131,9 @@
         return pdxP.then(function () {
           return invoke('nativo_dados', data, { headers: { 'rg-slot': 'musica' } });
         }).then(function (id) {
-          return invoke('nativo_abrir', { ext: ext0, nome: String(path || ''), sub: Math.max(0, sub || 0), voltas: 1, id: id });
+          return invoke('nativo_abrir', { ext: ext1, nome: String(path || ''), sub: subN(sub), voltas: 1, id: id });
         }).then(function (r) {
-          info = r; base = r.durInfo || {}; eng.cls = r.cls;
+          info = r; base = r.durInfo || {}; eng.cls = r.cls; eng._nome = path;
           eng._pos = 0; eng._at = performance.now(); eng._fim = false; eng._pausado = false;
           cmd({ op: 'volume', level: N.vol });
           if (N.eq) cmd({ op: 'eq', on: !!N.eq.on, pre: +N.eq.pre || 0, bands: N.eq.bands || [] });
@@ -195,9 +200,13 @@
         if (info && info.voices) info.voices.mask = m.slice();
         cmd({ op: 'mask', mask: m.map(function (x) { return !!x; }) });
       },
-      numSubtunes: function () { return (info && info.numSubtunes) || 1; },
-      subtune: function () { return (info && info.subtune) || 0; },
+      numSubtunes: function () { return xgo ? xgo.n : (info && info.numSubtunes) || 1; },
+      subtune: function () { return xgo ? xgT : (info && info.subtune) || 0; },
       playSubtune: function (i) {
+        if (xg) {   // outra música do mesmo .xgm: abre o VGM dela, com os mesmos canais mudos
+          var m0 = info && info.voices && info.voices.mask;
+          return eng.load(null, eng._nome, '', i).then(function () { if (m0) eng.setVoiceMask(m0); });
+        }
         eng._pos = 0; eng._at = performance.now(); eng._fim = false;
         return cmd({ op: 'sub', index: i, loops: 1 }).then(function (r) {
           if (r && r.ok) { var vm = info && info.voices && info.voices.mask; info = r; base = r.durInfo || base; if (vm) info.voices.mask = vm; }
