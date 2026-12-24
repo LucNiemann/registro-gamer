@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
 //
-// XGM, XGM2 e XGC (música do SGDK, Mega Drive) -> VGM na memória.
+// XGM, XGM2 e XGC (música do SGDK, Mega Drive) -> VGM na memória.  Extensões: .xgm, .xgc, .xg2 (XGM2 compilado) e .xgz.
 // Formatos e driver do Z80: Stephane Dallongeville (SGDK, licença MIT): bin/xgm.txt, bin/xgm2.txt e src/snd.
 // Refaz, quadro a quadro, o que o driver faz no console: escritas no YM2612 e no SN76489, variações (delta) do XGM2, prioridade dos
 // samples e a mistura dos canais de PCM no DAC do FM 6 (XGM: 4 a 14 kHz; XGM2: 3 a 13,3 kHz ou 6,65 kHz).
@@ -31,7 +31,7 @@ var RGXGM = (function () {
     if (!b || b.length < 0x108) return '';
     if (tag(b, 0, 'XGM ')) return 'xgm';
     if (tag(b, 0, 'XGM2')) return 'xgm2';
-    if (/^(xgc|bin|xgm)$/i.test(ext || '')) { if (pareceX2(b, 0)) return 'xgm2'; if (pareceXgc(b)) return 'xgc'; }
+    if (/^(xgc|bin|xgm|xg2|xgm2)$/i.test(ext || '')) { if (pareceX2(b, 0)) return 'xgm2'; if (pareceXgc(b)) return 'xgc'; }
     return '';
   }
 
@@ -155,7 +155,9 @@ var RGXGM = (function () {
     return fecha(Q, q, laco, onde, de);
   }
   function fecha(Q, q, laco, onde, de) {
-    if (q.length) { if (laco >= 0 && laco !== 0xFFFFFF) Q.resto = q; else Q.push(q); }   // (o que vem junto do laço toca na volta, sem gastar quadro) if (laco === 0xFFFFFF) laco = -1; if (laco >= 0 && de) laco = de[laco] != null ? de[laco] : -1;
+    if (laco === 0xFFFFFF) laco = -1;
+    if (q.length) { if (laco >= 0) Q.resto = q; else Q.push(q); }   // (o que vem junto do laço toca na volta, sem gastar quadro)
+    if (laco >= 0 && de) laco = de[laco] != null ? de[laco] : -1;   // arquivo compactado: o laço aponta para o compactado
     return { Q: Q, laco: laco >= 0 && onde[laco] != null ? onde[laco] : -1 };
   }
   function leXgm2(b, trk) {

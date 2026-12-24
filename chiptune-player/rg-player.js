@@ -61,7 +61,7 @@
   var NOSOUND_END_MS = 15000;       // faixa que nunca soou
   var DEFAULT_LEN_MS = 180000;      // duração padrão quando o arquivo não informa
 
-  var EXT_CHIP = /\.(vgm|vgz|gym|xgm|xgc|xgz|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
+  var EXT_CHIP = /\.(vgm|vgz|gym|xgm|xgc|xgz|xg2|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
   var EXT_WOTHKE = {
     psx: /\.(psf|minipsf)$/i,
     gsf: /\.(gsf|minigsf)$/i,
@@ -798,14 +798,14 @@
   // XGM, XGM2 e XGC (SGDK, Mega Drive): o leitor refaz o driver do Z80 (mistura os canais de PCM) e entrega um VGM ao libvgm
   var xgmPromise = null;
   function loadXgm() {
-    if (!xgmPromise) xgmPromise = loadScript(BASE + 'rg-xgm.js?v=2').then(function () { return self.RGXGM; }).catch(function (e) { xgmPromise = null; throw e; });
+    if (!xgmPromise) xgmPromise = loadScript(BASE + 'rg-xgm.js?v=3').then(function () { return self.RGXGM; }).catch(function (e) { xgmPromise = null; throw e; });
     return xgmPromise;
   }
   function chipClassFor(ext) {
     if (ext === 'mdx') return 'mdx';
     if (ext === 'v2m') return 'v2m';
     if (ext === 'sid' || ext === 'mus') return 'sid';   // MUS = Compute's Sidplayer (Commodore 64), tocado pelo motor do SID
-    if (/^(vgm|vgz|gym|xgm|xgc|xgz)$/.test(ext)) return 'vgm';   // (XGM: vira VGM em rg-xgm.js)
+    if (/^(vgm|vgz|gym|xgm|xgc|xgz|xg2)$/.test(ext)) return 'vgm';   // (XGM: vira VGM em rg-xgm.js)
     if (/^(spc|nsf|nsfe|gbs|ay|hes)$/.test(ext)) return 'gme';
     if (/^(mod|s3m|xm|it|mptm)$/.test(ext)) return 'xmp';
     return 'midi';
@@ -978,7 +978,7 @@
         motorAtivo = eng;
         st.ended = false; st.seekTarget = null; st.data = data; st.seekId++;
         var p, e;
-        if (cls === 'vgm' && /^xg[mcz]$/.test(ext)) {
+        if (cls === 'vgm' && /^xg[mcz2]$/.test(ext)) {
           return Promise.all([loadXgm(), gunzipIfNeeded(data)]).then(function (a) {
             if (motorAtivo !== eng) return;
             var x = ext === 'xgz' ? 'xgm' : ext;

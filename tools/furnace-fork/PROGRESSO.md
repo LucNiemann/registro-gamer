@@ -1177,6 +1177,8 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Ainda fracas: Fuze, Little Money Avenue e Boss Theme 1 (motores rápidos).
 
 ## XGM, XGM2 e XGC (SGDK, Mega Drive) (2026-12-22)
+- 24/12: `.xg2` = XGM2 compilado (sem a marca "XGM2"), aceito em tudo. O laço do XGM2 compactado se perdia (a conversão do endereço tinha caído
+  dentro de um comentário no `fecha`); 14 músicas pelo xgm2tool: laço igual com e sem compactação e igual ao do VGM.
 - `tools/xgm.js` (vira chiptune-player/rg-xgm.js e entra no vgm-midi.js): refaz o driver do Z80 e entrega um VGM ao libvgm e ao Tracker.
   Tipos: .xgm, .xgc (compilado), .xgz (gzip), XGM2 (.xgm) e XGM2 compilado (.xgc, com LZ), com várias faixas e textos GD3/XD3.
 - PCM: XGM mistura 4 canais a 14 kHz, XGM2 3 a 13,3 kHz (ou metade). A soma satura a cada canal, como no driver; com um sample só o VGM
