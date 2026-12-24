@@ -1,0 +1,8 @@
+const fs=require("fs"),z=require("zlib"),cp=require("child_process"),X=require("/home/claude/registro-gamer/tools/xgm.js");
+const l=cp.execSync('find /home/claude/registro-gamer/Chiptunes -iname "*.vgz" -path "*ega*rive*" | sort | awk "NR%23==7" | head -36').toString().trim().split("\n");
+for(const f of l){if(!/Page 1-2|Gotham Cath|Batman Ret|Bubble|Armoury/.test(f))continue;fs.writeFileSync("a.vgm",z.gunzipSync(fs.readFileSync(f)));cp.execSync("rm -f a.xgm a.xgc; /tmp/xgm/xgmtool a.vgm a.xgm -s; /tmp/xgm/xgmtool a.xgm a.xgc -s",{stdio:"pipe"});
+ const A=X.read(new Uint8Array(fs.readFileSync("a.xgm")),{ext:"xgm"}),B=X.read(new Uint8Array(fs.readFileSync("a.xgc")),{ext:"xgc"});
+ function est(M){const r={},p=new Uint16Array(8);let c=0;return M.m.Q.map(q=>{q.forEach(a=>{if(a[0]<2&&a[1]!==0x28&&a[1]!==0x2b)r[a[0]+":"+a[1]]=a[2];if(a[0]===2){const v=a[2];if(v&128){c=v>>4&7;p[c]=p[c]&(c&1||c===6?0:0x3f0)|v&15}else p[c]=c&1||c===6?v&15:p[c]&15|(v&63)<<4}});return[JSON.stringify(Object.keys(r).sort().map(k=>k+r[k])),p.join()]})}
+ const a=est(A),b=est(B);let y=0,p=0;a.forEach((x,i)=>{if(x[0]!==(b[i]||[])[0])y++;if(x[1]!==(b[i]||[])[1])p++});
+ let ex=[],falta=0,mais=0,k=0;A.m.Q.forEach((q,i)=>{const u=q.filter(a=>a[0]===3),w=(B.m.Q[i]||[]).filter(a=>a[0]===3);u.forEach(e=>{if(!w.some(g=>g[1]===e[1]&&g[2]===e[2])){falta++;if(u.length<2&&ex.length<4)ex.push([i,JSON.stringify(u),JSON.stringify(w)])}});w.forEach(e=>{if(!u.some(g=>g[1]===e[1]&&g[2]===e[2])){mais++;ex.push(["mais",i,JSON.stringify(e)])}})});
+ console.log(f.split("/").pop().slice(0,30),"estado FM difere em",y,"PSG em",p,"de",a.length,"| pcm faltando",falta,"a mais",mais,JSON.stringify(ex))}

@@ -424,7 +424,7 @@
     var PLAYER='https://lucniemann.github.io/registro-gamer/chiptune-player/';
     var RAW='https://raw.githubusercontent.com/LucNiemann/registro-gamer/main/';
     var INDEX=PLAYER+'chiptunes-index.json';
-    var AUDIO=/\.(mmf|pv|com|sv|prg|qsf|miniqsf|minidsf|wsr|spu|ncsf|minincsf|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|bytebeat|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst|vgm|vgz|nsf|nsfe|spc|gym|xgm|xgc|xgz|xg2|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ssf|minissf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
+    var AUDIO=/\.(mmf|pv|com|sv|prg|qsf|miniqsf|minidsf|wsr|spu|ncsf|minincsf|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|bytebeat|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst|vgm|vgz|nsf|nsfe|spc|gym|xgm|xgc|xgz|xg2|xgm2|ay|gbs|hes|kss|sap|sid|mus|mdx|v2m|mod|s3m|xm|it|mid|midi|psf|minipsf|psf2|minipsf2|gsf|minigsf|usf|miniusf|2sf|mini2sf|snsf|minisnsf|ssf|minissf|ahx|thx|mptm|fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod|mp3|mp2|mpga|wav|wave|bwf|ogg|oga|opus|flac|m4a|m4b|mp4|aac|adts|webm|weba|aif|aiff|aifc|caf|3gp|3ga|wma|asf|ape|wv|mpc|mpp|mp\+|alac|tta|tak|shn|ac3|eac3|ec3|dts|dtshd|dsf|dff|amr|awb|ra|rm|aa|w64)$/i; // os \u00faltimos: \u00e1udio gravado (s\u00f3 do aparelho)
     var SAP_RE=/\.sap$/i;
     var ctIndex=null,ctStack=[],ctPlaylist=[],ctPos=-1;
     var ctPaused=false,ctPlaying=false,ctVol=1.0,ctDurMs=0,ctPosMs=0;
@@ -1938,7 +1938,7 @@
     };
     return V;
   }
-    var CT_PLAYER_VERSAO=41;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+    var CT_PLAYER_VERSAO=42;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
     var ctV=rgVisMake(), ctVfSub='bars';
     try{var _sv=localStorage.getItem('rgVisModo');if(_sv==='notes'||_sv==='vu')ctVfSub=_sv;}catch(e){}
     var ctVf={on:false,modo:'osc',info:{n:0},dados:null,cel:{},vivo:[],pico:[],vis:null,ult:null};
@@ -2356,7 +2356,7 @@
         function rgPruneDup(nodes){
           // quando h\u00e1 um m\u00f3dulo de tracker e um chiptune com o mesmo nome na mesma pasta (ex.: .ftm e .nsf), fica s\u00f3 o chiptune
           var MOD={ftm:1,'0cc':1,dnm:1,fur:1,dmf:1,ftp:1,it:1,xm:1,s3m:1,mod:1,mptm:1,tfe:1,tfm:1,eft:1,vge:1,btm:1,fc:1,ahx:1,hvl:1};
-          var CHIP={nsf:1,nsfe:1,vgm:1,vgz:1,spc:1,gbs:1,sid:1,hes:1,kss:1,ay:1,sap:1,gym:1,xgm:1,xgc:1,xgz:1,xg2:1,nsf2:1,snsf:1,minisnsf:1,ssf:1,minissf:1,gsf:1,minigsf:1,psf:1,minipsf:1,'2sf':1,mini2sf:1,usf:1,miniusf:1,qsf:1,miniqsf:1,ncsf:1,minincsf:1};
+          var CHIP={nsf:1,nsfe:1,vgm:1,vgz:1,spc:1,gbs:1,sid:1,hes:1,kss:1,ay:1,sap:1,gym:1,xgm:1,xgc:1,xgz:1,xg2:1,xgm2:1,nsf2:1,snsf:1,minisnsf:1,ssf:1,minissf:1,gsf:1,minigsf:1,psf:1,minipsf:1,'2sf':1,mini2sf:1,usf:1,miniusf:1,qsf:1,miniqsf:1,ncsf:1,minincsf:1};
           if(!nodes||!nodes.length) return nodes;
           var chips={};
           for(var i=0;i<nodes.length;i++){ var n=nodes[i]; if(n.type!=='file') continue; var m=/^(.*)\.([^.]+)$/.exec(n.name); if(m&&CHIP[m[2].toLowerCase()]) chips[m[1].toLowerCase()]=1; }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
 //
-// XGM, XGM2 e XGC (música do SGDK, Mega Drive) -> VGM na memória.  Extensões: .xgm, .xgc, .xg2 (XGM2 compilado) e .xgz.
+// XGM, XGM2 e XGC (música do SGDK, Mega Drive) -> VGM na memória.  Extensões: .xgm, .xgc, .xg2/.xgm2 (XGM2) e .xgz (gzip).
 // Formatos e driver do Z80: Stephane Dallongeville (SGDK, licença MIT): bin/xgm.txt, bin/xgm2.txt e src/snd.
 // Refaz, quadro a quadro, o que o driver faz no console: escritas no YM2612 e no SN76489, variações (delta) do XGM2, prioridade dos
 // samples e a mistura dos canais de PCM no DAC do FM 6 (XGM: 4 a 14 kHz; XGM2: 3 a 13,3 kHz ou 6,65 kHz).
@@ -31,7 +31,7 @@ var RGXGM = (function () {
     if (!b || b.length < 0x108) return '';
     if (tag(b, 0, 'XGM ')) return 'xgm';
     if (tag(b, 0, 'XGM2')) return 'xgm2';
-    if (/^(xgc|bin|xgm|xg2|xgm2)$/i.test(ext || '')) { if (pareceX2(b, 0)) return 'xgm2'; if (pareceXgc(b)) return 'xgc'; }
+    if (/^(xgc|bin|xgm|xg2|xgm2|xgz)$/i.test(ext || '')) { if (pareceX2(b, 0)) return 'xgm2'; if (pareceXgc(b)) return 'xgc'; }
     return '';
   }
 
@@ -89,7 +89,20 @@ var RGXGM = (function () {
       if (fim) { if (q.length) { if (laco >= 0) Q.resto = q; else Q.push(q); } break; }
       o = f; if (!pula) { Q.push(q); q = []; }
     }
-    return { pal: b[0xFF] & 1, am: leAmostras1(b, 0, 0x100), gd3: null, m: { Q: Q, laco: laco >= 0 && onde[laco] != null ? onde[laco] : -1 } };
+    return { pal: b[0xFF] & 1, am: leAmostras1(b, 0, 0x100), gd3: null, m: alinha(Q, b[0xFF] & 1 ? 2 : 3, laco >= 0 && onde[laco] != null ? onde[laco] : -1) };
+  }
+
+  // O .xgc guarda os samples "s" quadros antes da música (3 em NTSC, 2 em PAL), porque o driver leva esse tempo para tocar a memória
+  // de PCM, e abre com quadros vazios para caber. Aqui o som sai na hora: junta de novo e tira os quadros vazios do começo.
+  function alinha(Q, s, laco) {
+    var n = Q.length, R = [], v = 0, i;
+    function ehPcm(a) { return a[0] === 3; } function naoPcm(a) { return a[0] !== 3; }
+    for (i = 0; i < n; i++) R.push(Q[i].filter(naoPcm).concat(i >= s ? Q[i - s].filter(ehPcm) : []));
+    // sample guardado bem no fim: soa já na volta do laço
+    for (i = Math.max(0, n - s); i < n; i++) { var x = Q[i].filter(ehPcm); if (!x.length) continue; if (laco >= 0) { var k = laco + (i + s - n); if (k < n) R[k] = R[k].concat(x); } else { while (R.length <= i + s) R.push([]); R[i + s] = R[i + s].concat(x); } }
+    while (v < 3 && v < R.length - 1 && !R[v].length && (laco < 0 || laco > v)) v++;
+    R = R.slice(v); if (Q.resto) R.resto = Q.resto;
+    return { Q: R, laco: laco >= 0 ? laco - v : -1 };
   }
 
   // ── XGM2 ──
