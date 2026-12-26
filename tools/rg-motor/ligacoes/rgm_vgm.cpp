@@ -4,7 +4,9 @@
 // o fade e o fim é o player do Registro Gamer (rg-player.js).
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <vector>
+#include <algorithm>
 #include <string>
 #include <emscripten.h>
 
@@ -28,6 +30,7 @@ namespace {
 PlayerA* plr = NULL;
 DATA_LOADER* loader = NULL;
 UINT8* fileCopy = NULL;
+UINT32 fileLen = 0;
 std::vector<INT16> buf;
 UINT32 sampleRate = 44100;
 bool started = false;
@@ -37,17 +40,20 @@ bool started = false;
 struct Voice { UINT32 devId; UINT8 linked; UINT8 chn; std::string name; std::string chip; };
 std::vector<Voice> voices;
 std::vector<UINT8> muted;
+std::vector<float> ganho;   // volume de cada voz no player (1 = normal)
+void ganhoFecha();
 std::string scratch;
 
 // emulador preferido por tipo de chip (FCC do núcleo; 0 = o padrão do libvgm)
 UINT32 coreFor[0x100];
 
 void unload() {
+  ganhoFecha();
   if (plr) { if (started) plr->Stop(); plr->UnloadFile(); }
   started = false;
   if (loader) { DataLoader_Deinit(loader); loader = NULL; }
   if (fileCopy) { free(fileCopy); fileCopy = NULL; }
-  voices.clear(); muted.clear();
+  voices.clear(); muted.clear(); ganho.clear();
 }
 
 void collectVoices() {
@@ -76,7 +82,7 @@ void collectVoices() {
       voices.push_back(v);
     }
   }
-  muted.assign(voices.size(), 0);
+  muted.assign(voices.size(), 0); ganho.assign(voices.size(), 1.0f);
 }
 
 void applyMutes() {
@@ -91,12 +97,89 @@ void applyMutes() {
   for (size_t k = 0; k < ids.size(); k++) {
     PLR_MUTE_OPTS mo; memset(&mo, 0, sizeof(mo));
     for (size_t i = 0; i < voices.size(); i++) {
-      if (voices[i].devId != ids[k] || !muted[i]) continue;
+      if (voices[i].devId != ids[k] || (!muted[i] && ganho[i] == 1.0f)) continue;   // (volume próprio: toca numa cópia)
       mo.chnMute[voices[i].linked] |= (1u << voices[i].chn);
     }
     eng->SetDeviceMuting(ids[k], mo);
   }
 }
+
+// ───────────── volume de cada voz ─────────────
+// Os chips do libvgm não têm volume por canal. A voz com volume diferente de 1 fica muda no player principal e toca numa
+// cópia dele, no mesmo ponto da música, multiplicada pelo volume; vozes com o mesmo volume dividem a mesma cópia (no
+// máximo 8 cópias: passou disso, os volumes mais parecidos se juntam). Sem volume mexido não existe cópia nenhuma.
+struct ScopeInst { PlayerA* p; DATA_LOADER* ld; UINT8* data; };
+void scopeFree(ScopeInst& si);
+bool scopeOpenOne(const UINT8* data, UINT32 len, ScopeInst& si, UINT32 taxa);
+struct Copia { ScopeInst si; float g; std::vector<UINT8> vozes; };
+std::vector<Copia> copias;
+std::vector<INT16> gBuf;
+bool gMudou = false; double veloc = 1.0; UINT32 gParada = 0;
+
+void ganhoFecha() { for (size_t i = 0; i < copias.size(); i++) scopeFree(copias[i].si); copias.clear(); gMudou = false; gParada = 0; }
+void ganhoMudas(Copia& c) {
+  PlayerBase* eng = c.si.p->GetPlayer(); if (!eng) return;
+  std::vector<PLR_DEV_INFO> devs; eng->GetSongDeviceInfo(devs);
+  for (size_t d = 0; d < devs.size(); d++) {
+    if (devs[d].parentIdx != (UINT32)-1) continue;
+    PLR_MUTE_OPTS mo; memset(&mo, 0, sizeof(mo));
+    mo.chnMute[0] = 0xFFFFFFFF; mo.chnMute[1] = 0xFFFFFFFF;
+    for (size_t v = 0; v < voices.size(); v++) if (c.vozes[v] && voices[v].devId == devs[d].id) mo.chnMute[voices[v].linked] &= ~(1u << voices[v].chn);
+    eng->SetDeviceMuting(devs[d].id, mo);
+  }
+}
+// leva a cópia até a amostra: pula para 2 s antes e toca sem som, para as notas já chegarem soando
+void ganhoPosiciona(Copia& c, UINT32 smpl) {
+  UINT32 antes = std::min(smpl, sampleRate * 2);
+  if (smpl > antes) c.si.p->Seek(PLAYPOS_SAMPLE, smpl - antes);
+  gBuf.resize(std::max(gBuf.size(), (size_t)8192));
+  while (antes) { UINT32 k = std::min(antes, (UINT32)4096); c.si.p->Render(k * 4, gBuf.data()); antes -= k; }
+}
+void ganhoAcerta() {
+  if (!gMudou || !plr || !started) return;
+  gMudou = false;
+  // os volumes diferentes de 1 que estão soando
+  std::vector<float> gs;
+  for (size_t i = 0; i < voices.size(); i++) if (!muted[i] && ganho[i] != 1.0f && ganho[i] > 0) gs.push_back(ganho[i]);
+  std::sort(gs.begin(), gs.end()); gs.erase(std::unique(gs.begin(), gs.end()), gs.end());
+  while (gs.size() > 8) {
+    size_t m = 0; for (size_t i = 1; i + 1 < gs.size(); i++) if (gs[i + 1] / gs[i] < gs[m + 1] / gs[m]) m = i;
+    gs[m] = (gs[m] + gs[m + 1]) / 2; gs.erase(gs.begin() + m + 1);
+  }
+  PlayerBase* eng = plr->GetPlayer();
+  UINT32 pos = eng ? eng->GetCurPos(PLAYPOS_SAMPLE) : 0;
+  while (copias.size() < gs.size()) {
+    Copia c; c.g = 0; c.vozes.assign(voices.size(), 0);
+    if (!scopeOpenOne(fileCopy, fileLen, c.si, sampleRate)) { scopeFree(c.si); break; }
+    if (veloc != 1.0) c.si.p->SetPlaybackSpeed(veloc);
+    ganhoPosiciona(c, pos);
+    copias.push_back(c);
+  }
+  for (size_t k = 0; k < copias.size(); k++) { copias[k].g = k < gs.size() ? gs[k] : 0; copias[k].vozes.assign(voices.size(), 0); }
+  size_t usadas = std::min(copias.size(), gs.size());
+  for (size_t i = 0; i < voices.size() && usadas; i++) {
+    if (muted[i] || ganho[i] == 1.0f || ganho[i] <= 0) continue;
+    size_t m = 0; for (size_t k = 1; k < usadas; k++) if (fabs(copias[k].g - ganho[i]) < fabs(copias[m].g - ganho[i])) m = k;
+    copias[m].vozes[i] = 1;
+  }
+  for (size_t k = 0; k < copias.size(); k++) ganhoMudas(copias[k]);
+  applyMutes();
+}
+void ganhoSoma(float* outL, float* outR, UINT32 frames) {
+  if (copias.empty()) return;
+  if (gBuf.size() < frames * 2) gBuf.resize(frames * 2);
+  bool uso = false;
+  for (size_t c = 0; c < copias.size(); c++) {
+    UINT32 got = copias[c].si.p->Render(frames * 4, gBuf.data()) / 4;
+    if (copias[c].g <= 0) continue;
+    uso = true; float g = copias[c].g / 65536.0f;
+    for (UINT32 i = 0; i < got; i++) { outL[i] += gBuf[i * 2] * g; outR[i] += gBuf[i * 2 + 1] * g; }
+  }
+  // volumes todos de volta ao normal há 3 s: as cópias saem
+  if (uso) gParada = 0; else if ((gParada += frames) > sampleRate * 3) ganhoFecha();
+}
+void ganhoSeek(UINT32 smpl) { for (size_t i = 0; i < copias.size(); i++) { copias[i].si.p->Seek(PLAYPOS_SAMPLE, smpl); ganhoMudas(copias[i]); } }
+void ganhoVelocidade() { for (size_t i = 0; i < copias.size(); i++) copias[i].si.p->SetPlaybackSpeed(veloc); }
 
 } // namespace
 
@@ -122,7 +205,7 @@ EMSCRIPTEN_KEEPALIVE int rgm_vgm_open(const UINT8* data, UINT32 len, UINT32 rate
   plr->SetConfiguration(cfg);
   fileCopy = (UINT8*)malloc(len);
   if (!fileCopy) return 2;
-  memcpy(fileCopy, data, len);
+  memcpy(fileCopy, data, len); fileLen = len;
   loader = MemoryLoader_Init(fileCopy, len);
   if (!loader) return 3;
   DataLoader_SetPreloadBytes(loader, 0x100);
@@ -149,12 +232,14 @@ EMSCRIPTEN_KEEPALIVE int rgm_vgm_open(const UINT8* data, UINT32 len, UINT32 rate
 // Renderiza `frames` quadros em dois buffers float (esquerdo e direito).
 // Devolve quantos quadros saíram (0 = acabou de vez).
 EMSCRIPTEN_KEEPALIVE UINT32 rgm_vgm_render(float* outL, float* outR, UINT32 frames) {
+  ganhoAcerta();
   if (!plr || !started) { memset(outL, 0, frames * 4); memset(outR, 0, frames * 4); return 0; }
   if (buf.size() < frames * 2) buf.resize(frames * 2);
   UINT32 bytes = plr->Render(frames * 4, buf.data());
   UINT32 got = bytes / 4;
   for (UINT32 i = 0; i < got; i++) { outL[i] = buf[i * 2] / 65536.0f; outR[i] = buf[i * 2 + 1] / 65536.0f; }
   for (UINT32 i = got; i < frames; i++) { outL[i] = 0; outR[i] = 0; }
+  ganhoSoma(outL, outR, frames);
   return got;
 }
 
@@ -174,10 +259,13 @@ EMSCRIPTEN_KEEPALIVE void rgm_vgm_seek_ms(double ms) {
   UINT32 smpl = (UINT32)(ms / 1000.0 * eng->GetSampleRate() + 0.5);
   plr->Seek(PLAYPOS_SAMPLE, smpl);
   applyMutes();
+  ganhoSeek(smpl);
 }
 
 EMSCRIPTEN_KEEPALIVE void rgm_vgm_set_speed(double s) {
-  if (plr) plr->SetPlaybackSpeed(s > 0 ? s : 1.0);
+  veloc = s > 0 ? s : 1.0;
+  if (plr) plr->SetPlaybackSpeed(veloc);
+  ganhoVelocidade();
 }
 
 EMSCRIPTEN_KEEPALIVE int rgm_vgm_voice_count(void) { return (int)voices.size(); }
@@ -191,8 +279,13 @@ EMSCRIPTEN_KEEPALIVE const char* rgm_vgm_voice_chip(int i) {
 }
 EMSCRIPTEN_KEEPALIVE void rgm_vgm_mute(int i, int on) {
   if (i < 0 || i >= (int)voices.size()) return;
-  muted[i] = on ? 1 : 0;
+  muted[i] = on ? 1 : 0; gMudou = true;
   applyMutes();
+}
+// volume da voz (1 = normal, 0 = nada, 2 = o dobro)
+EMSCRIPTEN_KEEPALIVE void rgm_vgm_gain(int i, float g) {
+  if (i < 0 || i >= (int)voices.size() || ganho[i] == g) return;
+  ganho[i] = g; gMudou = true;
 }
 
 // Etiquetas do arquivo (TITLE, GAME, ARTIST...), em UTF-8
@@ -216,7 +309,6 @@ EMSCRIPTEN_KEEPALIVE void rgm_vgm_close(void) { unload(); }
 // separado do som principal, em passo com ele: cada bloco que o player principal renderiza, as cópias
 // renderizam também, e o osciloscópio de cada canal mostra exatamente o que soa naquele instante.
 namespace {
-struct ScopeInst { PlayerA* p; DATA_LOADER* ld; UINT8* data; };
 std::vector<ScopeInst> sc;
 std::vector<float> scOut;
 std::vector<INT16> scBuf;
@@ -229,13 +321,13 @@ void scopeFree(ScopeInst& si) {
 }
 void scopeClose() { for (size_t i = 0; i < sc.size(); i++) scopeFree(sc[i]); sc.clear(); }
 
-bool scopeOpenOne(const UINT8* data, UINT32 len, ScopeInst& si) {
+bool scopeOpenOne(const UINT8* data, UINT32 len, ScopeInst& si, UINT32 taxa) {
   si.p = new PlayerA(); si.ld = NULL; si.data = NULL;
   si.p->RegisterPlayerEngine(new VGMPlayer);
   si.p->RegisterPlayerEngine(new S98Player);
   si.p->RegisterPlayerEngine(new DROPlayer);
   si.p->RegisterPlayerEngine(new GYMPlayer);
-  if (si.p->SetOutputSettings(scRate, 2, 16, 4096)) return false;
+  if (si.p->SetOutputSettings(taxa, 2, 16, 4096)) return false;
   PlayerA::Config cfg = si.p->GetConfiguration();
   cfg.masterVol = 0x10000; cfg.loopCount = 0; cfg.fadeSmpls = 0; cfg.endSilenceSmpls = 0; cfg.pbSpeed = 1.0;
   si.p->SetConfiguration(cfg);
@@ -283,7 +375,7 @@ EMSCRIPTEN_KEEPALIVE int rgm_vgm_scope_open(const UINT8* data, UINT32 len, UINT3
   scRate = rate ? rate : 44100;
   for (size_t v = 0; v < voices.size(); v++) {
     ScopeInst si;
-    if (!scopeOpenOne(data, len, si)) { scopeFree(si); scopeClose(); return 0; }
+    if (!scopeOpenOne(data, len, si, scRate)) { scopeFree(si); scopeClose(); return 0; }
     sc.push_back(si);
     scopeSolo(sc.back(), v);
   }

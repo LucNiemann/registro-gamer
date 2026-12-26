@@ -1054,7 +1054,7 @@ void OPNABase::ADPCMBMix(Sample* dest, uint count)
 					if (!adpcmplay)
 						break;
 				}
-				int s = (adplc * apout0 + (8192-adplc) * apout1) >> 13;
+				int s = rgV(6, (adplc * apout0 + (8192-adplc) * apout1) >> 13);
 				StoreSample(dest[0], s & maskl);
 				StoreSample(dest[1], s & maskr);
 				dest += 2;
@@ -1067,7 +1067,7 @@ void OPNABase::ADPCMBMix(Sample* dest, uint count)
 					apout0 = apout1, apout1 = 0;
 					adplc += 8192;
 				}
-				int s = (adplc * apout1) >> 13;
+				int s = rgV(6, (adplc * apout1) >> 13);
 				StoreSample(dest[0], s & maskl);
 				StoreSample(dest[1], s & maskr);
 				dest += 2;
@@ -1089,7 +1089,7 @@ void OPNABase::ADPCMBMix(Sample* dest, uint count)
 					adplc -= t;
 				}
 				adplc -= 8192;
-				s >>= 13;
+				s = rgV(6, s >> 13);
 				StoreSample(dest[0], s & maskl);
 				StoreSample(dest[1], s & maskr);
 				dest += 2;
@@ -1149,22 +1149,22 @@ void OPNABase::FMMix(Sample* buffer, int nsamples)
 
 void OPNABase::MixSubSL(int activech, ISample** dest)
 {
-	if (activech & 0x001) (*dest[0]  = ch[0].CalcL());
-	if (activech & 0x004) (*dest[1] += ch[1].CalcL());
-	if (activech & 0x010) (*dest[2] += ch[2].CalcL());
-	if (activech & 0x040) (*dest[3] += ch[3].CalcL());
-	if (activech & 0x100) (*dest[4] += ch[4].CalcL());
-	if (activech & 0x400) (*dest[5] += ch[5].CalcL());
+	if (activech & 0x001) (*dest[0]  = rgV(0, ch[0].CalcL()));
+	if (activech & 0x004) (*dest[1] += rgV(1, ch[1].CalcL()));
+	if (activech & 0x010) (*dest[2] += rgV(2, ch[2].CalcL()));
+	if (activech & 0x040) (*dest[3] += rgV(3, ch[3].CalcL()));
+	if (activech & 0x100) (*dest[4] += rgV(4, ch[4].CalcL()));
+	if (activech & 0x400) (*dest[5] += rgV(5, ch[5].CalcL()));
 }
 
 inline void OPNABase::MixSubS(int activech, ISample** dest)
 {
-	if (activech & 0x001) (*dest[0]  = ch[0].Calc());
-	if (activech & 0x004) (*dest[1] += ch[1].Calc());
-	if (activech & 0x010) (*dest[2] += ch[2].Calc());
-	if (activech & 0x040) (*dest[3] += ch[3].Calc());
-	if (activech & 0x100) (*dest[4] += ch[4].Calc());
-	if (activech & 0x400) (*dest[5] += ch[5].Calc());
+	if (activech & 0x001) (*dest[0]  = rgV(0, ch[0].Calc()));
+	if (activech & 0x004) (*dest[1] += rgV(1, ch[1].Calc()));
+	if (activech & 0x010) (*dest[2] += rgV(2, ch[2].Calc()));
+	if (activech & 0x040) (*dest[3] += rgV(3, ch[3].Calc()));
+	if (activech & 0x100) (*dest[4] += rgV(4, ch[4].Calc()));
+	if (activech & 0x400) (*dest[5] += rgV(5, ch[5].Calc()));
 }
 
 // ---------------------------------------------------------------------------
@@ -1573,7 +1573,7 @@ void OPNA::RhythmMix(Sample* buffer, uint count)
 				
 				for (Sample* dest = buffer; dest<limit && r.pos < r.size; dest+=2)
 				{
-					int sample = (r.sample[r.pos / 1024] * vol) >> 12;
+					int sample = rgV(7, (r.sample[r.pos / 1024] * vol) >> 12);
 					r.pos += r.step;
 					StoreSample(dest[0], sample & maskl);
 					StoreSample(dest[1], sample & maskr);

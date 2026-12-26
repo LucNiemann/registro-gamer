@@ -1,0 +1,33 @@
+--- a/control.c
++++ b/control.c
+@@ -382,7 +382,7 @@
+ 
+ 	ret = p->channel_vol[chn];
+ 
+-	if (vol >= 0 && vol <= 100) {
++	if (vol >= 0 && vol <= 400) {	/* Registro Gamer: ate 400% (era 100) */
+ 		p->channel_vol[chn] = vol;
+ 	}
+ 
+--- a/player.c
++++ b/player.c
+@@ -1088,9 +1088,6 @@
+ 	finalvol = (uint32)(vol_envelope * p->gvol * xc->mastervol /
+ 		m->gvolbase * ((int)finalvol * 0x40 / m->volbase)) >> 18;
+ 
+-	/* Apply channel volume */
+-	finalvol = finalvol * get_channel_vol(ctx, chn) / 100;
+-
+ #ifndef LIBXMP_CORE_PLAYER
+ 	/* Volume translation table (for PTM, ARCH, COCO) */
+ 	if (m->vol_table) {
+@@ -1100,6 +1097,9 @@
+ 	}
+ #endif
+ 
++	/* Apply channel volume (Registro Gamer: depois da tabela, porque pode passar de 100) */
++	finalvol = finalvol * get_channel_vol(ctx, chn) / 100;
++
+ 	if (HAS_QUIRK(QUIRK_INSVOL)) {
+ 		finalvol = (finalvol * instrument->vol * xc->gvl) >> 12;
+ 	}

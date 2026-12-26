@@ -13,7 +13,9 @@
 #include "he/iop.h"
 #include "he/r3000.h"
 #include "he/bios.h"
+#ifndef RG_SEM_BIOS
 #include "he/hebios_z.h"
+#endif
 
 #ifdef _MSC_VER
 #define strncasecmp _strnicmp
@@ -21,12 +23,17 @@
 #include <strings.h>
 #endif
 
-// gancho do Tracker: sem uso no player; o rg-rip2.js liga para extrair o formato SPU (escritas no SPU do PS1)
-void (*rg_psx_spu_cb)(const unsigned char* ram, uint32 a, uint16 d) = 0;
-void rg_psx_spu(const unsigned char* ram, uint32 a, uint16 d) { if (rg_psx_spu_cb) rg_psx_spu_cb(ram, a, d); }
+void rg_psx_spu(const unsigned char* ram, uint32 a, uint16 d) { (void)ram; (void)a; (void)d; }   // gancho do Tracker (aqui sem uso)
 double rg_spu_samples = 0;            // relógio das escritas (usado na importação do Tracker)
 unsigned rg_voice_mask = 0xFFFFFF;    // vozes do SPU que podem tocar (KEY ON das caladas não passa)
 static int versao;   /* (definida abaixo) */
+extern float rg_spu_ganho[2][24]; extern unsigned rg_spu_ganhos[2];
+// volume da voz (1 = normal): 0-23 = núcleo 0, 24-47 = núcleo 1 (PS2)
+void psx_rg_ganho(int i, float g) {
+  if (i < 0 || i > 47) return;
+  rg_spu_ganho[i / 24][i % 24] = g;
+  if (g == 1.0f) rg_spu_ganhos[i / 24] &= ~(1u << (i % 24)); else rg_spu_ganhos[i / 24] |= 1u << (i % 24);
+}
 void psx_rg_mute(unsigned caladas) { rg_voice_mask = ~caladas & 0xFFFFFF; }
 // PS2: 24 vozes em cada núcleo do SPU2 (gancho do Tracker aqui sem uso)
 #ifndef RG_PSF2_RIP   /* o rg-rip2.js (importação do Tracker) define o seu */
@@ -51,6 +58,9 @@ static uint8_t* fs[16]; static uint32_t fsTam[16]; static int nFs = 0;   // áre
 static uint32_t le32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 
 int psx_rg_begin(void) {
+#ifdef RG_SEM_BIOS
+  (void)bios; return -1;   /* versão da Play Store: sem a BIOS */
+#else
   if (!bios) {
     uLongf n = HEBIOS_RAW;
     bios = (unsigned char*)malloc(HEBIOS_RAW);
@@ -69,6 +79,7 @@ int psx_rg_begin(void) {
   nFs = 0;
   psx_rg_mute2(0, 0);
   return 0;
+#endif
 }
 
 // ── PSF2: sistema de arquivos virtual (especificação do PSF2, Neill Corlett) ──

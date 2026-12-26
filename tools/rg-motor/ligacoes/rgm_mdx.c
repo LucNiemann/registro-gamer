@@ -75,3 +75,7 @@ EMSCRIPTEN_KEEPALIVE void rgm_mdx_skip_to_ms(double ms, char* path, char* pcmdir
     posSamples += CH;
   }
 }
+
+// volume de cada voz (1 = normal; 0-7 FM, 8-15 PCM): ym2151.c e pcm8.c (alteracoes/mdxmini-volumes.patch)
+extern float rgm_mdx_ganho[16]; extern unsigned rgm_mdx_ganhos;
+EMSCRIPTEN_KEEPALIVE void rgm_mdx_gain(int i, float g) { if (i < 0 || i > 15) return; rgm_mdx_ganho[i] = g; if (g == 1.0f) rgm_mdx_ganhos &= ~(1u << i); else rgm_mdx_ganhos |= 1u << i; }

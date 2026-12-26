@@ -9,6 +9,6 @@ SRC="ht/satsound.c ht/dcsound.c ht/arm.c ht/yam.c ht/c68k/c68k.c ht/c68k/c68kexe
 ZS="$Z/adler32.c $Z/crc32.c $Z/inflate.c $Z/inffast.c $Z/inftrees.c $Z/uncompr.c $Z/zutil.c"
 FL="-DEMU_COMPILE -DEMU_LITTLE_ENDIAN -DNDEBUG -DC68K_NO_JUMP_TABLE -I$Z -Iht -w"
 emcc -O3 $FL rgssf.c rgdsf.c $SRC $ZS -sMODULARIZE=1 -sEXPORT_NAME=RGSSF -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web,node \
-  -sEXPORTED_FUNCTIONS=_ssf_begin,_ssf_add_psf,_ssf_start,_ssf_render,_ssf_mute,_dsf_begin,_dsf_add_psf,_dsf_start,_dsf_render,_dsf_mute,_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16 \
+  -sEXPORTED_FUNCTIONS=_ssf_begin,_ssf_add_psf,_ssf_start,_ssf_render,_ssf_mute,_ssf_ganho,_dsf_begin,_dsf_add_psf,_dsf_start,_dsf_render,_dsf_mute,_dsf_ganho,_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16 \
   -o ../../chiptune-player/rg-ssf.js
 gcc -O2 $FL rgssf.c rgdsf.c ssfwav.c $SRC -lz -o ssfwav || echo "(ssfwav nativo não compilou: precisa do zlib do sistema)"

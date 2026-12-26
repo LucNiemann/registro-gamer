@@ -787,7 +787,9 @@ void EMU_CALL spu_render(void *state, sint16 *buf, uint32 samples) {
     spucore_render(CORESTATE(0), SPURAM, buf, NULL, samples, mainout, effectout);
   } else {
     spucore_render(CORESTATE(0), SPURAM, buf, NULL, samples, mainout, effectout);
+    { extern int rg_spu_nucleo; rg_spu_nucleo = 1;   // Registro Gamer: volumes das vozes do 2º núcleo
     spucore_render(CORESTATE(1), SPURAM, buf, buf , samples, mainout, effectout);
+    rg_spu_nucleo = 0; }
 //    spucore_render(CORESTATE(1), SPURAM, buf, NULL, samples);
   }
 }
@@ -803,7 +805,9 @@ void EMU_CALL spu_render_ext(void *state, sint16 *buf, sint16 *ext, uint32 sampl
     spucore_render(CORESTATE(0), SPURAM, buf, ext, samples, mainout, effectout);
   } else {
     spucore_render(CORESTATE(0), SPURAM, buf, ext, samples, mainout, effectout);
+    { extern int rg_spu_nucleo; rg_spu_nucleo = 1;   // Registro Gamer: volumes das vozes do 2º núcleo
     spucore_render(CORESTATE(1), SPURAM, buf, buf, samples, mainout, effectout);
+    rg_spu_nucleo = 0; }
 //    spucore_render(CORESTATE(1), SPURAM, buf, NULL, samples);
   }
 }

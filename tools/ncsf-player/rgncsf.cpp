@@ -24,6 +24,7 @@ static uint32_t le32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16
 extern "C" {
 
 int ncsf_add_exe(const uint8_t* d, int cap);
+static float ganho[16]; static uint32_t ganhos = 0;
 void ncsf_begin(void) { player.reset(); sdat.reset(); sdatDados.clear(); sseqNum = 0; }
 
 // um arquivo .ncsf/.minincsf/.ncsflib inteiro (PSF versão 0x25); devolve 0 se deu certo
@@ -84,6 +85,7 @@ int ncsf_render(int16_t* buf, int frames) {
         c.IncrementSample();
         if (mudos & (1u << i)) continue;
         uint8_t sh = c.reg.volumeDiv; if (sh == 3) sh = 4;
+        if (ganhos & (1u << i)) a = (int32_t)(a * ganho[i]);
         a = muldiv7(a, c.reg.volumeMul) >> sh;
         l += muldiv7(a, 127 - c.reg.panning);
         r += muldiv7(a, c.reg.panning);
@@ -97,5 +99,7 @@ int ncsf_render(int16_t* buf, int frames) {
 
 // canais calados (16 canais do SPU do DS)
 void ncsf_mute(uint32_t m) { mudos = m; }
+// volume do canal (1 = normal)
+void ncsf_ganho(int i, float g) { if (i < 0 || i > 15) return; ganho[i] = g; if (g == 1.0f) ganhos &= ~(1u << i); else ganhos |= 1u << i; }
 
 }

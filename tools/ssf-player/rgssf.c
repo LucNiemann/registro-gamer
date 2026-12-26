@@ -92,3 +92,6 @@ int ssf_render(int16_t* buf, int frames) {
 // canais calados (bit por canal do SCSP)
 extern uint64 yam_rg_mute;
 void ssf_mute(uint32_t mask) { yam_rg_mute=mask; }
+extern float yam_rg_ganho[64]; extern uint64 yam_rg_ganhos;
+// volume do canal (1 = normal)
+void ssf_ganho(int i, float g) { if (i < 0 || i > 31) return; yam_rg_ganho[i] = g; if (g == 1.0f) yam_rg_ganhos &= ~((uint64)1 << i); else yam_rg_ganhos |= (uint64)1 << i; }

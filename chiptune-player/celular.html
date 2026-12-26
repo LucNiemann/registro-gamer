@@ -242,6 +242,23 @@ body.mini #rexp{display:none!important}
 .rch-btn.muted{background:#2a0505;border-color:#c43;color:#e05050}
 .rch-btn.muted:hover{background:#3a0808;border-color:#e03030;color:#ff6060}
 .rch-bname{pointer-events:none}
+.rch-ci{display:inline-flex;flex-direction:column;min-width:46px}
+.rch-ci .rch-btn{justify-content:space-between}
+.rg-cvol{position:relative;height:9px;margin:2px 0 0;border-radius:2px;background:#081208;border:1px solid #1a3a1a;overflow:hidden;cursor:ew-resize;touch-action:pan-y;box-sizing:border-box;outline:none;-webkit-tap-highlight-color:transparent}
+.rg-cvol i{position:absolute;left:0;top:0;bottom:0;background:#1d5a1d;pointer-events:none}
+.rg-cvol::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(160,220,160,.45);pointer-events:none}
+.rg-cvol b{position:absolute;left:0;right:0;top:0;bottom:0;font:700 7px/7px 'Share Tech Mono',monospace;text-align:center;color:#d8ffd8;opacity:0;pointer-events:none}
+.rg-cvol.mexido i{background:#2f9a2f}
+.rg-cvol.mexido b,.rg-cvol.ativo b,.rg-cvol:hover b{opacity:1}
+.rg-cvol.mexido::after,.rg-cvol.ativo::after,.rg-cvol:hover::after{opacity:0}
+.rg-cvol:hover,.rg-cvol:focus-visible,.rg-cvol.ativo{border-color:#39ff14}
+.rch-ci.muted .rg-cvol{opacity:.35}
+.rexp-ch .rch-ci{min-width:74px}
+.rexp-ch .rg-cvol{height:12px}
+.rexp-ch .rg-cvol b{font-size:9px;line-height:10px}
+@media (pointer:coarse){.rg-cvol{height:15px}.rg-cvol b,.rexp-ch .rg-cvol b{font-size:10px;line-height:13px}.rexp-ch .rg-cvol{height:17px}.rexp-ch .rg-cvol b{line-height:15px}.rch-ci{min-width:64px}}
+.rch-all button.rch-vol0{display:none;color:#39ff14}
+.rch-all.vol button.rch-vol0{display:block}
 .rch-bsolo{font-size:8px;font-weight:bold;background:#0b1a1b;border:1px solid #1a3a3a;border-radius:1px;color:#2a6a6a;padding:0 3px;line-height:1.5;transition:all .1s;pointer-events:auto}
 .rch-btn:hover .rch-bsolo{border-color:#2a5a5a;color:#3a9a9a}
 .rch-bsolo.active{background:#0a2a1a;border-color:#39ff14;color:#39ff14;box-shadow:0 0 4px rgba(57,255,20,.4)}
@@ -452,6 +469,7 @@ body.mini #rexp{display:none!important}
     <div class="rch-all">
       <button id="rch-all-on" data-en="ALL ON">TODOS ON</button>
       <button id="rch-all-off" data-en="ALL OFF">TODOS OFF</button>
+      <button class="rch-vol0" data-en="VOLUMES 100%">VOLUMES 100%</button>
     </div>
     <div id="rch-groups"></div>
   </div>
@@ -534,6 +552,7 @@ body.mini #rexp{display:none!important}
       <div class="rch-all">
         <button id="rexp-ch-all-on" data-en="ALL ON">TODOS ON</button>
         <button id="rexp-ch-all-off" data-en="ALL OFF">TODOS OFF</button>
+        <button class="rch-vol0" data-en="VOLUMES 100%">VOLUMES 100%</button>
       </div>
       <div id="rexp-ch-groups"></div>
     </div>
@@ -627,8 +646,9 @@ body.mini #rexp{display:none!important}
     function lsGet(k){try{var v=localStorage.getItem('rgAgc2:'+k);return v===null?null:parseFloat(v);}catch(e){return null;}}
     function lsSet(k,v){try{localStorage.setItem('rgAgc2:'+k,v.toFixed(1));}catch(e){}}
     // ganho da an\u00e1lise pr\u00e9via (medido antes de tocar, na escala do ganhos.json): guardado \u00e0 parte do aprendido ao vivo
-    function psGet(k){try{var v=localStorage.getItem('rgAgcR:'+k);return v===null?null:parseFloat(v);}catch(e){return null;}}
-    function psSet(k,v){try{localStorage.setItem('rgAgcR:'+k,v.toFixed(1));}catch(e){}}
+    function psK(k){return (/\.kss/i.test(k)?'rgAgcR2:':'rgAgcR:')+k;}   // (KSS: o motor mudou de n\u00edvel, mede de novo)
+    function psGet(k){try{var v=localStorage.getItem(psK(k));return v===null?null:parseFloat(v);}catch(e){return null;}}
+    function psSet(k,v){try{localStorage.setItem(psK(k),v.toFixed(1));}catch(e){}}
     function toPath(k){
       k=String(k||'').split('#')[0];
       var m=/[?&]url=([^&]+)/.exec(k); if(m){try{k=decodeURIComponent(m[1]);}catch(e){}}
@@ -816,6 +836,7 @@ body.mini #rexp{display:none!important}
           break;
         case 'loaded': onLoaded(d); break;
         case 'plataforma': emit('plataforma',d); break;
+        case 'vozes': emit('vozes',d); break;   // N64 e V2M: apareceu um canal novo
         case 'position':
           if(typeof d.posMs==='number'){
             if(d.posMs!==lastPosMs){ lastPosMs=d.posMs; lastAdvance=Date.now(); }
@@ -1052,6 +1073,7 @@ body.mini #rexp{display:none!important}
     PB.setVolume=function(v){ volume=v; muted=false; post({type:'volume',level:effVol()}); };
     PB.setMuted=function(m){ muted=!!m; post({type:'volume',level:effVol()}); };
     PB.setVoiceMask=function(mask){ post({type:'voicemask',mask:mask}); };
+    PB.setVoiceGain=function(g){ post({type:'voicegain',gain:g}); };   // volume de cada canal (1 = normal)
     PB.state=function(){ return {list:list,order:order,pos:pos,item:cur(),key:keyOf(cur()),playing:playing,paused:paused,loading:loading,
       posMs:posMs,durMs:durMs,loops:loops,shuffle:shuffle,repeat:repeat,info:info,volume:volume,muted:muted}; };
     PB.keyOf=keyOf;
@@ -1940,7 +1962,7 @@ body.mini #rexp{display:none!important}
   var expTC=g('rexp-tc'), expTD=g('rexp-td'), expFill=g('rexp-fill'), expThumb=g('rexp-thumb'), expBar=g('rexp-bar');
   var expPP=g('rexp-pp'), expLV=g('rexp-lv'), expLD=g('rexp-ld');
 
-  var RG_PLAYER_VERSAO=40;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+  var RG_PLAYER_VERSAO=41;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
   var pb=RGPlayback({
     playerBase:PLAYER, rawBase:RAW, iframe:elIF, version:RG_PLAYER_VERSAO,
     silenceUrl:'https://lucniemann.github.io/registro-gamer/silence.mp3',
@@ -2679,6 +2701,7 @@ body.mini #rexp{display:none!important}
     if(v&&v.names&&v.names.length) showChannels(v.names,v.mask,v.groups); else hideChannels();
     elLD.textContent=loopText();
   });
+  pb.on('vozes',function(d){ var v=d.voices; if(!v||!v.names||voiceNames.length!==v.names.length) return; voiceGroups=v.groups||[]; redesenhaCanais(); });
   pb.on('list',function(e){
     // um arquivo virou v\u00e1rias faixas: guarda e redesenha a pasta
     var byPath={};
@@ -3084,7 +3107,7 @@ body.mini #rexp{display:none!important}
         ov=document.createElement('div');
         ov.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:100008;background:rgba(0,0,0,.65);display:flex;padding:3vh 3vw';
         fr=document.createElement('iframe'); fr.allow='autoplay';
-        fr.src=base+'audio.html?v=4&lang='+(window.rgI18n&&rgI18n.lang||'pt');
+        fr.src=base+'audio.html?v=5&lang='+(window.rgI18n&&rgI18n.lang||'pt');
         fr.style.cssText='flex:1;border:1px solid #1f4a1f;border-radius:10px;background:#0c0a14;min-width:0';
         ov.appendChild(fr);
         ov.addEventListener('click',function(e){ if(e.target===ov) C.fecha(); });
@@ -3425,7 +3448,7 @@ body.mini #rexp{display:none!important}
     // canais: com solo, s\u00f3 os do solo; sem solo, todos menos os calados
     var so=Object.keys(soloSet).length, cap=null;
     if(rgEq.st.on) rgEqMake(function(m){ cap=m; }).envia();
-    var r={nome:p.nome,sub:p.sub,como:{mask:voiceMask.length?voiceMask.map(function(v,i){ return so?!!soloSet[i]:v!==false; }):null,agcDb:p.agcDb,eq:cap,loops:p.loops}};
+    var r={nome:p.nome,sub:p.sub,como:{mask:voiceMask.length?voiceMask.map(function(v,i){ return so?!!soloSet[i]:v!==false; }):null,gain:algumVol()?voiceGain.slice():null,agcDb:p.agcDb,eq:cap,loops:p.loops}};
     if(p.files&&p.files.length){ r.buf=p.files[0].buf; r.libs=p.files.slice(1); r.nome=p.files[0].name||p.nome; } else r.url=p.url;
     return r;
   });
@@ -4498,6 +4521,35 @@ body.mini #rexp{display:none!important}
   }
 
   // \u2500\u2500 Canais (mute / solo) \u2500\u2500
+  // \u2500\u2500 Volume de cada canal \u2500\u2500 trilho de 0 a 200% (100% no meio): arrastar, rodinha do mouse, dois toques voltam a 100%.
+  // O mesmo c\u00f3digo no gadget do celular.
+  function rgCanalVol(v,muda,solta){
+    var d=document.createElement('div'), f=document.createElement('i'), t=document.createElement('b'), ult=0, x0=0, y0=0, deu=false;
+    d.className='rg-cvol'; d.appendChild(f); d.appendChild(t); d.tabIndex=0;
+    d.setAttribute('role','slider'); d.setAttribute('aria-valuemin','0'); d.setAttribute('aria-valuemax','200');
+    function pinta(){ var p=Math.round(v*100); f.style.width=(p/2)+'%'; t.textContent=p+'%'; d.classList.toggle('mexido',p!==100); d.setAttribute('aria-valuenow',p); d.title=rgT('Volume do canal: ','Channel volume: ')+p+rgT('% (dois cliques: 100%)','% (double-click: 100%)'); }
+    function poe(n){ n=Math.max(0,Math.min(2,Math.round(n*20)/20)); if(n===v) return; v=n; pinta(); muda(v); }
+    function de(e){ var r=d.getBoundingClientRect(), n=(e.clientX-r.left)/r.width*2; if(Math.abs(n-1)<0.06) n=1; poe(n); }
+    d.addEventListener('pointerdown',function(e){
+      e.stopPropagation(); if(e.button) return;
+      var g=Date.now(); if(g-ult<350){ ult=0; deu=true; poe(1); return; }
+      ult=g; deu=false; x0=e.clientX; y0=e.clientY; try{ d.setPointerCapture(e.pointerId); }catch(x){} d.classList.add('ativo');
+      if(e.pointerType==='mouse') de(e);
+    });
+    d.addEventListener('pointermove',function(e){ if(deu||!d.classList.contains('ativo')) return; if(e.pointerType!=='mouse'&&Math.abs(e.clientX-x0)<4) return; ult=0; de(e); });
+    function fim(e){ if(!d.classList.contains('ativo')) return; d.classList.remove('ativo'); if(e.type==='pointerup'&&!deu&&e.pointerType!=='mouse'&&ult) de(e); if(solta) solta(); }
+    d.addEventListener('pointerup',fim); d.addEventListener('pointercancel',fim);
+    d.addEventListener('click',function(e){ e.stopPropagation(); });
+    d.addEventListener('wheel',function(e){ e.preventDefault(); e.stopPropagation(); poe(v+(e.deltaY<0?0.05:-0.05)); },{passive:false});
+    d.addEventListener('keydown',function(e){ var k={ArrowRight:0.05,ArrowUp:0.05,ArrowLeft:-0.05,ArrowDown:-0.05}[e.key]; if(k){ e.preventDefault(); e.stopPropagation(); poe(v+k); } else if(e.key==='Home'){ e.preventDefault(); e.stopPropagation(); poe(1); } });
+    d.rgPoe=function(n){ v=n; pinta(); };
+    pinta(); return d;
+  }
+  var voiceGain=[], ganhoEsp=0;
+  function algumVol(){ return voiceGain.some(function(x){ return x!==1; }); }
+  // arrastando, o player recebe no m\u00e1ximo ~25 volumes por segundo (o \u00faltimo sempre vai)
+  function mandaGanho(){ if(ganhoEsp) return; ganhoEsp=setTimeout(function(){ ganhoEsp=0; pb.setVoiceGain(voiceGain.slice()); },40); document.querySelectorAll('.rch-all').forEach(function(x){ x.classList.toggle('vol',algumVol()); }); }
+  function redesenhaCanais(){ buildChannelUI('rch-groups'); buildChannelUI('rexp-ch-groups'); document.querySelectorAll('.rch-all').forEach(function(x){ x.classList.toggle('vol',algumVol()); }); }
   var voiceMask=[], voiceNames=[], voiceGroups=[], soloSet={}, preSoloMask=null;
   function soloCount(){ return Object.keys(soloSet).length; }
   function sendMask(m){ pb.setVoiceMask(m); }
@@ -4525,10 +4577,15 @@ body.mini #rexp{display:none!important}
       if(e.target.classList.contains('rch-bsolo')){ e.stopPropagation(); toggleSolo(idx); return; }
       if(soloCount()) return;
       voiceMask[idx]=!voiceMask[idx];
-      document.querySelectorAll('.rch-btn[data-idx="'+idx+'"]').forEach(function(x){ x.classList.toggle('muted',!voiceMask[idx]); });
+      document.querySelectorAll('.rch-btn[data-idx="'+idx+'"]').forEach(function(x){ x.classList.toggle('muted',!voiceMask[idx]); x.parentNode.classList.toggle('muted',!voiceMask[idx]); });
       sendMask(voiceMask.slice());
     });
-    return b;
+    var ci=document.createElement('div'); ci.className='rch-ci'+(voiceMask[idx]===false?' muted':''); ci.dataset.ci=idx; ci.appendChild(b);
+    ci.appendChild(rgCanalVol(typeof voiceGain[idx]==='number'?voiceGain[idx]:1,function(v){
+      voiceGain[idx]=v; mandaGanho();
+      document.querySelectorAll('.rch-ci[data-ci="'+idx+'"]').forEach(function(x){ if(x!==ci) x.lastChild.rgPoe(v); });
+    }));
+    return ci;
   }
   function paintSolo(){ document.querySelectorAll('.rch-bsolo').forEach(function(s){ s.classList.toggle('active',!!soloSet[s.dataset.sidx]); }); }
   function toggleSolo(idx){
@@ -4541,20 +4598,21 @@ body.mini #rexp{display:none!important}
   function showChannels(names,mask,groups){
     soloSet={}; preSoloMask=null;
     voiceMask=mask&&mask.length?mask.slice():names.map(function(){ return true; });
-    voiceNames=names.slice(0,voiceMask.length); voiceGroups=groups||[];
-    buildChannelUI('rch-groups'); buildChannelUI('rexp-ch-groups');
+    voiceNames=names.slice(0,voiceMask.length); voiceGroups=groups||[]; voiceGain=voiceNames.map(function(){ return 1; });
+    redesenhaCanais();
     g('rch').classList.add('on'); var ec=g('rexp-ch'); if(ec) ec.classList.add('on');
   }
   function hideChannels(){
-    soloSet={}; preSoloMask=null; voiceNames=[]; voiceMask=[]; voiceGroups=[];
+    soloSet={}; preSoloMask=null; voiceNames=[]; voiceMask=[]; voiceGroups=[]; voiceGain=[];
     g('rch').classList.remove('on'); var ec=g('rexp-ch'); if(ec) ec.classList.remove('on');
   }
   function allVoices(on){
     soloSet={}; preSoloMask=null; paintSolo();
     voiceMask=voiceMask.map(function(){ return on; });
-    document.querySelectorAll('.rch-btn').forEach(function(b){ b.classList.toggle('muted',!on); });
+    document.querySelectorAll('.rch-btn').forEach(function(b){ b.classList.toggle('muted',!on); b.parentNode.classList.toggle('muted',!on); });
     sendMask(voiceMask.slice());
   }
+  document.querySelectorAll('.rch-vol0').forEach(function(b){ b.addEventListener('click',function(){ voiceGain=voiceGain.map(function(){ return 1; }); mandaGanho(); redesenhaCanais(); }); });
   g('rch-all-on').addEventListener('click',function(){ allVoices(true); });
   g('rch-all-off').addEventListener('click',function(){ allVoices(false); });
   if(g('rexp-ch-all-on')) g('rexp-ch-all-on').addEventListener('click',function(){ allVoices(true); });

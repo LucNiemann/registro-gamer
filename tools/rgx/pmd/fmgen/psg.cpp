@@ -251,13 +251,13 @@ void PSG::Mix(Sample* dest, int nsamples)
 					{
 						int x, y, z;
 						x = (SCOUNT(0) & chenable[0]) - 1;
-						sample += (olevel[0] + x) ^ x;
+						sample += rgV(0, (olevel[0] + x) ^ x);
 						scount[0] += speriod[0];
 						y = (SCOUNT(1) & chenable[1]) - 1;
-						sample += (olevel[1] + y) ^ y;
+						sample += rgV(1, (olevel[1] + y) ^ y);
 						scount[1] += speriod[1];
 						z = (SCOUNT(2) & chenable[2]) - 1;
-						sample += (olevel[2] + z) ^ z;
+						sample += rgV(2, (olevel[2] + z) ^ z);
 						scount[2] += speriod[2];
 					}
 					sample /= (1 << oversampling);
@@ -285,13 +285,13 @@ void PSG::Mix(Sample* dest, int nsamples)
 
 						int x, y, z;
 						x = ((SCOUNT(0) & chenable[0]) | (nenable[0] & noise)) - 1;		// 0 or -1
-						sample += (olevel[0] + x) ^ x;
+						sample += rgV(0, (olevel[0] + x) ^ x);
 						scount[0] += speriod[0];
 						y = ((SCOUNT(1) & chenable[1]) | (nenable[1] & noise)) - 1;
-						sample += (olevel[1] + y) ^ y;
+						sample += rgV(1, (olevel[1] + y) ^ y);
 						scount[1] += speriod[1];
 						z = ((SCOUNT(2) & chenable[2]) | (nenable[2] & noise)) - 1;
-						sample += (olevel[2] + z) ^ z;
+						sample += rgV(2, (olevel[2] + z) ^ z);
 						scount[2] += speriod[2];
 					}
 					sample /= (1 << oversampling);
@@ -338,13 +338,13 @@ void PSG::Mix(Sample* dest, int nsamples)
 
 					int x, y, z;
 					x = ((SCOUNT(0) & chenable[0]) | (nenable[0] & noise)) - 1;		// 0 or -1
-					sample += (*p1 + x) ^ x;
+					sample += rgV(0, (*p1 + x) ^ x);
 					scount[0] += speriod[0];
 					y = ((SCOUNT(1) & chenable[1]) | (nenable[1] & noise)) - 1;
-					sample += (*p2 + y) ^ y;
+					sample += rgV(1, (*p2 + y) ^ y);
 					scount[1] += speriod[1];
 					z = ((SCOUNT(2) & chenable[2]) | (nenable[2] & noise)) - 1;
-					sample += (*p3 + z) ^ z;
+					sample += rgV(2, (*p3 + z) ^ z);
 					scount[2] += speriod[2];
 				}
 				sample /= (1 << oversampling);

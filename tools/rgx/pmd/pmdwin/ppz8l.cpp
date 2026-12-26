@@ -7,6 +7,7 @@
 #ifdef HAVE_WINDOWS_H
 # include	<windows.h>
 #endif
+#include <vector>
 #include	<stdio.h>
 #include	<stdlib.h>
 #include	<string.h>
@@ -452,13 +453,20 @@ void PPZ8::WORK_INIT(void)
 //-----------------------------------------------------------------------------
 //	πÁ¿Æ°¢Ω–Œœ
 //-----------------------------------------------------------------------------
+// Registro Gamer: volume de cada canal no player (1 = normal). O canal È misturado e a parte dele È refeita com o volume
+float rg_ppz_ganho[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+static std::vector<Sample> rgAnt;
+static void rgAntes(float g, Sample* d, int n) { if (g != 1) rgAnt.assign(d, d + n * 2); }
+static void rgDepois(float g, Sample* d, int n) { if (g != 1) for (int k = 0; k < n * 2; k++) d[k] = rgAnt[k] + (Sample)((d[k] - rgAnt[k]) * g); }
+
 void PPZ8::Mix(Sample* dest, int nsamples)
 {
 	int		i;
 	Sample	*di;
 	Sample	bx;
 
-	for(i = 0; i < PCM_CNL_MAX; i++) {
+	for(i = 0; i < PCM_CNL_MAX; rgDepois(rg_ppz_ganho[i & 7], dest, nsamples), i++) {
+		rgAntes(rg_ppz_ganho[i & 7], dest, nsamples);
 		if(PCM_VOLUME == 0) break;
 		if(channelwork[i].PCM_FLG == 0) continue;
 		if(channelwork[i].PCM_VOL == 0) {

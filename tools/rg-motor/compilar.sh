@@ -20,6 +20,12 @@ baixa jgilje/v2m-player          v2m-player     8a09be0
 baixa divideconcept/FluidLite    FluidLite      4a01cf1
 baixa madler/zlib                zlib           a28e8d5
 [ -d libsidplayfp ] || git clone -q --depth 1 --branch v2.16.1 --recurse-submodules --shallow-submodules https://github.com/libsidplayfp/libsidplayfp libsidplayfp
+# volume de cada canal no player (as mesmas alterações do programa: chiptune-player/programa/motor/alteracoes)
+volumes() { [ -f "$1/.rg-volumes" ] || { (cd "$1/$2" && patch -s -p1 < "$AQUI/alteracoes/$3-volumes.patch") && touch "$1/.rg-volumes"; }; }
+volumes game-music-emu gme gme
+volumes libxmp src libxmp
+volumes v2m-player src v2m
+volumes mdxmini src mdxmini
 O="$W/obj"; mkdir -p $O/z $O/vgm $O/mdx $O/v2m $O/sid $O/midi $O/g
 # zlib (para .vgz)
 for f in adler32 crc32 deflate infback inffast inflate inftrees trees zutil compress uncompr gzclose gzlib gzread gzwrite; do
@@ -51,13 +57,14 @@ R=libsidplayfp/src/builders/residfp-builder/residfp
 grep -q "Registro Gamer" $R/FilterModelConfig6581.cpp || (cd $R && patch -s -p0 < "$AQUI/alteracoes/residfp-sem-threads.patch")
 # avanço rápido da barra de tempo (o SID não é emulado ciclo a ciclo enquanto avança) e o fim dos MUS
 grep -q rg_sid_avanco libsidplayfp/src/builders/residfp-builder/residfp-emu.cpp || (cd libsidplayfp && patch -s -p1 < "$AQUI/alteracoes/residfp-avanco.patch")
+volumes libsidplayfp src sid
 (cd libsidplayfp && [ -f configure ] || autoreconf -vfi >/dev/null 2>&1)
 mkdir -p libsidplayfp/bw && (cd libsidplayfp/bw && emconfigure ../configure --host=wasm32-unknown-emscripten --disable-shared --enable-static --disable-tests \
   CXXFLAGS="-O3 -fexceptions" CFLAGS=-O3 >/dev/null && emmake make -j4 >/dev/null)
 em++ -O3 -fexceptions -Ilibsidplayfp/src -Ilibsidplayfp/bw/src -Ilibsidplayfp/bw -c "$AQUI/ligacoes/rgm_sid.cpp" -o $O/sid/rgm_sid.o
 # FluidLite
 mkdir -p FluidLite/build && (cd FluidLite/build && emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DFLUIDLITE_BUILD_SHARED=OFF -DFLUIDLITE_BUILD_STATIC=ON -DENABLE_SF3=OFF -DCMAKE_C_FLAGS=-O3 >/dev/null && emmake make -j4 >/dev/null)
-emcc -O3 -IFluidLite/include -IFluidLite/build -c "$AQUI/ligacoes/rgm_midi.c" -o $O/midi/rgm_midi.o
+emcc -O3 -IFluidLite/include -IFluidLite/src -IFluidLite/build -c "$AQUI/ligacoes/rgm_midi.c" -o $O/midi/rgm_midi.o
 # ligação final
 SB=libsidplayfp/bw/src
 em++ -O3 -fexceptions $O/vgm/*.o $O/z/*.o $O/mdx/*.o $O/v2m/*.o $O/sid/*.o $O/midi/*.o $O/g/*.o \

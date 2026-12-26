@@ -561,6 +561,15 @@ export class ASAP
 	 * Mutes the selected POKEY channels.
 	 * @param mask An 8-bit mask which selects POKEY channels to be muted.
 	 */
+	rgGanhos(g)
+	{
+		let p = [ this.#pokeys.basePokey, this.#pokeys.extraPokey ];
+		for (let k = 0; k < 2; k++) {
+			let v = [ 0, 1, 2, 3 ].map(i => typeof g[k * 4 + i] == 'number' ? g[k * 4 + i] : 1);
+			p[k].rgGanho = v.some(x => x != 1) ? v : null;
+		}
+	}
+
 	mutePokeyChannels(mask)
 	{
 		this.#pokeys.basePokey.mute(mask);
@@ -3855,6 +3864,8 @@ class PokeyChannel
 
 	#addDelta(pokey, pokeys, cycle, delta)
 	{
+		// Registro Gamer: volume de cada canal no player (ver Pokey.rgGanho)
+		if (pokey.rgNivel) pokey.rgNivel[pokey.channels.indexOf(this)] += delta;
 		pokey.addPokeyDelta(pokeys, cycle, delta, (this.mute & 10) != 0);
 	}
 
@@ -3957,6 +3968,23 @@ class PokeyChannel
 
 class Pokey
 {
+	// Registro Gamer: volume de cada canal no player (1 = normal; null = todos normais). O POKEY soma os volumes dos canais
+	// e passa por uma tabela (a soma não é linear): aqui a soma leva os volumes do player e a tabela é lida entre um passo e outro
+	rgGanho = null;
+	rgNivel = [ 0, 0, 0, 0 ];
+	#rgSoma()
+	{
+		let s = 0, t = Pokey.#COMPRESSED_SUMS;
+		for (let i = 0; i < 4; i++)
+			if ((this.channels[i].mute & 10) == 0)
+				s += this.rgNivel[i] * this.rgGanho[i];
+		if (s <= 0)
+			return 0;
+		if (s >= 60)
+			return (t[60] + (s - 60) * (t[60] - t[59])) * 65536 | 0;
+		let k = s | 0;
+		return (t[k] + (s - k) * (t[k + 1] - t[k])) * 65536 | 0;
+	}
 	constructor()
 	{
 		for (let _i0 = 0; _i0 < 4; _i0++) {
@@ -4018,6 +4046,7 @@ class Pokey
 		this.#iirAcc = 0;
 		this.#iirRate = 264600 / sampleRate | 0;
 		this.#sumDACInputs = 0;
+		this.rgNivel = [ 0, 0, 0, 0 ];
 		this.#sumDACOutputs = 0;
 		this.startFrame();
 	}
@@ -4037,9 +4066,9 @@ class Pokey
 	addPokeyDelta(pokeys, cycle, delta, muted)
 	{
 		this.#sumDACInputs += delta;
-		if (muted)
+		if (muted && !this.rgGanho)
 			return;
-		let newOutput = Pokey.#COMPRESSED_SUMS[this.#sumDACInputs] << 16;
+		let newOutput = this.rgGanho ? this.#rgSoma() : Pokey.#COMPRESSED_SUMS[this.#sumDACInputs] << 16;
 		this.#addDelta(pokeys, cycle, newOutput - this.#sumDACOutputs);
 		this.#sumDACOutputs = newOutput;
 	}

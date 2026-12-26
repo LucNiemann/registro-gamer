@@ -102,3 +102,9 @@ int qsf_render(int16_t* buf, int frames) {
   }
   return frames;
 }
+// canais: 0-15 = PCM, 16-18 = ADPCM. Volume (1 = normal) e calar (volume 0: a voz continua andando e volta no ponto certo)
+extern float rg_qs_ganho[19]; extern uint32_t rg_qs_ganhos;
+static float qg[19] = {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}; static uint32_t qm = 0;
+static void qAplica(void) { rg_qs_ganhos = 0; for (int i = 0; i < 19; i++) { float g = (qm >> i & 1) ? 0 : qg[i]; rg_qs_ganho[i] = g; if (g != 1.0f) rg_qs_ganhos |= 1u << i; } }
+void qsf_mute(uint32_t m) { qm = m; qAplica(); }
+void qsf_ganho(int i, float g) { if (i < 0 || i > 18) return; qg[i] = g; qAplica(); }

@@ -1105,6 +1105,9 @@ static int16_t OPL3_ClipSample(int32_t sample)
     return (int16_t)sample;
 }
 
+/* Registro Gamer: volume de cada canal no player (1 = normal) */
+float rg_opl_ganho[18]; unsigned rg_opl_ganhos = 0;
+
 static void OPL3_ProcessSlot(opl3_slot *slot)
 {
     OPL3_SlotCalcFB(slot);
@@ -1141,6 +1144,7 @@ inline void OPL3_Generate4Ch(opl3_chip *chip, int16_t *buf4)
         channel = &chip->channel[ii];
         out = channel->out;
         accm = *out[0] + *out[1] + *out[2] + *out[3];
+        if (rg_opl_ganhos >> ii & 1) { float x = accm * rg_opl_ganho[ii]; accm = (int16_t)(x > 32767.f ? 32767 : x < -32768.f ? -32768 : x); }   /* Registro Gamer */
 #if OPL_ENABLE_STEREOEXT
         mix[0] += (int16_t)((accm * channel->leftpan) >> 16);
 #else
@@ -1174,6 +1178,7 @@ inline void OPL3_Generate4Ch(opl3_chip *chip, int16_t *buf4)
         channel = &chip->channel[ii];
         out = channel->out;
         accm = *out[0] + *out[1] + *out[2] + *out[3];
+        if (rg_opl_ganhos >> ii & 1) { float x = accm * rg_opl_ganho[ii]; accm = (int16_t)(x > 32767.f ? 32767 : x < -32768.f ? -32768 : x); }   /* Registro Gamer */
 #if OPL_ENABLE_STEREOEXT
         mix[0] += (int16_t)((accm * channel->rightpan) >> 16);
 #else

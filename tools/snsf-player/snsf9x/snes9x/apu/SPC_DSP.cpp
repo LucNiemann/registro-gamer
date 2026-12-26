@@ -490,6 +490,9 @@ VOICE_CLOCK( V3c )
 		run_envelope( v );
 }
 
+// Registro Gamer: volume de cada voz no player (1 = normal), no som direto e no eco
+float rg_dsp_ganho[8]; unsigned rg_dsp_ganhos = 0;
+
 inline void SPC_DSP::voice_output( voice_t const* v, int ch )
 {
 	// Apply left/right volume
@@ -503,6 +506,7 @@ inline void SPC_DSP::voice_output( voice_t const* v, int ch )
 	mute ^= 0x40000000U;
 	amp = mute - 0x40000000U;
 #endif
+	if ( rg_dsp_ganhos & v->vbit ) amp = (int) ( amp * rg_dsp_ganho [v->voice_number] );   // Registro Gamer
 	// Add to output total
 	m.t_main_out [ch] += amp;
 	CLAMP16( m.t_main_out [ch] );

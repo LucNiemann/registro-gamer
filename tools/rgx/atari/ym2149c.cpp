@@ -147,6 +147,8 @@ int16_t	Ym2149c::dcAdjust(int16_t v)
 }
 
 // Tick internal YM2149 state machine at 250Khz ( 2Mhz/8 )
+float rg_ym_ganho[3] = { 1, 1, 1 }; bool rg_ym_ganhos = false;   // Registro Gamer: volume dos canais no player
+
 int Ym2149c::Tick()
 {
 
@@ -201,6 +203,13 @@ int Ym2149c::Tick()
 
 	m_currentVisualLevels = uint16_t(levels);
 
+	if (rg_ym_ganhos)
+	{
+		// Registro Gamer: volume de cada canal. A tabela é a mistura dos 3 juntos; cada um entra na proporção que tem sozinho
+		float a = 0, b = 0;
+		for (int v = 0; v < 3; v++) { float x = s_ym2149RecordedMixTable[levels & (31u << (v * 5))]; a += x; b += x * rg_ym_ganho[v]; }
+		return a > 0 ? (int)(s_ym2149RecordedMixTable[levels] * b / a) : s_ym2149RecordedMixTable[levels];
+	}
 	return (s_ym2149RecordedMixTable[levels]);
 }
 

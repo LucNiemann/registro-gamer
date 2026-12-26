@@ -295,6 +295,7 @@ void hvl_reset_some_stuff( struct hvl_tune *ht )
   for( i=0; i<MAX_CHANNELS; i++ )
   {
     ht->ht_Voices[i].vc_WNRandom          = 0x280;
+    ht->ht_Voices[i].vc_SamplePos         = 0;	/* Registro Gamer: começava com o que houvesse na memória */
     ht->ht_Voices[i].vc_VoiceNum          = i;
     ht->ht_Voices[i].vc_TrackMasterVolume = 0x40;
     ht->ht_Voices[i].vc_TrackOn           = 1;
@@ -1938,6 +1939,7 @@ void hvl_play_irq( struct hvl_tune *ht )
     hvl_set_audio( &ht->ht_Voices[i], ht->ht_Frequency );
 }
 
+float rg_hvl_ganho[32]; uint32_t rg_hvl_ganhos = 0;	/* Registro Gamer: volume dos canais no player (1 = normal) */
 uint32_t rg_hvl_mute = 0;	/* Registro Gamer: canais calados (bit = canal) */
 void hvl_mixchunk( struct hvl_tune *ht, uint32 samples, int8 *buf1, int8 *buf2, int32 bufmod )
 {
@@ -1964,6 +1966,7 @@ void hvl_mixchunk( struct hvl_tune *ht, uint32 samples, int8 *buf1, int8 *buf2, 
     src[i]   = ht->ht_Voices[i].vc_MixSource;
     panl[i]  = ht->ht_Voices[i].vc_PanMultLeft;
     panr[i]  = ht->ht_Voices[i].vc_PanMultRight;
+    if( ( rg_hvl_ganhos >> i ) & 1 ) { panl[i] = (int32)( panl[i] * rg_hvl_ganho[i] ); panr[i] = (int32)( panr[i] * rg_hvl_ganho[i] ); }
     
     /* Ring Modulation */
     rdelta[i]= ht->ht_Voices[i].vc_RingDelta;

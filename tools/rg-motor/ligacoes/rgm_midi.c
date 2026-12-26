@@ -4,8 +4,12 @@
 // com um banco de sons SoundFont (.sf2) gravado na memória do motor pelo player.
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <emscripten.h>
 #include "fluidlite.h"
+#include "fluid_synth.h"   // (interno: as vozes que estão soando, para o volume de cada canal)
+#include "fluid_voice.h"
+#include "fluid_chan.h"
 
 typedef struct { double ms; unsigned char st, d1, d2; int sx, sxLen; } Ev;
 
@@ -24,6 +28,19 @@ static double speed = 1.0;
 static int ended = 0;
 static unsigned int muteMask = 0, usedMask = 0;
 static float bufL[64], bufR[64];
+static float ganho[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // volume de cada canal no player (1 = normal)
+static unsigned int ganhos = 0;   // canais que já tiveram volume próprio
+static void aplicaGanhos(void) {
+  if (!ganhos || !synth) return;
+  for (int i = 0; i < synth->polyphony; i++) {
+    fluid_voice_t* v = synth->voice[i];
+    if (!v || !_PLAYING(v) || !v->channel) continue;
+    int c = fluid_channel_get_num(v->channel); if (c < 0 || c > 15 || !(ganhos >> c & 1)) continue;
+    double g = synth->gain * ganho[c];
+    if (fabs(v->synth_gain - g) > 1e-6) fluid_voice_set_gain(v, g);
+  }
+}
+EMSCRIPTEN_KEEPALIVE void rgm_midi_gain(int c, float g) { if (c < 0 || c > 15) return; ganho[c] = g; if (g != 1.0f) ganhos |= 1u << c; }
 
 // ───── leitura do arquivo ─────
 typedef struct { const unsigned char* p; const unsigned char* end; } Rd;
@@ -193,6 +210,7 @@ EMSCRIPTEN_KEEPALIVE int rgm_midi_render(float* outL, float* outR, int frames) {
   while (done < frames) {
     int n = frames - done; if (n > 64) n = 64;
     while (cur < nEv && evs[cur].ms <= nowMs) send(&evs[cur++], 1);
+    aplicaGanhos();
     fluid_synth_write_float(synth, n, bufL, 0, 1, bufR, 0, 1);
     memcpy(outL + done, bufL, n * 4); memcpy(outR + done, bufR, n * 4);
     nowMs += n * step; done += n;

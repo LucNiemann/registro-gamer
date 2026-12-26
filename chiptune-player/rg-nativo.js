@@ -194,22 +194,34 @@
       },
       voices: function () {
         var v = (info && info.voices) || { names: [], mask: [], groups: [] };
-        return { names: v.names || [], mask: v.mask || [], chips: v.chips || [], groups: h.psgPorUltimo ? h.psgPorUltimo(v.groups || []) : (v.groups || []) };
+        var gs = v.groups || [];
+        if (/^(usf|v2m)$/.test(eng.cls)) { var us = eng._us || 0; gs = gs.map(function (x) { return { name: x.name, voices: x.voices.filter(function (z) { return us >>> z.idx & 1; }) }; }); }
+        return { names: v.names || [], mask: v.mask || [], chips: v.chips || [], groups: h.psgPorUltimo ? h.psgPorUltimo(gs) : gs };
       },
       setVoiceMask: function (m) {
         if (info && info.voices) info.voices.mask = m.slice();
         cmd({ op: 'mask', mask: m.map(function (x) { return !!x; }) });
+      },
+      // volume de cada canal (1 = normal)
+      setVoiceGain: function (g) { eng._ganho = g.slice(); cmd({ op: 'gain', gain: eng._ganho }); },
+      // USF e V2M: as vozes só são conhecidas quando tocam; avisa quando aparece uma nova
+      vozesNovas: function () {
+        if (!/^(usf|v2m)$/.test(eng.cls) || eng._usP) return false;
+        var agora = eng._us || 0; eng._usP = true;
+        cmd({ op: 'usadas' }).then(function (r) { eng._usP = false; if (r && typeof r.usadas === 'number') eng._us = r.usadas >>> 0; }, function () { eng._usP = false; });
+        if (agora === (eng._usV || 0)) return false;
+        eng._usV = agora; return true;
       },
       numSubtunes: function () { return xgo ? xgo.n : (info && info.numSubtunes) || 1; },
       subtune: function () { return xgo ? xgT : (info && info.subtune) || 0; },
       playSubtune: function (i) {
         if (xg) {   // outra música do mesmo .xgm: abre o VGM dela, com os mesmos canais mudos
           var m0 = info && info.voices && info.voices.mask;
-          return eng.load(null, eng._nome, '', i).then(function () { if (m0) eng.setVoiceMask(m0); });
+          return eng.load(null, eng._nome, '', i).then(function () { if (m0) eng.setVoiceMask(m0); if (eng._ganho) eng.setVoiceGain(eng._ganho); });
         }
         eng._pos = 0; eng._at = performance.now(); eng._fim = false;
         return cmd({ op: 'sub', index: i, loops: 1 }).then(function (r) {
-          if (r && r.ok) { var vm = info && info.voices && info.voices.mask; info = r; base = r.durInfo || base; if (vm) info.voices.mask = vm; }
+          if (r && r.ok) { var vm = info && info.voices && info.voices.mask; info = r; base = r.durInfo || base; if (vm) info.voices.mask = vm; if (eng._ganho) eng.setVoiceGain(eng._ganho); }
         });
       },
       title: function () { return (psf ? tags.title : info && info.title) || ''; },

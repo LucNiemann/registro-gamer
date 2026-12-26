@@ -676,6 +676,7 @@ struct organya_internal_sound
     float volume_right;
     float target_volume_left;
     float target_volume_right;
+    float rgG;   /* Registro Gamer: volume do canal no player (1 = normal) */
     org_uint32 volume_ticks;
     org_uint32 total_samples;
     struct organya_context *context;
@@ -727,6 +728,7 @@ typedef struct organya_context
 
     /* User settings */
     float volume;
+    float rg_ganho[16];   /* Registro Gamer: volume de cada canal no player (1 = normal) */
     org_uint32 sample_rate;
     organya_interpolation interpolation;
     double sinc_window_cos[2 * ORG_LANCZOS_WINDOW];
@@ -3048,6 +3050,7 @@ ORG_API organya_result organya_context_init_ex(organya_context *context, org_uin
 
     context->sample_rate = 44100;
     context->volume = 1;
+    for (i = 0; i < 16; ++i) { context->rg_ganho[i] = 1; }   /* Registro Gamer */
     /* Cubic interpolation (4 point Lagrange) is the same as original Organya playback on Windows Vista and later. */
     context->interpolation = ORG_INTERPOLATION_CUBIC;
     context->output_format = ORG_OUTPUT_FORMAT_F32;
@@ -4128,6 +4131,7 @@ ORG_API size_t organya_context_generate_samples(organya_context *context, void *
         {
             for (j = 0; j < ORG_OCTAVE_COUNT; ++j)
             {
+                context->melody_index[i].sounds[j][0].rgG = context->melody_index[i].sounds[j][1].rgG = context->rg_ganho[i];
                 if (context->melody_index[i].sounds[j][0].playing || context->melody_index[i].sounds[j][0].silence_timer > 0)
                 {
                     organya_internal_sound_generate_samples(
@@ -4155,6 +4159,7 @@ ORG_API size_t organya_context_generate_samples(organya_context *context, void *
                 break;
             }
 
+            context->percussion_index[i].sound.rgG = context->rg_ganho[8 + i];
             if (context->percussion_index[i].sound.playing || context->percussion_index[i].sound.silence_timer > 0)
             {
                 organya_internal_sound_generate_samples(
@@ -4497,6 +4502,7 @@ ORG_HOT ORG_PRIVATE void organya_internal_sound_generate_samples(struct organya_
             }
 
             /* Write sample */
+            sample_mixed *= sound->rgG;   /* Registro Gamer */
             output[i * 2 + 0] += (sample_mixed * sound->volume_left);
             output[i * 2 + 1] += (sample_mixed * sound->volume_right);
         }

@@ -652,6 +652,9 @@ static void state_refresh_filter_2(struct qsound_chip *chip)
 
 // Updates a PCM voice. There are 16 voices, each are updated every sample
 // with full rate and volume control.
+// Registro Gamer: volume de cada voz no player (1 = normal; 0-15 PCM, 16-18 ADPCM)
+float rg_qs_ganho[19]; UINT32 rg_qs_ganhos = 0;
+
 INLINE INT16 pcm_update(struct qsound_chip *chip, int voice_no, INT32 *echo_out)
 {
 	struct qsound_voice *v = &chip->voice[voice_no];
@@ -664,6 +667,7 @@ INLINE INT16 pcm_update(struct qsound_chip *chip, int voice_no, INT32 *echo_out)
 	// Read sample from rom and apply volume
 	output = (v->volume * get_sample(chip, v->bank, v->addr))>>14;
 	
+	if (rg_qs_ganhos & (1<<voice_no)) { float x = output * rg_qs_ganho[voice_no]; output = (INT16)(x > 32767.0f ? 32767 : x < -32768.0f ? -32768 : x); }   // Registro Gamer
 	*echo_out += (output * v->echo)<<2;
 	
 	// Add delta to the phase and loop back if required
@@ -799,12 +803,14 @@ static void state_normal_update(struct qsound_chip *chip)
 		for(v=0; v<19; v++)
 		{
 			UINT16 pan_index = chip->voice_pan[v]-0x110;
+			INT32 vo = chip->voice_output[v];   // Registro Gamer: volume dos ADPCM só na mistura (a saída deles alimenta o decodificador)
+			if (v > 15 && (rg_qs_ganhos & (1<<v))) vo = (INT32)(vo * rg_qs_ganho[v]);
 			if(pan_index > 97)
 				pan_index = 97;
 			
 			// Apply different volume tables on the dry and wet inputs.
-			dry -= (chip->voice_output[v] * chip->pan_tables[ch][PANTBL_DRY][pan_index])<<2;
-			wet -= (chip->voice_output[v] * chip->pan_tables[ch][PANTBL_WET][pan_index])<<2;
+			dry -= (vo * chip->pan_tables[ch][PANTBL_DRY][pan_index])<<2;
+			wet -= (vo * chip->pan_tables[ch][PANTBL_WET][pan_index])<<2;
 		}
 		
 		// Apply FIR filter on 'wet' input

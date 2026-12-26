@@ -76,6 +76,9 @@ EMSCRIPTEN_KEEPALIVE void rgm_gme_set_tempo(double t) { if (emu) gme_set_tempo(e
 EMSCRIPTEN_KEEPALIVE int rgm_gme_voice_count(void) { return emu ? gme_voice_count(emu) : 0; }
 EMSCRIPTEN_KEEPALIVE const char* rgm_gme_voice_name(int i) { const char* s = emu ? gme_voice_name(emu, i) : 0; return s ? s : ""; }
 EMSCRIPTEN_KEEPALIVE void rgm_gme_set_mute_mask(int m) { if (emu) gme_mute_voices(emu, m); }
+// volume da voz (1 = normal): alteração nossa no Game Music Emu (alteracoes/gme-volumes.patch)
+void gme_rg_volume(Music_Emu*, int, float);
+EMSCRIPTEN_KEEPALIVE void rgm_gme_gain(int i, float g) { if (emu) gme_rg_volume(emu, i, g); }
 EMSCRIPTEN_KEEPALIVE const char* rgm_gme_type(void) {
   gme_type_t t = emu ? gme_type(emu) : 0;
   return t ? gme_type_system(t) : "";

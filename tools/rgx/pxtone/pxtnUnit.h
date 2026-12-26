@@ -10,6 +10,7 @@
 
 class pxtnUnit: public pxtnData
 {
+public: float rgGanho = 1.0f;   // Registro Gamer: volume da unidade no player (1 = normal)
 private:
 	void operator = (const pxtnUnit& src){ (void)src; }
 	pxtnUnit        (const pxtnUnit& src) : pxtnData() { (void)src; }

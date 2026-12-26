@@ -10,6 +10,6 @@ SRC="$S/SNESSystem.cpp $S/snes9x/cpu.cpp $S/snes9x/cpuexec.cpp $S/snes9x/cpuops.
 ZS="$Z/adler32.c $Z/crc32.c $Z/inflate.c $Z/inffast.c $Z/inftrees.c $Z/uncompr.c $Z/zutil.c"
 FL="-DNDEBUG -DHAVE_STDINT_H -DBLARGG_LITTLE_ENDIAN=1 -I$Z -I$S -I$S/snes9x -I$S/snes9x/apu -w"
 emcc -O3 $FL rgsnsf.cpp $SRC $ZS -sMODULARIZE=1 -sEXPORT_NAME=RGSNSF -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web,node \
-  -sEXPORTED_FUNCTIONS=_snsf_begin,_snsf_add_psf,_snsf_start,_snsf_render,_snsf_mute,_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16 \
+  -sEXPORTED_FUNCTIONS=_snsf_begin,_snsf_add_psf,_snsf_start,_snsf_render,_snsf_mute,_snsf_ganho,_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16 \
   -o ../../chiptune-player/rg-snsf.js
 g++ -O2 $FL rgsnsf.cpp snsfwav.cpp $SRC -lz -o snsfwav || echo "(snsfwav nativo não compilou: precisa do zlib do sistema)"

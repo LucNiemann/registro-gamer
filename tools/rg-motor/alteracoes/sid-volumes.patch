@@ -1,0 +1,93 @@
+--- a/builders/residfp-builder/residfp/Filter.h
++++ b/builders/residfp-builder/residfp/Filter.h
+@@ -105,6 +105,7 @@
+ private:
+     inline int getNormalizedVoice(Voice& v) const
+     {
++        if (v.rgG != 1.f) return fmc.rgNormalizedVoice(v.output() * v.rgG, v.envelope()->output());   // Registro Gamer
+         return fmc.getNormalizedVoice(v.output(), v.envelope()->output());
+     }
+ 
+--- a/builders/residfp-builder/residfp/FilterModelConfig.h
++++ b/builders/residfp-builder/residfp/FilterModelConfig.h
+@@ -307,6 +307,13 @@
+         return to_ushort(N16 * vmin);
+     }
+ 
++    // Registro Gamer: com volume acima de 1 o valor pode sair da faixa
++    inline int rgNormalizedVoice(float value, unsigned int env) const
++    {
++        const double x = N16 * (getVoiceVoltage(value, env) - vmin) + rnd.getNoise();
++        return x < 0. ? 0 : x > 65535. ? 65535 : static_cast<int>(x);
++    }
++
+     inline int getNormalizedVoice(float value, unsigned int env) const
+     {
+         return static_cast<int>(getNormalizedValue(getVoiceVoltage(value, env)));
+--- a/builders/residfp-builder/residfp/SID.h
++++ b/builders/residfp-builder/residfp/SID.h
+@@ -140,6 +140,10 @@
+     void voiceSync(bool sync);
+ 
+ public:
++    void rgGanho(unsigned int v, float g) { voice[v].rgG = g; }   // Registro Gamer: volume da voz no player
++private:
++
++public:
+     SID();
+     ~SID();
+ 
+--- a/builders/residfp-builder/residfp/Voice.h
++++ b/builders/residfp-builder/residfp/Voice.h
+@@ -71,6 +71,7 @@
+         // as an index into a DAC lookup table.
+         return wavDAC[wav] * envDAC[env];
+     }
++    float rgG = 1.f;   // Registro Gamer: volume da voz no player (1 = normal)
+ 
+     /**
+      * Set the analog DAC emulation for waveform generator.
+--- a/builders/residfp-builder/residfp-emu.h
++++ b/builders/residfp-builder/residfp-emu.h
+@@ -69,6 +69,8 @@
+ 
+     void model(SidConfig::sid_model_t model, bool digiboost) override;
+ 
++    void rgGanho(unsigned int v, float g) override { m_sid.rgGanho(v, g); }   // Registro Gamer
++
+     // Specific to residfp
+     void filter(bool enable);
+     void filter6581Curve(double filterCurve);
+--- a/player.cpp
++++ b/player.cpp
+@@ -23,6 +23,8 @@
+ 
+ #include "player.h"
+ 
++extern float rg_sid_ganho;   // Registro Gamer (rgm_sid.cpp)
++
+ #include "sidplayfp/SidTune.h"
+ #include "sidplayfp/sidbuilder.h"
+ 
+@@ -210,9 +212,11 @@
+     return true;
+ }
+ 
++// Registro Gamer: volume da voz no player (1 = normal). Chega pelo mute, com a voz + 16 e o valor nesta variavel (rgm_sid.cpp)
+ void Player::mute(unsigned int sidNum, unsigned int voice, bool enable)
+ {
+     sidemu *s = m_mixer.getSid(sidNum);
++    if (voice >= 16) { if (s != nullptr && voice < 19) s->rgGanho(voice - 16, ::rg_sid_ganho); return; }
+     if (s != nullptr)
+         s->voice(voice, enable);
+ }
+--- a/sidemu.h
++++ b/sidemu.h
+@@ -112,6 +112,7 @@
+      * @param mute true to mute channel
+      */
+     void voice(unsigned int voice, bool mute);
++    virtual void rgGanho(unsigned int, float) {}   // Registro Gamer: volume da voz
+ 
+     /**
+      * Enable/disable filter.

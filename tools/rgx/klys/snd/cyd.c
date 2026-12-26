@@ -497,6 +497,8 @@ static void cyd_advance_oscillators(CydEngine *cyd, CydChannel *chn)
 }
 
 
+float rg_cyd_ganho[64]; unsigned rg_cyd_ganhos = 0;   /* Registro Gamer: volume dos canais no player (1 = normal) */
+
 static Sint32 cyd_output_channel(CydEngine *cyd, CydChannel *chn)
 {
 	Sint32 ovr = 0;
@@ -640,6 +642,7 @@ static Sint32 cyd_output(CydEngine *cyd)
 			}
 #endif
 
+			if (i < 32 && (rg_cyd_ganhos >> i & 1)) o = (Sint32)(o * rg_cyd_ganho[i]);   /* Registro Gamer */
 #ifdef STEREOOUTPUT
 			Sint32 ol = o * chn->gain_left / CYD_STEREO_GAIN, or = o * chn->gain_right / CYD_STEREO_GAIN;
 #endif

@@ -96,3 +96,5 @@ int dsf_render(int16_t* buf, int frames) {
 // canais calados (bit por canal do AICA: lo = canais 1-32, hi = 33-64)
 extern uint64 yam_rg_mute;
 void dsf_mute(uint32_t lo, uint32_t hi) { yam_rg_mute=((uint64)hi<<32)|lo; }
+extern float yam_rg_ganho[64]; extern uint64 yam_rg_ganhos;
+void dsf_ganho(int i, float g) { if (i < 0 || i > 63) return; yam_rg_ganho[i] = g; if (g == 1.0f) yam_rg_ganhos &= ~((uint64)1 << i); else yam_rg_ganhos |= (uint64)1 << i; }

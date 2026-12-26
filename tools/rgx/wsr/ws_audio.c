@@ -93,6 +93,10 @@ void ws_audio_done(void)
 {
 }
 
+/* Registro Gamer: volume de cada canal no player (1 = normal) */
+float rg_ws_ganho[4]; unsigned rg_ws_ganhos = 0;
+#define RGG(x) ((rg_ws_ganhos >> ch & 1) ? (long)((x) * rg_ws_ganho[ch]) : (x))
+
 void ws_audio_update(short *buffer, int length)
 {
 	int i, ch, cnt;
@@ -111,8 +115,8 @@ void ws_audio_update(short *buffer, int length)
 					// VoiceèoóÕ
 					w = ws_ioRam[0x89];
 					w -= 0x80;
-					l += PCMVolumeLeft  * w;
-					r += PCMVolumeRight * w;
+					l += RGG(PCMVolumeLeft  * w);
+					r += RGG(PCMVolumeRight * w);
 				}
 			}
 			else if (SNDMOD&(1<<ch))
@@ -177,8 +181,8 @@ void ws_audio_update(short *buffer, int length)
 					if (!(ChannelMuting & (1 << ch)))
 					{
 						w = (NoiseRng & 1) ? 0x7f : -0x80;
-						l += ws_audio[ch].lvol * w;
-						r += ws_audio[ch].rvol * w;
+						l += RGG(ws_audio[ch].lvol * w);
+						r += RGG(ws_audio[ch].rvol * w);
 					}
 				}
 				else
@@ -196,8 +200,8 @@ void ws_audio_update(short *buffer, int length)
 					w -= 0x80;
 					if (!(ChannelMuting & (1 << ch)))
 					{
-						l += ws_audio[ch].lvol * w;
-						r += ws_audio[ch].rvol * w;
+						l += RGG(ws_audio[ch].lvol * w);
+						r += RGG(ws_audio[ch].rvol * w);
 					}
 				}
 			}

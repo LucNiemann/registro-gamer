@@ -12,3 +12,13 @@ int psf2_start(int rate) { return psx_rg_start(rate); }
 int psf2_render(int16_t* buf, int frames) { return psx_rg_render(buf, frames); }
 // vozes caladas: núcleo 0 (vozes 1-24) e núcleo 1 (25-48)
 void psf2_mute(unsigned c0, unsigned c1) { psx_rg_mute2(c0, c1); }
+// PSF (PlayStation 1): o mesmo motor, com as 24 vozes do SPU
+void psx_rg_mute(unsigned caladas); void psx_rg_ganho(int i, float g); int psx_rg_versao(void);
+int psf_begin(void) { return psx_rg_begin(); }
+int psf_add_psf(const uint8_t* f, int len) { return psx_rg_add_psf(f, len); }
+int psf_start(int rate) { return psx_rg_start(rate); }
+int psf_render(int16_t* buf, int frames) { return psx_rg_render(buf, frames); }
+void psf_mute(unsigned c) { psx_rg_mute(c); }
+// volume da voz (1 = normal)
+void psf_ganho(int i, float g) { psx_rg_ganho(i, g); }
+void psf2_ganho(int i, float g) { psx_rg_ganho(i, g); }

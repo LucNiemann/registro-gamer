@@ -1679,6 +1679,10 @@ static void EMU_CALL reverb_process(struct SPUCORE_STATE *state, uint16 *ram, si
 /*
 ** Renderer
 */
+// Registro Gamer: volume de cada voz no player (por núcleo; o PS1 usa só o 0). Entra depois da modulação entre vozes, no som direto e no eco
+float rg_spu_ganho[2][24]; unsigned rg_spu_ganhos[2] = { 0, 0 };
+int rg_spu_nucleo = 0;
+
 static void EMU_CALL render(struct SPUCORE_STATE *state, uint16 *ram, sint16 *buf, sint16 *extinput, sint32 samples, uint8 mainout, uint8 effectout) {
   uint32 chanbit;
   uint32 maskmain_l;
@@ -1763,9 +1767,11 @@ static void EMU_CALL render(struct SPUCORE_STATE *state, uint16 *ram, sint16 *bu
     if(r < samples) memset(ibuffm + r, 0, 4 * (samples-r));
     v_l = volume_getlevel(state->chan[ch].vol+0);
     v_r = volume_getlevel(state->chan[ch].vol+1);
+    float rgg = (rg_spu_ganhos[rg_spu_nucleo] & chanbit) ? rg_spu_ganho[rg_spu_nucleo][ch] : 1.0f;
     for(i = 0; i < r; i++) {
       sint32 q_l = (v_l * ibuf[i]) >> 16;
       sint32 q_r = (v_r * ibuf[i]) >> 16;
+      if(rgg != 1.0f) { q_l = (sint32)(q_l * rgg); q_r = (sint32)(q_r * rgg); }   // Registro Gamer
       if(main_l) ibufmix[2*i+0] += q_l;
       if(main_r) ibufmix[2*i+1] += q_r;
       if(verb_l) ibufrvb[2*i+0] += q_l;

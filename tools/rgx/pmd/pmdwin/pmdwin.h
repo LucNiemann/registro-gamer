@@ -480,6 +480,7 @@ public:
 	void WINAPI setppsinterpolation(bool ip);
 	void WINAPI setp86interpolation(bool ip);
 	int WINAPI maskon(int ch);
+	void rgGanho(int ch, float g);   // Registro Gamer
 	int WINAPI maskoff(int ch);
 	void WINAPI setfmvoldown(int voldown);
 	void WINAPI setssgvoldown(int voldown);

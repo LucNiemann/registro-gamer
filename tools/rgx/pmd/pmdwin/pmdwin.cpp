@@ -9,6 +9,7 @@
 # include <process.h>
 # include <mbstring.h>
 #endif
+#include <vector>
 #include <stdio.h>
 #include <memory.h>
 #include <string.h>
@@ -7636,6 +7637,8 @@ void WINAPI PMDWIN::fadeout2(int speed)
 //=============================================================================
 //	PCM ¥Ç¡¼¥¿¡Êwave ¥Ç¡¼¥¿¡Ë¤Î¼èÆÀ
 //=============================================================================
+static float rg_pcm_ganho[2] = { 1, 1 };   // Registro Gamer: PPS (com o SSG 3) e P86 (com o ADPCM)
+
 void WINAPI PMDWIN::getpcmdata(short *buf, int nsamples)
 {
 	int	copysamples = 0;				// ¥³¥Ô¡¼ºÑ¤ß¤Î¥µ¥ó¥×¥ë¿ô
@@ -7690,10 +7693,14 @@ void WINAPI PMDWIN::getpcmdata(short *buf, int nsamples)
 
 			opna.Mix((Sample *)wavbuf, us2);
 			if(pmdwork.ppsdrv_flag) {
+				{ std::vector<Sample> rgA; float g = rg_pcm_ganho[0]; Sample* w = (Sample *)wavbuf; if(g != 1) rgA.assign(w, w + us2 * 2);
 				ppsdrv.Mix((Sample *)wavbuf, us2);
+				if(g != 1) for(int k = 0; k < us2 * 2; k++) w[k] = rgA[k] + (Sample)((w[k] - rgA[k]) * g); }   // Registro Gamer
 			}
 			if(open_work.use_p86) {
+				{ std::vector<Sample> rgA; float g = rg_pcm_ganho[1]; Sample* w = (Sample *)wavbuf; if(g != 1) rgA.assign(w, w + us2 * 2);
 				p86drv.Mix((Sample *)wavbuf, us2);
+				if(g != 1) for(int k = 0; k < us2 * 2; k++) w[k] = rgA[k] + (Sample)((w[k] - rgA[k]) * g); }   // Registro Gamer
 			}
 
 			upos += us;
@@ -9132,6 +9139,20 @@ __declspec(dllexport) int WINAPI ppz_load(char *filename, int bufnum)
 //=============================================================================
 //	¥Ñ¡¼¥È¤Î¥Þ¥¹¥¯
 //=============================================================================
+// Registro Gamer: volume da parte ch no player (1 = normal), na mesma ordem do maskon
+extern float rg_ppz_ganho[8];
+static float rgExt[4] = { 1, 1, 1, 1 };   // FM 3 e as 3 partes extras dele (o canal é um só: os volumes se multiplicam)
+void PMDWIN::rgGanho(int ch, float g)
+{
+	if(ch == 2 || (ch >= 11 && ch <= 13)) { rgExt[ch == 2 ? 0 : ch - 10] = g; opna.rgGanho(2, rgExt[0] * rgExt[1] * rgExt[2] * rgExt[3]); }
+	else if(ch >= 0 && ch < 6) opna.rgGanho(ch, g);
+	else if(ch >= 6 && ch < 9) { opna.rgGanhoSSG(ch - 6, g); if(ch == 8) rg_pcm_ganho[0] = g; }
+	else if(ch == 9) { opna.rgGanho(6, g); rg_pcm_ganho[1] = g; }
+	else if(ch == 10) opna.rgGanho(7, g);
+	else if(ch >= 16 && ch < 24) rg_ppz_ganho[ch - 16] = g;
+}
+extern "C" void pmd_rg_ganho(int ch, float g) { if(pmdwin) pmdwin->rgGanho(ch, g); }
+
 __declspec(dllexport) int WINAPI maskon(int ch)
 {
 	return pmdwin->maskon(ch);

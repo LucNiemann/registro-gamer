@@ -27,6 +27,7 @@ struct Out: public SNESSoundOut {
 };
 static Out out;
 
+extern float rg_dsp_ganho[8]; extern unsigned rg_dsp_ganhos;   // SPC_DSP.cpp: volume das vozes
 extern "C" {
 
 void snsf_begin() {
@@ -96,6 +97,7 @@ int snsf_start(int rate) {
 }
 
 // calar vozes do S-DSP: bit n = voz n+1 calada (as 8 vozes do Super Nintendo); vale também depois de recomeçar
+void snsf_ganho(int i, float g) { if (i < 0 || i > 7) return; rg_dsp_ganho[i] = g; if (g == 1.0f) rg_dsp_ganhos &= ~(1u << i); else rg_dsp_ganhos |= 1u << i; }
 void snsf_mute(uint32_t m) { mudas=(uint8_t)(m&0xff); if (sys) S9xSetSoundControl((uint8_t)~mudas); }
 
 // quadros estéreo (2 x int16 cada)

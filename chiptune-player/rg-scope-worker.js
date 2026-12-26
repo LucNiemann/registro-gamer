@@ -30,8 +30,8 @@ var bufL = 0, bufR = 0, bufN = 0;
 
 function motor() {
   if (ready) return ready;
-  importScripts(BASE + 'rg-motor.js?v=2');
-  ready = self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=2'; }, print: function () {}, printErr: function () {} })
+  importScripts(BASE + 'rg-motor.js?v=5');
+  ready = self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=5'; }, print: function () {}, printErr: function () {} })
     .then(function (m) { M = m; return m; });
   return ready;
 }

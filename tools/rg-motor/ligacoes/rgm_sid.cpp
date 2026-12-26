@@ -32,12 +32,22 @@ static void applyMutes() {
     for (unsigned int v = 0; v < 3; v++) engine->mute(s, v, (muteMask >> (s * 3 + v)) & 1);
 }
 
+// volume de cada voz (1 = normal): alteração nossa no libsidplayfp (alteracoes/sid-volumes.patch): o mute com a voz + 16
+float rg_sid_ganho = 1;
+static float sidG[9] = { 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+static void applyGains() {
+  if (!engine) return;
+  unsigned int n = engine->installedSIDs();
+  for (unsigned int s = 0; s < n && s < 3; s++)
+    for (unsigned int v = 0; v < 3; v++) { rg_sid_ganho = sidG[s * 3 + v]; engine->mute(s, v + 16, false); }
+}
+
 static bool restart(unsigned int song) {
   if (!engine || !tune) return false;
   tune->selectSong(song);
   if (!engine->load(tune)) return false;
   posSamples = 0;
-  applyMutes();
+  applyMutes(); applyGains();
   engine->fastForward(speedPct);
   return true;
 }
@@ -96,7 +106,7 @@ static int openImpl(const unsigned char* data, unsigned int len, unsigned int sa
   if (!engine->config(cfg)) return 2;
   tune = new SidTune(data, len);
   if (!tune->getStatus()) { delete tune; tune = NULL; return 3; }
-  muteMask = 0;
+  muteMask = 0; for (int i = 0; i < 9; i++) sidG[i] = 1;
   if (!restart(song)) return 4;
   return 0;
 }
@@ -122,6 +132,7 @@ EMSCRIPTEN_KEEPALIVE int rgm_sid_render(float* outL, float* outR, unsigned int f
   return got;
 }
 
+EMSCRIPTEN_KEEPALIVE void rgm_sid_gain(int i, float g) { if (i < 0 || i > 8) return; sidG[i] = g; applyGains(); }
 EMSCRIPTEN_KEEPALIVE double rgm_sid_pos_ms(void) { return posSamples * 1000.0 / rate; }
 EMSCRIPTEN_KEEPALIVE int rgm_sid_songs(void) { return tune ? (int)tune->getInfo()->songs() : 0; }
 EMSCRIPTEN_KEEPALIVE int rgm_sid_current(void) { return tune ? (int)tune->getInfo()->currentSong() : 0; }

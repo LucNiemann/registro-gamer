@@ -153,6 +153,7 @@ static void convert_stereo_send_level(
 /////////////////////////////////////////////////////////////////////////////
 
 // Registro Gamer: canais calados (bit por canal) e registro das escritas nos registradores (importação no Tracker)
+float yam_rg_ganho[64]; uint64 yam_rg_ganhos = 0;   // Registro Gamer: volume de cada canal (bit ligado = diferente de 1)
 uint64 yam_rg_mute = 0;   // 64 bits: o AICA do Dreamcast tem 64 canais (o SCSP, 32)
 void (*yam_rg_log)(uint32 a, uint32 d, uint32 mask, uint32 odometer) = 0;
 // Registro Gamer: o mesmo aviso para as escritas no AICA do Dreamcast (importação do DSF no Tracker)
@@ -2340,6 +2341,11 @@ static void render_and_add_channel(
     odometer,
     samples
   );
+  // Registro Gamer: volume do canal (depois de gerar: a FM entre canais n�o muda), no som direto e no que vai aos efeitos
+  if((directout || fxout) && ((yam_rg_ganhos >> ((chan - state->chan) & 63)) & 1)) {
+    float g = yam_rg_ganho[(chan - state->chan) & 63];
+    for(i = 0; i < rendersamples; i++) localbuf[i] = (sint32)(localbuf[i] * g);
+  }
 
   // Add to output
   if(directout) {

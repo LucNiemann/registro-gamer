@@ -17,8 +17,18 @@ static double posSamples = 0, speed = 1.0;
 static float* buf = NULL;
 static uint32_t bufLen = 0;
 
+// volume dos 16 canais (1 = normal) e quais já tocaram: synth_core.cpp (alteracoes/v2m-volumes.patch)
+float rg_v2m_ganho[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+unsigned rg_v2m_usados = 0;
+static float vg[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+static unsigned vMudo = 0;
+static void aplicaG() { for (int i = 0; i < 16; i++) rg_v2m_ganho[i] = (vMudo >> i & 1) ? 0 : vg[i]; }
+
 extern "C" {
 
+EMSCRIPTEN_KEEPALIVE void rgm_v2m_set_mute_mask(unsigned m) { vMudo = m; aplicaG(); }
+EMSCRIPTEN_KEEPALIVE void rgm_v2m_gain(int i, float g) { if (i < 0 || i > 15) return; vg[i] = g; aplicaG(); }
+EMSCRIPTEN_KEEPALIVE unsigned rgm_v2m_used(void) { return rg_v2m_usados; }
 EMSCRIPTEN_KEEPALIVE void rgm_v2m_close(void) {
   if (isOpen) { player.Stop(); player.Close(); }
   isOpen = false;
@@ -39,6 +49,7 @@ EMSCRIPTEN_KEEPALIVE int rgm_v2m_open(const unsigned char* data, int len, int sa
   player.Init();
   if (!player.Open(tune, rate)) return 4;
   player.Play(0);
+  for (int i = 0; i < 16; i++) vg[i] = 1; vMudo = 0; aplicaG(); rg_v2m_usados = 0;
   isOpen = true;
   return 0;
 }

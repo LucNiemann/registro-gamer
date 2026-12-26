@@ -155,6 +155,7 @@ struct Eng {
   virtual std::string voiceName(int i) { return "Canal " + std::to_string(i + 1); }
   virtual std::string group() { return ""; }
   virtual void mute(uint32_t) {}
+  virtual void ganho(int, float) {}   // volume da voz no player (1 = normal)
   virtual std::string title() { return ""; }
   virtual std::string author() { return ""; }
   virtual std::string system() { return ""; }
@@ -176,6 +177,12 @@ public:
   }
   void close(binistream* f) const override { delete f; }
 };
+
+// volume de cada voz: cada motor tem o seu vetor (alterações marcadas "Registro Gamer" nas fontes)
+#define POE_GANHO(v, b, i, g) do { v[i] = g; if (g == 1.0f) b &= ~(1u << (i)); else b |= 1u << (i); } while (0)
+extern "C" { extern float rg_opl_ganho[18]; extern unsigned rg_opl_ganhos; extern float rg_hvl_ganho[32]; extern uint32_t rg_hvl_ganhos; extern float rg_cyd_ganho[64]; extern unsigned rg_cyd_ganhos;
+  extern float rg_ws_ganho[4]; extern unsigned rg_ws_ganhos; extern float rg_spu_ganho[2][24]; extern unsigned rg_spu_ganhos[2]; void pmd_rg_ganho(int, float); }
+extern float rg_ym_ganho[3]; extern bool rg_ym_ganhos;
 
 class RgOpl : public Copl {
 public:
@@ -229,7 +236,8 @@ public:
   int voices() override { return 18; }
   std::string voiceName(int i) override { return "FM " + std::to_string(i + 1); }
   std::string group() override { return "OPL3"; }
-  void mute(uint32_t m) override { opl.aplicaMudo(m); }
+  void mute(uint32_t m) override { if (m != opl.mudo) opl.aplicaMudo(m); }
+  void ganho(int i, float g) override { POE_GANHO(rg_opl_ganho, rg_opl_ganhos, i, g); }
   std::string title() override { return pl->gettitle(); }
   std::string author() override { return pl->getauthor(); }
   std::string system() override { return "AdLib (" + pl->gettype() + ")"; }
@@ -264,6 +272,7 @@ public:
   std::string voiceName(int i) override { return std::string("Canal ") + (char)('A' + i); }
   std::string group() override { return "YM2149"; }
   void mute(uint32_t m) override { if (sndh) ((SndhRenderer*)r)->MuteVoices(m); else ((YmRenderer*)r)->MuteVoices(m); }
+  void ganho(int i, float g) override { if (i > 2) return; rg_ym_ganho[i] = g; rg_ym_ganhos = rg_ym_ganho[0] != 1 || rg_ym_ganho[1] != 1 || rg_ym_ganho[2] != 1; }
   std::string title() override { const auto& s = r->GetSongInfo(); return s.musicName ? s.musicName : ""; }
   std::string author() override { const auto& s = r->GetSongInfo(); return s.musicAuthor ? s.musicAuthor : ""; }
   std::string system() override { return "Atari ST (YM2149)"; }
@@ -278,13 +287,17 @@ protected:
   uint32_t mudo = 0; uint8_t regs[2][16]; uint8_t ult[2][16]; long quadro = 0;
   std::string tit, aut, sis = "ZX Spectrum (AY-3-8910)";
   virtual bool tique(int chip, uint8_t* r) = 0;   // registros do próximo quadro (r[13] = 255: envelope sem mudança); false = acabou
-  bool acabou = false;
+  bool acabou = false; float gv[6] = { 1, 1, 1, 1, 1, 1 };
+  void pans() {   // ABC, com o volume de cada canal
+    static const double p[3] = { 0.1, 0.5, 0.9 };
+    for (int c = 0; c < 2; c++) for (int v = 0; v < 3; v++) { ayumi_set_pan(&ay[c], v, p[v], 0); if (gv[c * 3 + v] != 1.0f) { ay[c].channels[v].pan_left *= gv[c * 3 + v]; ay[c].channels[v].pan_right *= gv[c * 3 + v]; } }
+  }
   void cfg() {
     for (int c = 0; c < 2; c++) {
       ayumi_configure(&ay[c], ym ? 1 : 0, (double)clock, RATE);
-      ayumi_set_pan(&ay[c], 0, 0.1, 0); ayumi_set_pan(&ay[c], 1, 0.5, 0); ayumi_set_pan(&ay[c], 2, 0.9, 0);   // ABC
       memset(ult[c], 0xFF, 16);
     }
+    pans();
   }
   void aplica(int c, const uint8_t* r) {
     for (int k = 0; k < 14; k++) if (k != 13 || r[13] != 255) if (r[k] != ult[c][k] || k == 13) { rlog(91, (c << 8) | k, r[k]); ult[c][k] = r[k]; }
@@ -321,6 +334,7 @@ public:
   std::string voiceName(int i) override { return (nChips > 1 ? "AY" + std::to_string(i / 3 + 1) + " " : std::string("")) + "Canal " + (char)('A' + i % 3); }
   std::string group() override { return ym ? "YM2149" : "AY-3-8910"; }
   void mute(uint32_t m) override { mudo = m; }
+  void ganho(int i, float g) override { if (i < 6) { gv[i] = g; pans(); } }
   std::string title() override { return tit; }
   std::string author() override { return aut; }
   std::string system() override { return sis; }
@@ -452,10 +466,13 @@ public:
   int voices() override { return partes > 0 ? std::min(partes, 32) : 0; }
   std::string voiceName(int i) override {
     static const char* nm[] = { "FM 1", "FM 2", "FM 3", "FM 4", "FM 5", "FM 6", "SSG 1", "SSG 2", "SSG 3", "ADPCM", "Ritmo" };
+    if (i >= 11 && i < 14) return "FM 3 extra " + std::to_string(i - 10);
+    if (i >= 16 && i < 24) return "PPZ8 " + std::to_string(i - 15);
     return i < 11 ? nm[i] : "Parte " + std::to_string(i + 1);
   }
   std::string group() override { return "YM2608 (OPNA)"; }
   void mute(uint32_t m) override { mudo = m; for (int i = 0; i < voices(); i++) { if (m & (1u << i)) maskon(i); else maskoff(i); } }
+  void ganho(int i, float g) override { pmd_rg_ganho(i, g); }
   std::string title() override { return t; }
   std::string author() override { return a; }
   std::string system() override { return "PC-98 (PMD)"; }
@@ -488,6 +505,7 @@ public:
   int voices() override { return rghvl_channels(ht); }
   std::string group() override { return rghvl_hively(ht) ? "HivelyTracker" : "AHX"; }
   void mute(uint32_t m) override { rg_hvl_mute = m; }
+  void ganho(int i, float g) override { POE_GANHO(rg_hvl_ganho, rg_hvl_ganhos, i, g); }
   std::string title() override { return rghvl_name(ht); }
   std::string system() override { return "Amiga (AHX/HivelyTracker)"; }
 };
@@ -538,6 +556,7 @@ public:
   }
   std::string group() override { return "PxTone"; }
   void mute(uint32_t m) override { mudo = m; for (int i = 0; i < voices(); i++) { pxtnUnit* u = s->Unit_Get_variable(i); if (u) u->set_played(!(m & (1u << i))); } }
+  void ganho(int i, float g) override { pxtnUnit* u = s->Unit_Get_variable(i); if (u) u->rgGanho = g; }
   std::string title() override { return nome; }
   std::string system() override { return "PxTone Collage"; }
 };
@@ -567,6 +586,7 @@ public:
   std::string voiceName(int i) override { return i < 8 ? "Melodia " + std::to_string(i + 1) : "Bateria " + std::to_string(i - 7); }
   std::string group() override { return "Organya"; }
   void mute(uint32_t m) override { mudo = m; for (int i = 0; i < 16; i++) organya_context_set_mute(&ctx, (size_t)i, (m >> i) & 1 ? ORG_TRUE : ORG_FALSE); }
+  void ganho(int i, float g) override { if (i < 16) ctx.rg_ganho[i] = g; }
   std::string system() override { return "Organya (Cave Story)"; }
 };
 
@@ -591,6 +611,7 @@ public:
   int voices() override { return inf.n_channels; }
   std::string group() override { return "klystrack"; }
   void mute(uint32_t m) override { mudo = m; KSND_RgMute(p, m); }
+  void ganho(int i, float g) override { POE_GANHO(rg_cyd_ganho, rg_cyd_ganhos, i, g); }
   std::string title() override { return inf.song_title ? inf.song_title : ""; }
   std::string system() override { return "klystrack"; }
 };
@@ -599,6 +620,7 @@ public:
 // ───────────────────────── KSS (libkss) ─────────────────────────
 // faixas: a lista do próprio arquivo (KSSX com títulos e tempos), senão trk_min..trk_max.
 // vozes (máscara de 32 bits): PSG 3 (ou os 3 tons do SN76489) · SCC 5 · FM-PAC (OPLL) 9 + 5 de bateria · MSX-Audio (Y8950) 9
+extern "C" { extern float rg_psg_ganho[3], rg_scc_ganho[5], rg_sng_ganho[4], rg_opll_ganho[15], rg_opl_y_ganho[15]; extern unsigned rg_psg_ganhos, rg_scc_ganhos, rg_sng_ganhos, rg_opll_ganhos, rg_opl_y_ganhos; }
 class KssEng : public Eng {
   std::vector<uint8_t> dados; KSS* k = nullptr; KSSPLAY* p = nullptr; uint32_t mudo = 0; bool fim = false, sng = false;
   struct Grupo { KSS_DEVICE dev; int n; const char* nome; };
@@ -610,10 +632,10 @@ public:
     p = KSSPLAY_new(RATE, 2, 16); if (!p) return false;
     KSSPLAY_set_data(p, k);
     KSSPLAY_set_silent_limit(p, 4000);   // 4 s de silêncio: acabou
-    KSSPLAY_set_master_volume(p, 64);    // +12 dB (cada 32 dobra): o mesmo nível dos outros formatos de chip do player
+    // (volume mestre 0: perto do nível do player antigo do site, o NEZplug, para os volumes medidos do acervo continuarem valendo)
     bool sega = k->mode != 0;
-    sng = k->sn76489 || sega;   // (no SN76489 só os 3 tons podem ser calados; o ruído não tem chave no emu76489)
-    gs.push_back({ KSS_DEVICE_PSG, 3, sng ? "SN76489" : "PSG (AY-3-8910)" });
+    sng = k->sn76489 || sega;   // (o ruído do SN76489 não tem chave de calar no emu76489: cala pelo volume)
+    gs.push_back({ KSS_DEVICE_PSG, sng ? 4 : 3, sng ? "SN76489" : "PSG (AY-3-8910)" });
     if (!sega) gs.push_back({ KSS_DEVICE_SCC, 5, "SCC (Konami)" });
     if (k->fmpac || k->fmunit) gs.push_back({ KSS_DEVICE_OPLL, 14, "FM-PAC (YM2413)" });
     if (k->msx_audio) gs.push_back({ KSS_DEVICE_OPL, 9, "MSX-Audio (Y8950)" });
@@ -637,6 +659,7 @@ public:
   std::string voiceName(int v) override {
     static const char* bat[] = { "Chimbal", "Prato", "Tom", "Caixa", "Bumbo" };
     for (auto& g : gs) { if (v < g.n) { std::string b = g.nome; b = b.substr(0, b.find(' ')); if (g.dev == KSS_DEVICE_OPLL && v >= 9) return b + " " + bat[v - 9];
+      if (g.n == 4) return b + (v == 3 ? std::string(" Ruído") : " " + std::to_string(v + 1));
       return b + " " + std::to_string(v + 1); } v -= g.n; }
     return "";
   }
@@ -645,8 +668,20 @@ public:
     mudo = m; int base = 0;
     for (auto& g : gs) {
       uint32_t mk = (m >> base) & ((1u << g.n) - 1); base += g.n;
-      if (g.dev == KSS_DEVICE_PSG && sng) { if (p->vm && p->vm->sng) for (int c = 0; c < 3; c++) p->vm->sng->mute[c] = (mk >> c) & 1; }
+      if (g.dev == KSS_DEVICE_PSG && sng) { if (p->vm && p->vm->sng) for (int c = 0; c < 3; c++) p->vm->sng->mute[c] = (mk >> c) & 1; ganho(3, gRuido); }
       else KSSPLAY_set_channel_mask(p, g.dev, mk);
+    }
+  }
+  float gRuido = 1;
+  void ganho(int v, float g) override {
+    for (auto& q : gs) {
+      if (v >= q.n) { v -= q.n; continue; }
+      if (q.dev == KSS_DEVICE_PSG && sng) { if (v == 3) { gRuido = g; if (mudo & 8) g = 0; } POE_GANHO(rg_sng_ganho, rg_sng_ganhos, v, g); }
+      else if (q.dev == KSS_DEVICE_PSG) POE_GANHO(rg_psg_ganho, rg_psg_ganhos, v, g);
+      else if (q.dev == KSS_DEVICE_SCC) POE_GANHO(rg_scc_ganho, rg_scc_ganhos, v, g);
+      else if (q.dev == KSS_DEVICE_OPLL) POE_GANHO(rg_opll_ganho, rg_opll_ganhos, v, g);
+      else if (q.dev == KSS_DEVICE_OPL) POE_GANHO(rg_opl_y_ganho, rg_opl_y_ganhos, v, g);
+      return;
     }
   }
   std::string title() override { const char* t = KSS_get_title(k); std::string r; for (int i = 0; t && t[i]; i++) r += ((unsigned char)t[i] < 0x80) ? t[i] : '?'; return r; }
@@ -732,6 +767,7 @@ public:
   std::string voiceName(int v) override { static const char* nm[] = { "Onda 1", "Onda 2 / Voz", "Onda 3 / Varredura", "Onda 4 / Ruído" }; return v >= 0 && v < 4 ? nm[v] : ""; }
   std::string group() override { return "WonderSwan"; }
   void mute(uint32_t m) override { mudo = m & 15; if (api) api->p_Set_ChannelMuting(mudo); }
+  void ganho(int i, float g) override { if (i < 4) POE_GANHO(rg_ws_ganho, rg_ws_ganhos, i, g); }
   std::string title() override { return fx.size() && !fx[TRK_ATUAL()].titulo.empty() ? fx[TRK_ATUAL()].titulo : ""; }
   std::string system() override { return "WonderSwan"; }
   int TRK_ATUAL();
@@ -809,6 +845,7 @@ public:
   std::string voiceName(int v) override { return "Voz " + std::to_string(v + 1); }
   std::string group() override { return "PlayStation SPU"; }
   void mute(uint32_t m) override { mudo = m & 0xFFFFFF; rg_voice_mask = ~mudo & 0xFFFFFF; }
+  void ganho(int i, float g) override { if (i < 24) POE_GANHO(rg_spu_ganho[0], rg_spu_ganhos[0], i, g); }
   std::string title() override { std::string t = txt(0x44), g = txt(4); return t.empty() ? g : g.empty() ? t : g + " - " + t; }   // (jogo - música)
   std::string author() override { return txt(0x84); }
   std::string system() override { return "PlayStation"; }
@@ -1253,7 +1290,7 @@ RGX_API void rgx_add_file(const char* nome, const uint8_t* d, int n) { ARQ[low(b
 RGX_API void rgx_clear_files() { ARQ.clear(); }
 
 RGX_API int rgx_open(const char* nome, const uint8_t* d, int n, int rate) {
-  E.reset(); ERRO.clear(); TRK = 0; TEMPO = 0; RATE = rate > 0 ? rate : 44100;
+  E.reset(); ERRO.clear(); TRK = 0; TEMPO = 0; rg_hvl_mute = 0; rg_voice_mask = 0xFFFFFF; RATE = rate > 0 ? rate : 44100;
   std::string nm = nome ? nome : "", ext = low(nm.substr(nm.find_last_of('.') == std::string::npos ? nm.size() : nm.find_last_of('.') + 1));
   int k = rgx_kind(ext.c_str());
   if (k == 4) { auto p = std::make_unique<PmdEng>(); if (p->abrir(d, n)) E = std::move(p); else k = 1; }   // .m que não é PMD: tenta o AdPlug
@@ -1298,6 +1335,7 @@ RGX_API int rgx_voices() { return E ? E->voices() : 0; }
 static std::string S;
 RGX_API const char* rgx_voice_name(int i) { S = E ? E->voiceName(i) : ""; return S.c_str(); }
 RGX_API void rgx_mute(uint32_t m) { if (E) E->mute(m); }
+RGX_API void rgx_gain(int i, float g) { if (E && i >= 0 && i < E->voices() && i < 32) E->ganho(i, g); }
 // 0 título, 1 autor, 2 sistema, 3 grupo das vozes, 4 erro
 RGX_API const char* rgx_str(int w) {
   S = !E ? (w == 4 ? ERRO : "") : w == 0 ? E->title() : w == 1 ? E->author() : w == 2 ? E->system() : w == 3 ? E->group() : ERRO;

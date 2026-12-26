@@ -289,6 +289,7 @@ button,select,input{font:inherit;color:inherit}
       if (it.buf) { m.url = LOCAL + encodeURIComponent(it.name); m.files = [{ name: it.name, buf: it.buf.slice(0) }].concat(libs.map(function (l) { return { name: l.name, buf: l.buf.slice(0) }; })); }
       else m.url = it.url;
       if (it.como && $('como').checked && it.como.mask) m.mask = it.como.mask;   // canais calados no player
+      if (it.como && $('como').checked && it.como.gain) m.gain = it.como.gain;   // e o volume de cada canal
       toPlayer(m);
     });
   }

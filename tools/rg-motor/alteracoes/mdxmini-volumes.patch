@@ -1,0 +1,38 @@
+--- a/pcm8.c
++++ b/pcm8.c
+@@ -361,6 +361,8 @@
+   return 0;
+ }
+ 
++extern float rgm_mdx_ganho[16]; extern unsigned rgm_mdx_ganhos;   /* Registro Gamer: ym2151.c */
++
+ int pcm8_set_volume( int ch, int val, songdata *data ) {
+ 
+   __GETSELF(data);
+@@ -482,6 +484,7 @@
+       while(is_dst_ran_out==0) {
+ 	while( f>=0 ) {
+ 	  s = *(src++) * self->work[ch].volume / PCM8_MAX_VOLUME;
++	  if ( rgm_mdx_ganhos >> (ch+8) & 1 ) s = (int)(s * rgm_mdx_ganho[(ch+8) & 15]);   /* Registro Gamer */
+ 	  if ( src >= self->work[ch].end_ptr ) {
+ 	    src--;
+ 	    is_note_end=1;
+--- a/ym2151.c
++++ b/ym2151.c
+@@ -487,6 +487,8 @@
+ /* these variables stay here for speedup purposes only */
+ static YM2151 * PSG;
+ static signed int chanout[8];
++/* Registro Gamer: volume de cada voz no player (1 = normal; 0-7 FM, 8-15 PCM) */
++float rgm_mdx_ganho[16]; unsigned rgm_mdx_ganhos = 0;
+ static signed int m2,c1,c2; /* Phase Modulation input for operators 2,3,4 */
+ static signed int mem;		/* one sample delay memory */
+ 
+@@ -2396,6 +2398,7 @@
+ 		chan7_calc();
+ 		SAVE_SINGLE_CHANNEL(7)
+ 
++		if (rgm_mdx_ganhos & 0xFF) { int q; for (q = 0; q < 8; q++) if (rgm_mdx_ganhos >> q & 1) chanout[q] = (signed int)(chanout[q] * rgm_mdx_ganho[q]); }
+ 		outl = chanout[0] & PSG->pan[0];
+ 		outr = chanout[0] & PSG->pan[1];
+ 		outl += (chanout[1] & PSG->pan[2]);

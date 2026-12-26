@@ -1,0 +1,22 @@
+--- a/synth_core.cpp
++++ b/synth_core.cpp
+@@ -2476,9 +2476,11 @@
+         boost.set(&para->boost);
+     }
+ 
++    float rgG = 1.0f;   // Registro Gamer: volume do canal no player (1 = normal), no som direto e no que vai aos efeitos
+     void process(int nsamples)
+     {
+         StereoSample *chan = inst->chanbuf;
++        const float a1gain = this->a1gain * rgG, a2gain = this->a2gain * rgG, aasnd = this->aasnd * rgG, absnd = this->absnd * rgG, chgain = this->chgain * rgG;
+ 
+         // AuxA/B receive (stereo)
+         accumulate(chan, inst->auxabuf, nsamples, aarcv);
+@@ -3210,6 +3212,7 @@
+             if ((chan == CHANS - 1) && use_ronan)
+                 ronanCBProcess(&ronan, &instance.chanbuf[0].l, nsamples);
+ 
++            { extern float rg_v2m_ganho[16]; extern unsigned rg_v2m_usados; chansw[chan].rgG = rg_v2m_ganho[chan]; rg_v2m_usados |= 1u << chan; }   // Registro Gamer
+             chansw[chan].process(nsamples);
+         }
+ 

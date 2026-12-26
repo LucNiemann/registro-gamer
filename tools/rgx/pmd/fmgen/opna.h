@@ -89,6 +89,11 @@ namespace FM
 	class OPNBase : public Timer
 	{
 	public:
+		// Registro Gamer: volume dos canais no player (1 = normal): 0-5 FM, 6 ADPCM, 7 ritmo; o SSG tem os dele (psg.h)
+		float rgG[8] = { 1, 1, 1, 1, 1, 1, 1, 1 }; bool rgGs = false;
+		inline int rgV(int c, int v) { return rgGs ? int(v * rgG[c]) : v; }
+		void rgGanho(int c, float g) { rgG[c] = g; rgGs = false; for (int i = 0; i < 8; i++) if (rgG[i] != 1) rgGs = true; }
+		void rgGanhoSSG(int c, float g) { psg.rgG[c] = g; psg.rgGs = psg.rgG[0] != 1 || psg.rgG[1] != 1 || psg.rgG[2] != 1; }
 		OPNBase();
 		
 		bool	Init(uint c, uint r);

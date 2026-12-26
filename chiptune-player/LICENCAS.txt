@@ -94,6 +94,18 @@ libkss — Mitsutaka Okazaki / digital-sound-antiques (ISC, https://github.com/d
   emu2413 (FM-PAC/OPLL), emu8950 (MSX-Audio), emu76489 (SN76489) e kmz80 (Mamiya, Z80).
   Compilado sem os drivers de MML (EXCLUDE_DRIVER_ALL), que têm licença própria.
 
+Volume por canal (2026-12): os motores acima têm uma alteração do Registro Gamer, um ganho para cada canal além do mudo.
+  As alterações estão em tools/rg-motor/alteracoes (*-volumes.patch) e marcadas no código dos outros motores.
+  libkss (KSS) e libopenmpt 0.7.22 (MO3, OctaMED e outros módulos) agora também rodam no site, em WebAssembly.
+
+viogsf — GSF (Game Boy Advance): núcleo do VisualBoyAdvance-M, na versão de Christopher Snowhill (GPL 2 ou posterior).
+lazyusf2 — USF (Nintendo 64): núcleo do Mupen64plus, na versão de Christopher Snowhill e derselbst (GPL 2 ou posterior;
+  partes em BSD, com os avisos nos próprios arquivos).
+vio2sf — 2SF (Nintendo DS): núcleo do DeSmuME (yopyop, Theo Berkau, shash e outros), na versão de Christopher Snowhill
+  (GPL 2 ou posterior).
+  Os três rodam no programa e no site. Código-fonte, com as alterações: https://github.com/LucNiemann/chiptune-player,
+  pasta programa/motor/fontes.
+
 zlib — leitura de arquivos compactados (.vgz)
   Jean-loup Gailly e Mark Adler — licença zlib
   https://github.com/madler/zlib

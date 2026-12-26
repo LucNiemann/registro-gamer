@@ -20,6 +20,13 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
 3. [ ] Voltar ao modo "Para editar" das trilhas em VGM do Mega Drive, com os projetos do BlueElectric05 como gabarito: menos efeitos, mais precisos.
    Mais fracas: Fuze, Little Money Avenue e Boss Theme 1. (Acid Rain e Blue Electric em .dmf: aprovadas pelo Luciano, sem defeito.)
 
+### Feito em 2026-12-26
+- [x] Volume de cada canal (0 a 200%) no player, além do mudo, em todos os formatos com canais separados, inclusive SSF e USF:
+  site, celular e programa. Um controle embaixo de cada canal; duplo clique volta a 100%; vai junto na exportação em WAV.
+  Alterações nas bibliotecas: `tools/rg-motor/alteracoes/*-volumes.patch`; no Furnace: `rgf_gain` em `src/rgplayer.cpp`.
+- Não conferido com música de verdade: Organya, klystrack e PMD; o SNSF de teste era silencioso.
+- Ideia: pan por canal.
+
 ### Feito em 2026-12-23
 - [x] VU meter (ponteiros L/R, luz de pico e nível de cada canal) ao lado de BARRAS e NOTAS: site, celular, programa de PC e Android.
 - [x] Android (APK do site): "Abrir arquivo" abre o seletor de arquivos do sistema, não a lista de pastas.

@@ -25,7 +25,7 @@
  *
  * Protocolo (gadget → player):
  *   load {url, loops, sub}   pause   resume   seek {ms}   volume {level}
- *   voicemask {mask}   voicemasks {list:[{at,mask}]}   subtune {index}   loops {count}   stop
+ *   voicemask {mask}   voicegain {gain: volume de cada canal, 1 = normal}   voicemasks {list:[{at,mask}]}   subtune {index}   loops {count}   stop
  *   mediainfo {title, artist, album}   ms-state {state}   scopes {on}   notes {on}   spec {on}
  *   eq {on, pre, bands: [[Hz, dB, Q], ...]}   (equalizador)
  * Respostas (player → gadget):
@@ -300,6 +300,7 @@
       if (quer && scope.nativo && id === scope.id) {
         if (q.n > 0) {
           if (scope.nNat !== q.n) { scope.nNat = q.n; scopeInfo(q.n); }
+          scGanho(q.data, q.n, q.w);
           send({ type: 'scopedata', n: q.n, w: q.w, data: q.data, frac: q.frac }, [q.data.buffer, q.frac.buffer]);
         } else if (q.n === 0 && scope.nNat !== 0) { scope.nNat = 0; scopeInfo(0, 'erro'); }
       }
@@ -457,7 +458,7 @@
   function scopeWorker() {
     if (scope.worker === null) {
       try {
-        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=3');
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=4');
         scope.worker.onmessage = scopeMsg;
         scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
       } catch (e) { scope.worker = false; }
@@ -496,6 +497,11 @@
     if (!w) { if (!scope.nativo) scopeInfo(0, 'erro'); return; }
     // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
     w.postMessage({ t: 'open', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
+  }
+  // os canais do osciloscópio saem no volume normal: aqui entra o volume que a pessoa pôs em cada um
+  function scGanho(d, n, w) {
+    var g = cur && cur.ganhoVoz; if (!g) return;
+    for (var c = 0; c < n; c++) if (typeof g[c] === 'number' && g[c] !== 1) for (var i = c * w, f = i + w; i < f; i++) d[i] *= g[c];
   }
   function scopeMsg(e) {
     var m = e.data;
@@ -566,6 +572,7 @@
       for (var i = 0; i < W; i++) out[o + i] = b[(st + i) % cap];
       frac[c] = fr;
     }
+    scGanho(out, n, W);
     send({ type: 'scopedata', n: n, w: W, data: out, frac: frac }, [out.buffer, frac.buffer]);
   }
 
@@ -663,7 +670,7 @@
   var cur = null;        // { engine, url, loops, endFrame, ended, ... }
   var loadToken = 0;
   var lastPosSent = 0;
-  var voiceMuted = false;
+  var voiceMuted = false, voiceBaixa = false;   // canal calado ou quase: silêncio não quer dizer fim da música
   // máscaras de canal marcadas para um ponto da música ('voicemasks' {list:[{at, mask}]}, at = posMs do 'position'):
   // o buffer renderiza ~1 s adiantado, então a máscara entra quando a renderização chega no ponto — e soa na hora certa
   var maskPlan = [], maskTimers = [];
@@ -730,7 +737,7 @@
       t.renderedMs += ms;
       if (!silent) { t.heard = true; t.silentMs = 0; } else t.silentMs += ms;
       // KSS: muitas faixas do arquivo são mudas — pula para a próxima que tiver som
-      if (t.engine.type === 'nez' && !t.overrideMs && !t.loopInfo && !t.heard && t.renderedMs > 2500 && t.engine.subtune() < 60) {
+      if ((t.engine.type === 'nez' || t.engine.rgKss) && !t.overrideMs && !t.loopInfo && !t.heard && t.renderedMs > 2500 && t.engine.subtune() < 60) {
         t.scopeAt = (t.scopeAt || 0) + CHUNK;
         ringPush(l, r);
         t.switching = true;
@@ -740,7 +747,7 @@
         });
         break;
       }
-      if (!voiceMuted && !t.fading && !t.engine.noSilenceEnd) {
+      if (!voiceMuted && !voiceBaixa && !t.fading && !t.engine.noSilenceEnd) {
         if (t.heard && t.silentMs >= SILENCE_END_MS) res = { ended: true };
         if (!t.heard && t.renderedMs >= NOSOUND_END_MS) res = { ended: true };
       }
@@ -773,6 +780,8 @@
     if (t.endedSent) pos = Math.max(pos, t.durMs);
     self.rgUltPos = { pos: Math.round(pos), dur: Math.round(t.reportDurMs || t.durMs || 0) };   // barra de tempo da notificacao do Android
     send({ type: 'position', posMs: Math.round(pos), durMs: Math.round(t.reportDurMs || 0) });
+    // N64 e V2M: os canais aparecem na lista conforme tocam pela primeira vez
+    if (t.engine.vozesNovas && t.engine.vozesNovas()) send({ type: 'vozes', voices: t.engine.voices() });
   }
 
   // ───────────────────────── motor do Registro Gamer (rg-motor.wasm) ─────────────────────────
@@ -783,8 +792,8 @@
   var motorPromise = null, M = null, motorAtivo = null;
   function loadChipCore() {
     if (motorPromise) return motorPromise;
-    motorPromise = loadScript(BASE + 'rg-motor.js?v=4').then(function () {
-      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=4'; }, print: function () {}, printErr: function () {} });
+    motorPromise = loadScript(BASE + 'rg-motor.js?v=5').then(function () {
+      return self.RGMotor({ locateFile: function (f) { return BASE + f + '?v=5'; }, print: function () {}, printErr: function () {} });
     }).then(function (m) { M = m; return m; });
     return motorPromise;
   }
@@ -890,7 +899,7 @@
 
   function makeChipEngine(core, P, cls, ext) {
     var st = { ended: false, own: false, seekTarget: null, seekId: 0 };
-    var vgm = null, sidSong = 0, sidFim = 0, mdxPaths = null, nVoices = 0, mute = [];
+    var vgm = null, sidSong = 0, sidFim = 0, mdxPaths = null, nVoices = 0, mute = [], ganho = [], v2mVistas = 0;
     var gain = MOTOR_GANHO[cls] || 1;
     var bufL = 0, bufR = 0, bufN = 0;
     // tira o DC (nível parado fora do zero) que alguns chips deixam no som: o APU do NES no VGM, por exemplo,
@@ -934,16 +943,20 @@
       else if (cls === 'sid') M._rgm_sid_set_mute_mask(m);
       else if (cls === 'mdx') M._rgm_mdx_set_mute_mask(m);
       else if (cls === 'midi') M._rgm_midi_set_mute_mask(m);
+      else if (cls === 'v2m') M._rgm_v2m_set_mute_mask(m);
     }
+    // volume de cada canal (1 = normal). As bibliotecas guardam o da música anterior: sempre manda todos
+    function aplicarGanhos() { var f = M['_rgm_' + cls + '_gain']; for (var i = 0; i < nVoices; i++) f(i, ganho[i]); }
     function contarVozes() {
       if (cls === 'vgm') nVoices = M._rgm_vgm_voice_count();
       else if (cls === 'gme') nVoices = M._rgm_gme_voice_count();
       else if (cls === 'xmp') nVoices = M._rgm_xmp_channels();
       else if (cls === 'sid') nVoices = Math.max(1, M._rgm_sid_chips()) * 3;
       else if (cls === 'mdx') nVoices = M._rgm_mdx_tracks();
-      else if (cls === 'midi') nVoices = 16;
+      else if (cls === 'midi' || cls === 'v2m') nVoices = 16;
       else nVoices = 0;
-      mute = []; for (var i = 0; i < nVoices; i++) mute.push(false);
+      mute = []; ganho = []; v2mVistas = 0; for (var i = 0; i < nVoices; i++) { mute.push(false); ganho.push(1); }
+      aplicarGanhos();
     }
     // MUS: procura o fim numa cópia do motor, em passos curtos (a música já toca e a página não para);
     // enquanto não acha, vale o padrão de 2:30
@@ -1151,6 +1164,10 @@
         } else if (cls === 'midi') {
           var usados = M._rgm_midi_used_channels();
           for (i = 0; i < 16; i++) names.push((i === 9 ? 'Bateria' : 'Canal ' + (i + 1)) + (((usados >> i) & 1) ? '' : ' (vazio)'));
+        } else if (cls === 'v2m') {
+          var g2 = { name: 'Farbrausch V2', voices: [] };
+          for (i = 0; i < 16; i++) { names.push('Canal ' + (i + 1)); if (v2mVistas >>> i & 1) g2.voices.push({ idx: i, name: names[i] }); }
+          groups.push(g2);
         } else {
           for (i = 0; i < nVoices; i++) names.push('Ch ' + (i + 1));
         }
@@ -1159,6 +1176,15 @@
       setVoiceMask: function (m) {
         for (var i = 0; i < nVoices && i < m.length; i++) mute[i] = !m[i];
         try { aplicarMudos(); } catch (e) {}
+      },
+      setVoiceGain: function (g) {
+        for (var i = 0; i < nVoices; i++) ganho[i] = typeof g[i] === 'number' ? g[i] : 1;
+        try { aplicarGanhos(); } catch (e) {}
+      },
+      vozesNovas: function () {
+        if (cls !== 'v2m' || !nVoices) return false;
+        var u = M._rgm_v2m_used() >>> 0; if (u === v2mVistas) return false;
+        v2mVistas = u; return true;
       },
       numSubtunes: function () {
         try { if (cls === 'gme') return M._rgm_gme_track_count() || 1; if (cls === 'sid') return M._rgm_sid_songs() || 1; if (xgm) return xgm.n; } catch (e) {}
@@ -1171,7 +1197,7 @@
       playSubtune: function (i) {
         st.ended = false; st.seekId++; st.seekTarget = null;
         if (cls === 'gme') { st.track = i; M._rgm_gme_start(i); eng.setIndefinite(st.own); aplicarMudos(); return; }
-        if (xgm) { if (i === xgm.t) return; M._rgm_vgm_close(); abrirXgm(i); aplicarMudos(); return; }
+        if (xgm) { if (i === xgm.t) return; var g0 = ganho.slice(), m0 = mute.slice(); M._rgm_vgm_close(); abrirXgm(i); mute = mute.map(function (x, k) { return !!m0[k]; }); aplicarMudos(); eng.setVoiceGain(g0); return; }
         if (cls === 'sid') { if (i === sidSong) return; sidSong = i; M._rgm_sid_select(i + 1); aplicarMudos(); }
       },
       title: function () {
@@ -1201,7 +1227,7 @@
   // ───────────────────────── motor: ASAP (SAP) ─────────────────────────
   var asapModPromise = null;
   function makeSapEngine() {
-    if (!asapModPromise) asapModPromise = import(BASE + 'asap.js');
+    if (!asapModPromise) asapModPromise = import(BASE + 'asap.js?v=2');
     var asap = null, mod = null, info = null, song = 0, buf = null, chans = 1, posMs = 0;
     return {
       kind: 'ring',
@@ -1245,6 +1271,7 @@
         var bits = 0; for (var i = 0; i < m.length; i++) if (!m[i]) bits |= (1 << i);
         try { asap.mutePokeyChannels(bits & 0xFF); } catch (e) {}
       },
+      setVoiceGain: function (g) { try { asap.rgGanhos(g); } catch (e) {} },
       numSubtunes: function () { try { return info.getSongs(); } catch (e) { return 1; } },
       subtune: function () { return song; },
       durations: function () { var a = []; try { for (var i = 0; i < info.getSongs(); i++) a.push(info.getDuration(i)); } catch (e) {} return a; },
@@ -1260,7 +1287,7 @@
   // (_lib, _lib2...): carregadas na ordem do psflib (_lib, depois o próprio arquivo, depois _lib2...).
   var snsfPromise = null;
   function loadSnsf() {
-    if (!snsfPromise) snsfPromise = loadScript(BASE + 'rg-snsf.js?v=2').then(function () { return RGSNSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
+    if (!snsfPromise) snsfPromise = loadScript(BASE + 'rg-snsf.js?v=3').then(function () { return RGSNSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=3'; } }); });
     return snsfPromise;
   }
   // PSF e família (SSF, SNSF, PSF...): todos os arquivos na ordem de carga do psflib (_lib, o próprio, _lib2...).
@@ -1299,30 +1326,46 @@
   // RG: o SSF do Saturn usa o mesmo caminho (psflib) com as funções ssf_* do rg-ssf.wasm e 32 canais do SCSP para calar
   var ssfPromise = null;
   function loadSsf() {
-    if (!ssfPromise) ssfPromise = loadScript(BASE + 'rg-ssf.js?v=2').then(function () { return RGSSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
+    if (!ssfPromise) ssfPromise = loadScript(BASE + 'rg-ssf.js?v=3').then(function () { return RGSSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=3'; } }); });
     return ssfPromise;
   }
   // RG: QSF (rg-qsf.wasm) e NCSF (rg-ncsf.wasm) também: as mesmas funções <formato>_begin/_add_psf/_start/_render
   var qsfPromise = null, ncsfPromise = null;
   function loadQsf() {
-    if (!qsfPromise) qsfPromise = loadScript(BASE + 'rg-qsf.js?v=1').then(function () { return RGQSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); });
+    if (!qsfPromise) qsfPromise = loadScript(BASE + 'rg-qsf.js?v=2').then(function () { return RGQSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
     return qsfPromise;
   }
   function loadNcsf() {
-    if (!ncsfPromise) ncsfPromise = loadScript(BASE + 'rg-ncsf.js?v=1').then(function () { return RGNCSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); });
+    if (!ncsfPromise) ncsfPromise = loadScript(BASE + 'rg-ncsf.js?v=2').then(function () { return RGNCSF({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
     return ncsfPromise;
   }
   var psf2Promise = null;
   function loadPsf2() {
-    if (!psf2Promise) psf2Promise = loadScript(BASE + 'rg-psf2.js?v=1').then(function () { return RGPSF2({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); });
+    if (!psf2Promise) psf2Promise = loadScript(BASE + 'rg-psf2.js?v=2').then(function () { return RGPSF2({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
     return psf2Promise;
   }
+  // GSF, USF e 2SF: as mesmas fontes do motor nativo do programa (tools/psfs-player), com os canais separados. O PSF do
+  // PlayStation 1 toca no rg-psf2 (o motor é o mesmo). Se um deles não carregar, volta o motor antigo (Wothke)
+  var psfsPromise = {};
+  function loadPsfs(arq, nome) {
+    if (!psfsPromise[arq]) psfsPromise[arq] = loadScript(BASE + arq + '.js?v=1').then(function () { return self[nome]({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); })
+      .catch(function (e) { delete psfsPromise[arq]; throw e; });
+    return psfsPromise[arq];
+  }
+  var PSFS = { psx: [loadPsf2, 'psf'], gsf: [function () { return loadPsfs('rg-gsf', 'RGGSF'); }, 'gsf'], n64: [function () { return loadPsfs('rg-usf', 'RGUSF'); }, 'usf_rg'], ds: [function () { return loadPsfs('rg-2sf', 'RG2SF'); }, 'ds'] };
+  // [vozes, grupos: [nome do chip, nome das vozes, primeira, quantas]...]
+  var PSF_VOZES = {
+    ssf: [32], dsf: [64, ['Dreamcast AICA', 'Canal ', 0, 64]], snsf: [8, ['Super Nintendo S-DSP', 'Voz ', 0, 8]], ncsf: [16], ds: [16, ['Nintendo DS SPU', 'Canal ', 0, 16]],
+    psf2: [48, ['PlayStation 2 SPU2 \u00b7 n\u00facleo 0', 'Voz ', 0, 24], ['PlayStation 2 SPU2 \u00b7 n\u00facleo 1', 'Voz ', 24, 24]], psf: [24, ['PlayStation SPU', 'Voz ', 0, 24]],
+    qsf: [19, ['Capcom QSound', 'PCM ', 0, 16], ['Capcom QSound', 'ADPCM ', 16, 3]], usf_rg: [32, ['Nintendo 64 RSP', 'Voz ', 0, 32]],
+    gsf: [6, ['Direct Sound', ['PCM A', 'PCM B'], 4, 2], ['GB APU', ['Pulso 1', 'Pulso 2', 'Onda', 'Ru\u00eddo'], 0, 4]]
+  };
   function makeSnsfEngine(M, P) {
     P = P || 'snsf';
     var F = { begin: M['_' + P + '_begin'], add: M['_' + P + '_add_psf'], start: M['_' + P + '_start'], render: M['_' + P + '_render'] };
-    var ssf = P === 'ssf', dc = P === 'dsf', ps2 = P === 'psf2', snes = P === 'snsf', nVoz = ssf ? 32 : dc ? 64 : P === 'ncsf' ? 16 : ps2 ? 48 : snes ? 8 : 0, mask = [];
-    for (var q = 0; q < nVoz; q++) mask.push(true);
-    var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [];
+    var ssf = P === 'ssf', dc = P === 'dsf', ps2 = P === 'psf2', n64 = P === 'usf_rg', VZ = PSF_VOZES[P], nVoz = VZ[0], mask = [], ganho = [], vistas = 0;
+    for (var q = 0; q < nVoz; q++) { mask.push(true); ganho.push(1); }
+    var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [], nivel = (P === 'gsf' ? 0.76 : 1) / 32768;   // GSF: o n\u00edvel do motor antigo (os volumes medidos continuam valendo)
     function fetchBytes(u) {
       return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' (' + fileName(u) + ')'); return r.arrayBuffer(); })
         .then(function (a) { return new Uint8Array(a); });
@@ -1356,9 +1399,10 @@
         if (r) throw new Error(P.toUpperCase() + ' inválido (' + r + ')');
       }
       if (F.start(SR)) throw new Error(P.toUpperCase() + ': não carregou');
-      if (nVoz) setMask();
+      if (nVoz) { setMask(); setGain(); }
       frames = 0;
     }
+    function setGain() { var f = M['_' + P + '_ganho']; for (var i = 0; i < nVoz; i++) f(i, ganho[i]); }
     function setMask() {
       if (ps2) { var c0 = 0, c1 = 0; for (var j = 0; j < 24; j++) { if (!mask[j]) c0 |= (1 << j); if (!mask[24 + j]) c1 |= (1 << j); } M._psf2_mute(c0 >>> 0, c1 >>> 0); return; }   // dois núcleos de 24 vozes
       if (dc) { var d0 = 0, d1 = 0; for (var q2 = 0; q2 < 32; q2++) { if (!mask[q2]) d0 |= (1 << q2); if (!mask[32 + q2]) d1 |= (1 << q2); } M._dsf_mute(d0 >>> 0, d1 >>> 0); return; }   // AICA: 64 canais
@@ -1385,7 +1429,7 @@
           var k = Math.min(CHUNK, n - done);
           F.render(buf, k);
           var h = M.HEAP16, o = buf >> 1;
-          for (var i = 0; i < k; i++) { l[done + i] = h[o + 2 * i] / 32768; r[done + i] = h[o + 2 * i + 1] / 32768; }
+          for (var i = 0; i < k; i++) { l[done + i] = h[o + 2 * i] * nivel; r[done + i] = h[o + 2 * i + 1] * nivel; }
           done += k;
         }
         frames += n;
@@ -1399,21 +1443,18 @@
         while (frames < alvo) { var k = Math.min(CHUNK, alvo - frames); F.render(buf, k); frames += k; }
       },
       voices: function () {
-        if (ps2) {
-          var nm = mask.map(function (v, i) { return 'Voz ' + (i % 24 + 1); }), gs = [0, 1].map(function (c) { return { name: 'PlayStation 2 SPU2 \u00b7 n\u00facleo ' + c, voices: nm.slice(c * 24, c * 24 + 24).map(function (n, k) { return { idx: c * 24 + k, name: n }; }) }; });
-          return { names: nm, mask: mask.slice(), groups: gs };
-        }
-        if (dc) {   // Dreamcast: os 64 canais do AICA
-          var dn = mask.map(function (v, i) { return 'Canal ' + (i + 1); });
-          return { names: dn, mask: mask.slice(), groups: [{ name: 'Dreamcast AICA', voices: dn.map(function (n, k) { return { idx: k, name: n }; }) }] };
-        }
-        if (snes) {   // Super Nintendo: as 8 vozes do S-DSP
-          var sn = mask.map(function (v, i) { return 'Voz ' + (i + 1); });
-          return { names: sn, mask: mask.slice(), groups: [{ name: 'Super Nintendo S-DSP', voices: sn.map(function (n, k) { return { idx: k, name: n }; }) }] };
-        }
-        return nVoz ? { names: mask.map(function (v, i) { return (ssf ? 'SCSP ' : 'Canal ') + (i + 1); }), mask: mask.slice(), groups: [] } : { names: [], mask: [], groups: [] };
+        var nm = mask.map(function (v, i) { return (ssf ? 'SCSP ' : 'Canal ') + (i + 1); }), gs = VZ.slice(1).map(function (g) {
+          var o = { name: g[0], voices: [] };
+          for (var k = 0; k < g[3]; k++) { var i = g[2] + k; nm[i] = typeof g[1] === 'string' ? g[1] + (k + 1) : g[1][k]; if (!n64 || vistas >>> i & 1) o.voices.push({ idx: i, name: nm[i] }); }
+          return o;
+        });
+        if (P === 'qsf') gs = [{ name: gs[0].name, voices: gs[0].voices.concat(gs[1].voices) }];
+        return { names: nm, mask: mask.slice(), groups: gs };
       },
       setVoiceMask: function (m) { if (!nVoz) return; for (var i = 0; i < nVoz; i++) mask[i] = m[i] !== false; setMask(); },
+      setVoiceGain: function (g) { for (var i = 0; i < nVoz; i++) ganho[i] = typeof g[i] === 'number' ? g[i] : 1; setGain(); },
+      // N64: as vozes saem do programa de som do jogo; aparecem conforme tocam pela primeira vez
+      vozesNovas: function () { if (!n64) return false; var u = M._usf_rg_usadas() >>> 0; if ((u | vistas) >>> 0 === vistas) return false; vistas = (vistas | u) >>> 0; return true; },
       numSubtunes: function () { return 1; },
       subtune: function () { return 0; },
       durations: function () { return [durMs]; },
@@ -1427,7 +1468,7 @@
   // rg-furnace.js/.wasm: o motor do Furnace do fork, sem interface (src/rgplayer.cpp, build com -DRG_PLAYER=ON).
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
-  var FUR_V = 23;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
+  var FUR_V = 24;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
   function loadFur() {
     if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=' + FUR_V).then(function () {
       return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=' + FUR_V; } });
@@ -1438,7 +1479,7 @@
     return furPromise;
   }
   function makeFurEngine(M) {
-    var L = 0, R = 0, cap = 0, frames = 0, info = null, mask = [], names = [], sub = 0, nsub = 1;
+    var L = 0, R = 0, cap = 0, frames = 0, info = null, mask = [], ganho = [], names = [], sub = 0, nsub = 1;
     function bufs(n) {
       if (n <= cap) return;
       if (L) { M._free(L); M._free(R); }
@@ -1458,8 +1499,8 @@
       frames = 0;
       info = medir();
       var n = M._rgf_channels();
-      names = []; mask = [];
-      for (var i = 0; i < n; i++) { names.push(M.UTF8ToString(M._rgf_channel_name(i))); mask.push(true); }
+      var m0 = mask, g0 = ganho; names = []; mask = []; ganho = [];
+      for (var i = 0; i < n; i++) { names.push(M.UTF8ToString(M._rgf_channel_name(i))); mask.push(m0.length === n ? m0[i] : true); ganho.push(g0.length === n ? g0[i] : 1); if (!mask[i]) M._rgf_mute(i, 1); if (ganho[i] !== 1) M._rgf_gain(i, ganho[i]); }   // (outra subfaixa: continua como estava)
     }
     return {
       kind: 'ring',
@@ -1502,6 +1543,7 @@
         return { names: names.slice(), mask: mask.slice(), chips: M.UTF8ToString(M._rgf_info(6)).split('|').filter(Boolean), groups: [{ name: sys, voices: names.map(function (x, i) { return { idx: i, name: x }; }) }] };
       },
       setVoiceMask: function (m) { for (var i = 0; i < mask.length; i++) { var v = m[i] !== false; if (v !== mask[i]) { mask[i] = v; M._rgf_mute(i, v ? 0 : 1); } } },
+      setVoiceGain: function (g) { for (var i = 0; i < ganho.length; i++) { ganho[i] = typeof g[i] === 'number' ? g[i] : 1; M._rgf_gain(i, ganho[i]); } },
       numSubtunes: function () { return nsub; },
       subtune: function () { return sub; },
       durations: function () { return [info ? (info.hasLoop ? info.introMs + info.loopMs : info.durMs) : 0]; },
@@ -1520,22 +1562,22 @@
   // vêm pelos "files" do gadget, com o nome.
   var rgxPromise = null;
   function loadRgx() {
-    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=9').then(function () {
-      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=9'; } });
+    if (!rgxPromise) rgxPromise = loadScript(BASE + 'rg-extra.js?v=10').then(function () {
+      return RGX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=10'; } });
     });
     return rgxPromise;
   }
   function rgxStr(M, s) { var n = M.lengthBytesUTF8(s) + 1, p = M._malloc(n); M.stringToUTF8(s, p, n); return p; }
   function makeRgxEngine(M) {
-    var buf = 0, frames = 0, info = null, mask = [], nsub = 1, sub = 0;
+    var buf = 0, frames = 0, info = null, mask = [], ganho = [], nsub = 1, sub = 0;
     function prepara() {
       frames = 0;
       var p = M._rgx_info(sub) >> 3, h = M.HEAPF64;
       info = { durMs: h[p], introMs: h[p + 1], loopMs: h[p + 2], hasLoop: h[p + 3] > 0 };
-      var n = M._rgx_voices(); if (mask.length !== n) { mask = []; for (var i = 0; i < n; i++) mask.push(true); }
+      var n = M._rgx_voices(); if (mask.length !== n) { mask = []; ganho = []; for (var i = 0; i < n; i++) { mask.push(true); ganho.push(1); } }
       aplica();
     }
-    function aplica() { var b = 0; for (var i = 0; i < mask.length && i < 32; i++) if (!mask[i]) b |= (1 << i); M._rgx_mute(b >>> 0); }
+    function aplica() { var b = 0; for (var i = 0; i < mask.length && i < 32; i++) if (!mask[i]) b |= (1 << i); M._rgx_mute(b >>> 0); for (i = 0; i < ganho.length && i < 32; i++) M._rgx_gain(i, ganho[i]); }
     return {
       kind: 'ring',
       load: function (data, path, url) {
@@ -1591,6 +1633,7 @@
         return { names: names, mask: mask.slice(), groups: names.length ? [{ name: g, voices: names.map(function (x, i) { return { idx: i, name: x }; }) }] : [] };
       },
       setVoiceMask: function (m) { for (var i = 0; i < mask.length; i++) mask[i] = m[i] !== false; aplica(); },
+      setVoiceGain: function (g) { for (var i = 0; i < ganho.length; i++) ganho[i] = typeof g[i] === 'number' ? g[i] : 1; aplica(); },
       numSubtunes: function () { return nsub; },
       subtune: function () { return sub; },
       durations: function () { return [info ? (info.hasLoop ? info.introMs + info.loopMs : info.durMs) : 0]; },
@@ -1714,7 +1757,7 @@
   }
   function makeAhxEngine() {
     var song = null, pl = null, frameLen = 0, fl = null, fr = null, fill = 0, fpos = 0;
-    var pos = [0, 0, 0, 0], mask = [true, true, true, true], irqs = 0, info = null;
+    var pos = [0, 0, 0, 0], mask = [true, true, true, true], ganho = [1, 1, 1, 1], irqs = 0, info = null;
     var PAN = [0.8, 0.2, 0.2, 0.8];           // parte que vai para a esquerda, por canal
     var waves = null;
     function novoPlayer() {
@@ -1745,6 +1788,7 @@
           var vo = pl.Voices[v], vol = vo.VoiceVolume, prd = vo.VoicePeriod, buf = vo.VoiceBuffer;
           if (!vol || !prd || !mask[v] || !buf || !buf.length) continue;
           var delta = Math.floor(3579545.25 / prd * 65536 / SR), p = pos[v], lim = buf.length << 16;
+          vol *= ganho[v];
           var gl = PAN[v] * vol / 64, gr = (1 - PAN[v]) * vol / 64;
           for (var i = 0; i < n; i++) {
             if (p >= lim) p -= lim;
@@ -1796,6 +1840,7 @@
         return { names: names, mask: mask.slice(), groups: [{ name: 'Paula (AHX)', voices: names.map(function (x, i) { return { idx: i, name: x }; }) }] };
       },
       setVoiceMask: function (m) { for (var i = 0; i < 4; i++) mask[i] = m[i] !== false; },
+      setVoiceGain: function (g) { for (var i = 0; i < 4; i++) ganho[i] = typeof g[i] === 'number' ? g[i] : 1; },
       numSubtunes: function () { return 1; },
       subtune: function () { return 0; },
       durations: function () { return [info ? (info.hasLoop ? info.introMs + info.loopMs : info.durMs) : 0]; },
@@ -1807,8 +1852,15 @@
 
   // ───────────────────────── motor: libopenmpt (MPTM e módulos que o libxmp não abre) ─────────────────────────
   // libopenmpt.js é o build WebAssembly do libopenmpt do pacote chiptune3 (DrSnuggles, licença MIT).
-  var omptPromise = null;
+  // rg-mpt.js/.wasm (tools/mpt-player): o libopenmpt das fontes do programa, com os canais separados (calar e volume).
+  // O libopenmpt.js fica de reserva.
+  var omptPromise = null, mptPromise = null;
   function loadOmpt() {
+    if (!mptPromise) mptPromise = loadScript(BASE + 'rg-mpt.js?v=1').then(function () { return RGMPT({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); })
+      .catch(function () { mptPromise = null; return loadOmptAntigo(); });
+    return mptPromise;
+  }
+  function loadOmptAntigo() {
     if (!omptPromise) {
       // import() montado em tempo de execução: navegadores antigos (TVs) que não conhecem import()
       // continuam lendo este arquivo normalmente; só o MPTM deixa de tocar neles.
@@ -1820,7 +1872,8 @@
     return omptPromise;
   }
   function makeOmptEngine(lib) {
-    var mod = 0, pL = 0, pR = 0, cap = 0, posSmp = 0, durS = 0, introS = 0, ended = false, loopsSet = -1;
+    var mod = 0, pL = 0, pR = 0, cap = 0, posSmp = 0, durS = 0, introS = 0, ended = false, loopsSet = -1, mask = [], ganho = [];
+    function aplica() { for (var i = 0; i < mask.length; i++) lib._rgm_mpt_gain(i, mask[i] ? ganho[i] : 0); }
     function cstr(txt) { var n = lib.lengthBytesUTF8(txt) + 1, p = lib._malloc(n); lib.stringToUTF8(txt, p, n); return p; }
     function meta(k) {
       try { var kp = cstr(k), rp = lib._openmpt_module_get_metadata(mod, kp); lib._free(kp);
@@ -1840,7 +1893,10 @@
         if (!mod) throw new Error('libopenmpt não abriu o arquivo');
         durS = lib._openmpt_module_get_duration_seconds(mod) || 0;
         // onde o loop recomeça (ordem/linha de reinício): o que vem antes é introdução
-        try {
+        mask = []; ganho = [];
+        if (lib._rgm_mpt_gain) { var nc = lib._openmpt_module_get_num_channels(mod); for (var ci = 0; ci < nc; ci++) { mask.push(true); ganho.push(1); } lib._rgm_mpt_gain(-1, 1); }
+        if (lib._rgm_mpt_intro) { introS = lib._rgm_mpt_intro(mod); introS = introS > 0 && introS < durS ? introS : 0; }
+        else try {
           var ro = lib._openmpt_module_get_restart_order(mod, 0), rr = lib._openmpt_module_get_restart_row(mod, 0);
           var t = lib._openmpt_module_get_time_at_position(mod, ro, rr);
           introS = (t > 0 && t < durS) ? t : 0;
@@ -1874,8 +1930,9 @@
         lib._openmpt_module_set_position_seconds(mod, dentro);
         posSmp = Math.round(s * SR); ended = false;
       },
-      voices: function () { return { names: [], mask: [], groups: [] }; },
-      setVoiceMask: function () {},
+      voices: function () { return { names: mask.map(function (m, i) { return 'Ch ' + (i + 1); }), mask: mask.slice(), groups: [] }; },
+      setVoiceMask: function (m) { for (var i = 0; i < mask.length; i++) mask[i] = m[i] !== false; aplica(); },
+      setVoiceGain: function (g) { for (var i = 0; i < ganho.length; i++) ganho[i] = typeof g[i] === 'number' ? g[i] : 1; aplica(); },
       numSubtunes: function () { return 1; },
       subtune: function () { return 0; },
       durations: function () { return [durS * 1000]; },
@@ -2133,7 +2190,11 @@
       // programa: o motor nativo toca (o som sai direto pela placa de som)
       enginePromise = Promise.resolve(RGNativo.engine(ext, nativoH()));
     } else if (wtype) {
-      enginePromise = ensureRing().then(function () { return makeWothkeEngine(wtype); });
+      // PSF, GSF, USF, 2SF e KSS: os motores com os canais separados; se um não carregar ou não abrir o arquivo, o antigo
+      enginePromise = Promise.all([ensureRing(), wtype === 'nez' ? loadRgx() : PSFS[wtype][0]()]).then(function (a) {
+        if (wtype !== 'nez') return makeSnsfEngine(a[1], PSFS[wtype][1]);
+        var k = makeRgxEngine(a[1]); k.rgKss = true; return k;
+      }, function () { return makeWothkeEngine(wtype); });
     } else if (EXT_SAP.test(name)) {
       enginePromise = ensureRing().then(function () { return makeSapEngine(); });
     } else if (EXT_SNSF.test(name)) {
@@ -2189,6 +2250,11 @@
         try { engine.stop(); } catch (x) {}
         console.warn('motor nativo: ' + (err && err.message || err) + ' — tocando pelo motor do site');
         return openEngine(url, sub, stale, false).then(function (e2) { engine = e2; });
+      }
+      if (err !== 'stale' && wtype && engine && !engine.type && engine.kind !== 'native') {
+        console.warn(wtype + ': ' + (err && err.message || err) + ' \u2014 tocando pelo motor antigo');
+        engine = makeWothkeEngine(wtype);
+        return Promise.resolve(engine.load(null, url, url, sub));
       }
       // .mus do AdLib: AdPlug (motor rgx)
       if (err && err.rgMusAdlib && bytes) {
@@ -2379,7 +2445,7 @@
     ensureCtx(); resumeCtx(); startVis();
     stopCurrent();
     setFade(1, 0);
-    voiceMuted = false;
+    voiceMuted = voiceBaixa = false;
     var name = fileName(url);
     status('Carregando ' + name.replace(/\.[^.]+$/, '') + '...', '');
 
@@ -2575,6 +2641,13 @@
           cur.engine.setVoiceMask(d.mask);
         }
         break;
+      case 'voicegain':            // volume de cada canal (1 = normal)
+        if (cur && d.gain) {
+          cur.ganhoVoz = d.gain.some(function (x) { return x !== 1; }) ? d.gain.slice() : null;
+          voiceBaixa = d.gain.some(function (x) { return x < 0.2; });
+          if (cur.engine.setVoiceGain) cur.engine.setVoiceGain(d.gain);
+        }
+        break;
       case 'render':
         if (d.files) addLocalFiles(d.files);
         renderTrack(d.url, d).then(function (res) {
@@ -2754,6 +2827,7 @@
     }).then(function () {
       // canais calados (exportar em WAV "como está tocando"): a mesma máscara do player
       if (opts.mask && opts.mask.length) { try { engine.setVoiceMask(opts.mask); } catch (x) {} }
+      if (opts.gain && opts.gain.length && engine.setVoiceGain) { try { engine.setVoiceGain(opts.gain); } catch (x) {} }
       // mesma conta de duração do player (applyDuration usa "cur"; aqui só emprestado, sem tocar)
       t = newTrackState(engine, url, loops);
       t.overrideMs = opts.durMs > 0 ? opts.durMs : 0;

@@ -1,0 +1,248 @@
+--- a/Blip_Buffer.h
++++ b/Blip_Buffer.h
+@@ -109,6 +109,7 @@
+ 	typedef blip_time_t buf_t_;
+ 	blip_ulong factor_;
+ 	blip_resampled_time_t offset_;
++	void rg_alinha( Blip_Buffer const& de ) { offset_ = de.offset_; }   // Registro Gamer
+ 	buf_t_* buffer_;
+ 	blip_long buffer_size_;
+ 	blip_long reader_accum_;
+--- a/Classic_Emu.cpp
++++ b/Classic_Emu.cpp
+@@ -23,6 +23,8 @@
+ 	buf           = 0;
+ 	stereo_buffer = 0;
+ 	voice_types   = 0;
++	for ( int i = 0; i < 32; i++ ) { rg_buf [i] = 0; rg_g [i] = 1.0f; }
++	rg_bass = 0;
+ 
+ 	// avoid inconsistency in our duplicated constants
+ 	blaarg_static_assert( (int) wave_type  == (int) Multi_Buffer::wave_type, "wave_type inconsistent across two classes using it" );
+@@ -33,6 +35,53 @@
+ Classic_Emu::~Classic_Emu()
+ {
+ 	delete stereo_buffer;
++	for ( int i = 0; i < 32; i++ ) delete rg_buf [i];
++}
++
++void Classic_Emu::rg_volume( int i, float g )
++{
++	if ( i < 0 || i >= 32 || i >= voice_count() || !buf )
++		return;
++	bool antes = rg_g [i] != 1.0f;
++	rg_g [i] = g;
++	if ( antes == (g != 1.0f) )
++		return;
++	if ( !antes )
++	{
++		if ( !rg_buf [i] )
++		{
++			rg_buf [i] = BLARGG_NEW Stereo_Buffer;
++			if ( !rg_buf [i] || rg_buf [i]->set_sample_rate( buf->sample_rate(), buf->length() ) ) { rg_g [i] = 1.0f; return; }
++			rg_buf [i]->clock_rate( clock_rate_ );
++			rg_buf [i]->bass_freq( rg_bass );
++		}
++		rg_buf [i]->clear();
++		// no passo do buffer principal: o mesmo resto de amostra e as mesmas amostras ainda nao lidas
++		rg_buf [i]->rg_alinha( *buf->channel( i, (voice_types ? voice_types [i] : 0) ).center );
++	}
++	remute_voices();
++}
++
++void Classic_Emu::rg_soma( long n, sample_t* out )
++{
++	sample_t t [2048];
++	for ( int i = 0; i < 32; i++ )
++	{
++		if ( rg_g [i] == 1.0f || !rg_buf [i] )
++			continue;
++		for ( long f = 0; f < n; )
++		{
++			long k = n - f > 2048 ? 2048 : n - f;
++			k = rg_buf [i]->read_samples( t, k );
++			if ( !k ) break;
++			for ( long j = 0; j < k; j++ )
++			{
++				int x = out [f + j] + (int) (t [j] * rg_g [i]);
++				out [f + j] = (sample_t) (x > 32767 ? 32767 : x < -32768 ? -32768 : x);
++			}
++			f += k;
++		}
++	}
+ }
+ 
+ void Classic_Emu::set_equalizer_( equalizer_t const& eq )
+@@ -40,7 +89,11 @@
+ 	Music_Emu::set_equalizer_( eq );
+ 	update_eq( eq.treble );
+ 	if ( buf )
++	{
+ 		buf->bass_freq( (int) equalizer().bass );
++		rg_bass = (int) equalizer().bass;
++		for ( int i = 0; i < 32; i++ ) if ( rg_buf [i] ) rg_buf [i]->bass_freq( rg_bass );
++	}
+ }
+ 
+ blargg_err_t Classic_Emu::set_sample_rate_( long rate )
+@@ -74,6 +127,9 @@
+ 			Multi_Buffer::channel_t ch = buf->channel( i, (voice_types ? voice_types [i] : 0) );
+ 			assert( (ch.center && ch.left && ch.right) ||
+ 					(!ch.center && !ch.left && !ch.right) ); // all or nothing
++			if ( i < 32 && rg_g [i] != 1.0f && rg_buf [i] )
++				set_voice( i, rg_buf [i]->center(), rg_buf [i]->left(), rg_buf [i]->right() );   // Registro Gamer
++			else
+ 			set_voice( i, ch.center, ch.left, ch.right );
+ 		}
+ 	}
+@@ -83,6 +139,7 @@
+ {
+ 	clock_rate_ = rate;
+ 	buf->clock_rate( rate );
++	for ( int i = 0; i < 32; i++ ) if ( rg_buf [i] ) rg_buf [i]->clock_rate( rate );
+ }
+ 
+ blargg_err_t Classic_Emu::setup_buffer( uint32_t rate )
+@@ -98,6 +155,7 @@
+ {
+ 	RETURN_ERR( Music_Emu::start_track_( track ) );
+ 	buf->clear();
++	for ( int i = 0; i < 32; i++ ) if ( rg_buf [i] ) rg_buf [i]->clear();
+ 	return 0;
+ }
+ 
+@@ -106,7 +164,9 @@
+ 	long remain = count;
+ 	while ( remain )
+ 	{
+-		remain -= buf->read_samples( &out [count - remain], remain );
++		long rg_n = buf->read_samples( &out [count - remain], remain );
++		rg_soma( rg_n, &out [count - remain] );
++		remain -= rg_n;
+ 		if ( remain )
+ 		{
+ 			if ( buf_changed_count != buf->channels_changed_count() )
+@@ -119,6 +179,7 @@
+ 			RETURN_ERR( run_clocks( clocks_emulated, msec ) );
+ 			assert( clocks_emulated );
+ 			buf->end_frame( clocks_emulated );
++			for ( int i = 0; i < 32; i++ ) if ( rg_buf [i] && rg_g [i] != 1.0f ) rg_buf [i]->end_frame( clocks_emulated );
+ 		}
+ 	}
+ 	return 0;
+--- a/Classic_Emu.h
++++ b/Classic_Emu.h
+@@ -9,7 +9,14 @@
+ #include "Music_Emu.h"
+ 
+ class Classic_Emu : public Music_Emu {
++	// Registro Gamer: volume de cada voz. A voz com volume diferente de 1 sai num buffer so dela, somado multiplicado;
++	// as outras seguem no buffer de sempre (o som delas nao muda em nada)
++	class Stereo_Buffer* rg_buf [32];
++	float rg_g [32];
++	int rg_bass;
++	void rg_soma( long n, sample_t* out );
+ public:
++	void rg_volume( int i, float g ) override;
+ 	Classic_Emu();
+ 	~Classic_Emu();
+ 	void set_buffer( Multi_Buffer* ) override;
+--- a/Multi_Buffer.h
++++ b/Multi_Buffer.h
+@@ -95,6 +95,7 @@
+ 	Blip_Buffer* center()       { return &bufs [0]; }
+ 	Blip_Buffer* left()         { return &bufs [1]; }
+ 	Blip_Buffer* right()        { return &bufs [2]; }
++	void rg_alinha( Blip_Buffer const& de ) { for ( int i = 0; i < buf_count; i++ ) bufs [i].rg_alinha( de ); }   // Registro Gamer
+ 
+ public:
+ 	Stereo_Buffer();
+--- a/Music_Emu.h
++++ b/Music_Emu.h
+@@ -99,6 +99,7 @@
+ 	// Set muting state of all voices at once using a bit mask, where -1 mutes them all,
+ 	// 0 unmutes them all, 0x01 mutes just the first voice, etc.
+ 	void mute_voices( int mask );
++	virtual void rg_volume( int /*i*/, float /*g*/ ) { }   // Registro Gamer: volume da voz (1 = normal)
+ 
+ 	// Disables echo effect at SPC files
+ 	void disable_echo( bool disable );
+--- a/Snes_Spc.h
++++ b/Snes_Spc.h
+@@ -58,6 +58,7 @@
+ 	// Reduces emulation accuracy.
+ 	enum { voice_count = 8 };
+ 	void mute_voices( int mask );
++	void rg_volume( int i, float g ) { dsp.rg_volume( i, g ); }   // Registro Gamer
+ 
+ 	// If true, prevents channels and global volumes from being phase-negated.
+ 	// Only supported by fast DSP.
+--- a/Spc_Dsp.cpp
++++ b/Spc_Dsp.cpp
+@@ -333,6 +333,7 @@
+ 					// Output
+ 					int l = output * v->volume [0];
+ 					int r = output * v->volume [1];
++					if ( rg_ganhos & vbit ) { float g = rg_ganho [v - m.voices]; l = (int) (l * g); r = (int) (r * g); }   // Registro Gamer
+ 
+ 					main_out_l += l;
+ 					main_out_r += r;
+@@ -654,6 +655,13 @@
+ 
+ //// Setup
+ 
++// Registro Gamer: volume de cada voz no player (1 = normal), no som direto e no eco
++void Spc_Dsp::rg_volume( int i, float g )
++{
++	rg_ganho [i] = g;
++	if ( g == 1.0f ) rg_ganhos &= ~(1 << i); else rg_ganhos |= 1 << i;
++}
++
+ void Spc_Dsp::mute_voices( int mask )
+ {
+ 	m.mute_mask = mask;
+--- a/Spc_Dsp.h
++++ b/Spc_Dsp.h
+@@ -47,6 +47,9 @@
+ 	// Reduces emulation accuracy.
+ 	enum { voice_count = 8 };
+ 	void mute_voices( int mask );
++	void rg_volume( int i, float g );   // Registro Gamer
++	float rg_ganho [8]; int rg_ganhos = 0;
++
+ 
+ 	// If true, prevents channels and global volumes from being phase-negated
+ 	void disable_surround( bool disable = true );
+--- a/Spc_Emu.cpp
++++ b/Spc_Emu.cpp
+@@ -279,6 +279,8 @@
+ 	filter.enable( b );
+ }
+ 
++void Spc_Emu::rg_volume( int i, float g ) { if ( i >= 0 && i < 8 ) apu.rg_volume( i, g ); }   // Registro Gamer
++
+ void Spc_Emu::mute_voices_( int m )
+ {
+ 	Music_Emu::mute_voices_( m );
+--- a/Spc_Emu.h
++++ b/Spc_Emu.h
+@@ -65,6 +65,9 @@
+ 	blargg_err_t play_( long, sample_t* );
+ 	blargg_err_t skip_( long );
+ 	void mute_voices_( int );
++public:
++	void rg_volume( int i, float g ) override;   // Registro Gamer
++protected:
+ 	void disable_echo_( bool disable );
+ 	void set_tempo_( double );
+ 	void enable_accuracy_( bool );
+--- a/gme.cpp
++++ b/gme.cpp
+@@ -408,6 +408,7 @@
+ void      gme_ignore_silence ( Music_Emu* me, int disable )         { me->ignore_silence( disable != 0 ); }
+ void      gme_set_tempo      ( Music_Emu* me, double t )            { me->set_tempo( t ); }
+ void      gme_mute_voice     ( Music_Emu* me, int index, int mute ) { me->mute_voice( index, mute != 0 ); }
++extern "C" void gme_rg_volume( Music_Emu* me, int i, float g ) { me->rg_volume( i, g ); }   // Registro Gamer: volume da voz
+ void      gme_mute_voices    ( Music_Emu* me, int mask )            { me->mute_voices( mask ); }
+ void      gme_disable_echo   ( Music_Emu* me, int disable )         { me->disable_echo( disable ); }
+ void      gme_enable_accuracy( Music_Emu* me, int enabled )         { me->enable_accuracy( enabled ); }

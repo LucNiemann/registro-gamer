@@ -222,6 +222,7 @@ void pxtnUnit::Tone_Sample( bool b_mute_by_unit, int32_t ch_num, int32_t  time_p
 			}
 			time_pan_buf += work;
 		}
+		if( rgGanho != 1.0f ) time_pan_buf = (int32_t)( time_pan_buf * rgGanho );   // Registro Gamer
 		_pan_time_bufs[ ch ][ time_pan_index ] = time_pan_buf;
 	}
 }

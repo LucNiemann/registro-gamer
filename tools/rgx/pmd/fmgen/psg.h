@@ -44,6 +44,8 @@
 class PSG
 {
 public:
+	float rgG[3] = { 1, 1, 1 }; bool rgGs = false;   // Registro Gamer: volume dos canais no player
+	inline int rgV(int c, int v) { return rgGs ? int(v * rgG[c]) : v; }
 	typedef PSG_SAMPLETYPE Sample;
 	
 	enum
