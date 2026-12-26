@@ -176,7 +176,7 @@ Repositório: LucNiemann/chiptune-player, pasta `programa/`. Compila sozinho pel
 
 ### Depois
 - [ ] Luciano testar o Windows e o Android novo. Se estiver tudo certo, criar a versão pública `v0.1.0` (tag).
-- [ ] Play Store (conta de desenvolvedor do Google, 25 dólares).
+- [ ] Play Store: pacote com o Online Archive gerado em 26/12/2026 (Actions, Play Store); falta enviar no Play Console: teste fechado com 12 testadores por 14 dias, depois pedir a produção.
 
 ---
 

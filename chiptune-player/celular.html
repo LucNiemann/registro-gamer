@@ -2003,7 +2003,7 @@ body.mini #rexp{display:none!important}
     }
     return out;
   }
-  // vers\u00e3o da Play Store (programa/gerar-ui.py com RG_LOJA=1): sem acervo online, s\u00f3 as m\u00fasicas do aparelho
+  // vers\u00e3o da Play Store (programa/gerar-ui.py com RG_LOJA=1): as m\u00fasicas do aparelho e o Online Archive, sem o acervo do blog
   var LOJA=!!window.RG_LOJA;
   function lojaPagina(p){
     var o=document.createElement('div'); o.className='rgr-ov'; o.style.cssText='padding:0;flex-direction:column;align-items:stretch;background:#050a05';
@@ -2013,7 +2013,7 @@ body.mini #rexp{display:none!important}
   }
   function loadIndex(cb){
     if(indexRoot){ cb(); return; }
-    if(LOJA){ indexRoot=[LOCAL_DIR]; cb(); return; }
+    if(LOJA){ indexRoot=[LOCAL_DIR,ON_ROOT]; cb(); return; }
     elLoad.style.display='block';
     fetch(INDEX).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(function(d){ indexRoot=rgPruneDup(d); indexRoot.push(ON_ROOT); elLoad.style.display='none'; cb(); })
@@ -2027,7 +2027,7 @@ body.mini #rexp{display:none!important}
   function online(){   // carrega o rg-online.js uma vez
     if(!onPronto) onPronto=new Promise(function(ok,ruim){
       if(window.RGOnline) return ok(window.RGOnline);
-      var sc=document.createElement('script'); sc.src=PLAYER+'rg-online.js?v=3'; sc.async=true;
+      var sc=document.createElement('script'); sc.src=PLAYER+'rg-online.js?v=4'; sc.async=true;
       sc.onload=function(){ if(window.RGOnline) ok(window.RGOnline); else ruim(new Error('rg-online.js')); }; sc.onerror=function(){ onPronto=null; ruim(new Error('rg-online.js')); };
       (document.head||document.documentElement).appendChild(sc);
     }).then(function(o){
@@ -2085,7 +2085,7 @@ body.mini #rexp{display:none!important}
   }
   function onBusca(q){
     onPararBusca();
-    if(q.length<3||LOJA) return;
+    if(q.length<3) return;
     onStatus(rgT('Procurando no Online Archive\u2026','Searching the Online Archive\u2026'));
     // espera a pessoa terminar de escrever: s\u00e3o v\u00e1rios sites de uma vez
     onEspera=setTimeout(function(){
@@ -2253,8 +2253,8 @@ body.mini #rexp{display:none!important}
       var t=document.createElement('div'); t.className='rtabs'; t.id=p[1];
       t.innerHTML='<button data-m="folders" class="on" data-en="&#9656; FOLDERS">&#9656; PASTAS</button><button data-m="playlists">&#9733; PLAYLISTS</button><button data-m="local" data-en="&#128194; LOCAL" title="Tocar um arquivo do seu aparelho" data-en-title="Play a file from your device">&#128194; LOCAL</button>';
       rgI18n.apply(t);
-      if(LOJA) t.removeChild(t.firstChild);   // sem a aba PASTAS (o acervo)
-      t.addEventListener('click',function(e){ var b=e.target.closest('button'),m=b&&b.getAttribute('data-m'); if(m==='local'){ if(LOCAL_DIR.children.length||(window.showDirectoryPicker&&CAN_KEEP)) irLocais(); else abrirLocais(); } else if(m) setMode(m); });
+      if(LOJA){ t.firstChild.innerHTML='&#127760; ONLINE'; t.firstChild.removeAttribute('data-en'); t.appendChild(t.firstChild); }   // no lugar da aba PASTAS (o acervo do blog): os acervos online
+      t.addEventListener('click',function(e){ var b=e.target.closest('button'),m=b&&b.getAttribute('data-m'); if(m==='local'){ if(LOCAL_DIR.children.length||(window.showDirectoryPicker&&CAN_KEEP)) irLocais(); else abrirLocais(); } else if(LOJA&&m==='folders') onLe(ON_ROOT).then(function(ok){ if(ok){ clearSearchInputs(); onPararBusca(); pathStack=[ON_ROOT]; setMode(m); } }); else if(m) setMode(m); });
       p[0].parentNode.insertBefore(t,p[0]);
     });
     // bot\u00e3o "+" na m\u00fasica que est\u00e1 tocando
@@ -2277,7 +2277,7 @@ body.mini #rexp{display:none!important}
   });
   function setMode(m){
     mode=m; selM.reset(); selM.lists.forEach(function(l){ l.paint(); }); folM.reset(); folM.lists.forEach(function(l){ l.paint(); });
-    document.querySelectorAll('.rtabs button').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-m')===(LOJA&&m==='folders'?'local':m)); });
+    document.querySelectorAll('.rtabs button').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-m')===(LOJA&&m==='folders'&&pathStack[0]!==ON_ROOT?'local':m)); });
     if(m==='playlists'){ plView=null; clearSearchInputs(); renderPlaylists(); }
     else { updateCrumb(); load(); }
   }
@@ -2410,6 +2410,8 @@ body.mini #rexp{display:none!important}
     if(mode!=='folders') return;
     if(!searchQuery()) onPararBusca();
     if(LOJA&&!pathStack.length){ pathStack=[LOCAL_DIR]; updateCrumb(); }
+    if(LOJA&&!searchQuery()) document.querySelectorAll('.rtabs button').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-m')===(pathStack[0]===ON_ROOT?'folders':'local')); });
+    var aqui=pathStack[pathStack.length-1]; if(aqui&&aqui.onl&&!aqui.children&&!searchQuery()){ onLe(aqui).then(function(ok){ if(ok&&pathStack[pathStack.length-1]===aqui) load(); }); }   // voltou da busca para uma pasta online ainda n\u00e3o lida
     elList.style.display='none'; elEmpty.style.display='none';
     loadIndex(render);
   }
@@ -2657,7 +2659,7 @@ body.mini #rexp{display:none!important}
     });
     // mostra 25 e o resto no "mostrar mais": embaixo entram os resultados do Online Archive
     var sobra=[].slice.call(ul.children,25);
-    if(sobra.length>5&&!LOJA){
+    if(sobra.length>5){
       sobra.forEach(function(x){ x.style.display='none'; });
       var vm=document.createElement('li'); vm.style.opacity='.7'; vm.innerHTML='<span class="ic">+</span><span class="nm">'+rgT('mostrar mais ','show ')+sobra.length+rgT('',' more')+'</span>';
       vm.addEventListener('click',function(){ sobra.forEach(function(x){ x.style.display=''; }); ul.removeChild(vm); });
@@ -3385,7 +3387,7 @@ body.mini #rexp{display:none!important}
         x.push({t:rgT('\u2b73 Procurar atualiza\u00e7\u00e3o','\u2b73 Check for updates'),f:function(){ RGX.toast(rgT('Procurando atualiza\u00e7\u00e3o\u2026','Checking for updates\u2026')); inv('atualizar'); }});
       }
       x.push({t:rgT('\u270e Editor de tags\u2026','\u270e Tag editor\u2026'),f:function(){ rgTags.editor(); }});
-      if(PROG&&!LOJA) x.push({t:rgT('\ud83c\udf10 Limpar o que o Online Archive guardou','\ud83c\udf10 Clear the Online Archive cache'),f:function(){
+      if(PROG) x.push({t:rgT('\ud83c\udf10 Limpar o que o Online Archive guardou','\ud83c\udf10 Clear the Online Archive cache'),f:function(){
         online().then(function(o){ return o.guardado(false).then(function(a){ return o.guardado(true).then(function(){ RGX.toast(rgT('Liberados ','Freed ')+Math.round(a/1048576)+' MB'); }); }); }).catch(function(){}); }});
       if(LOJA){   // exigidos na Play Store: pol\u00edtica de privacidade e os cr\u00e9ditos das bibliotecas dentro do programa
         x.push({t:rgT('\ud83d\udd12 Privacidade','\ud83d\udd12 Privacy'),f:function(){ lojaPagina('privacidade.html'); }});

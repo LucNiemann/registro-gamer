@@ -338,6 +338,7 @@
     var S = [['nsf', 'NES'], ['spc', 'Super Nintendo'], ['gbs', 'Game Boy'], ['gsf', 'Game Boy Advance'], ['usf', 'Nintendo 64'], ['2sf', 'Nintendo DS'], ['smd', 'Mega Drive'], ['kss', 'Master System, Game Gear, MSX'], ['ssf', 'Sega Saturn'],
       ['dsf', 'Dreamcast'], ['psf', 'PlayStation'], ['psf2', 'PlayStation 2'], ['hes', 'PC Engine'], ['ncd', 'Neo Geo CD'], ['s98', 'PC-88, PC-98 (S98)'], ['fmtowns', 'FM Towns'], ['3sf', 'Nintendo 3DS (3SF)'],
       ['3do', '3DO'], ['gcn', 'GameCube'], ['wii', 'Wii'], ['wiiu', 'Wii U'], ['switch', 'Switch'], ['psp', 'PSP'], ['vita', 'PS Vita'], ['psf3', 'PlayStation 3'], ['psf4', 'PlayStation 4'], ['psf5', 'PlayStation 5'], ['xbox', 'Xbox'], ['x360', 'Xbox 360'], ['pc', 'PC'], ['mobile', tr('Celular', 'Mobile')]];
+    if (window.RG_LOJA) S = S.filter(function (s) { return s[0] !== 'psf' && s[0] !== 'psf2'; });   // a versão da Play Store não toca PlayStation (BIOS)
     function base(s) { return 'https://' + s + '.joshw.info/'; }
     return {
       abre: function () { return Promise.resolve(S.map(function (s) { return dir(s[1], function () { return pastaHttp(base(s[0]), 7); }); })); },
