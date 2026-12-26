@@ -21,6 +21,13 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
    Mais fracas: Fuze, Little Money Avenue e Boss Theme 1. (Acid Rain e Blue Electric em .dmf: aprovadas pelo Luciano, sem defeito.)
 
 ### Feito em 2026-12-26
+- [x] `.dmf`/`.fur` estragado por FTP em modo texto (os 0D antes de 0A ou de outro 0D sumiram; achado em 4 arquivos do Solomonster no Modland):
+  o motor conserta ao abrir, no player e no Tracker (`rgConserta` em `fileOpsCommon.cpp`). 1 byte perdido: acha sozinho pelo adler32; mais de um: tabela
+  `rgConsertos` com as posições (achadas aqui pela estrutura do DMF, pela suavidade dos samples e pelo adler32).
+- [x] DOWNLOAD baixa qualquer formato, com ou sem tag; editor de tags à parte (`tags.html` + `rg-tags.js`): vários arquivos de uma vez, capa, grava no próprio
+  arquivo (programa e Chrome/Edge) ou baixa a cópia (celular e Firefox).
+- [x] Pacotes 7z/zip do Online Archive por partes (pedido de faixa HTTP): só a lista e a música que vai tocar, no programa (`Faixas` em online.rs) e no site
+  (rg-online.js + Worker, parâmetro `r`). Em 7z sólido a faixa precisa do que vem antes dela no bloco. lha e servidor sem faixas: pacote inteiro.
 - [x] Online Archive : 14 acervos lidos direto do site de cada um, no programa (PC e Android).
   `player/rg-online.js` lê as páginas; `programa/src-tauri/src/online.rs` baixa, guarda (até 2 GB) e abre 7z/zip/lha.
   A Busca avançada procura em todos (Modland e HVSC pela lista completa; JoshW pela letra da primeira palavra).

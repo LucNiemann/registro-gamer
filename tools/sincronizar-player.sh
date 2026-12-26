@@ -24,7 +24,7 @@ cp "$P"/art/* "$D/player/art/"
 # visualização MilkDrop (Butterchurn, MIT)
 mkdir -p "$D/player/milkdrop"; cp "$P"/milkdrop/* "$D/player/milkdrop/"
 # conversor de áudio (MP3, M4A, OGG, Opus, FLAC, WAV, AIFF): também funciona sem internet no programa
-mkdir -p "$D/player/enc"; cp "$P/audio.html" "$P/rg-skins.js" "$D/player/"; cp "$P"/enc/* "$D/player/enc/"
+mkdir -p "$D/player/enc"; cp "$P/audio.html" "$P/tags.html" "$P/rg-tags.js" "$P/rg-skins.js" "$D/player/"; cp "$P"/enc/* "$D/player/enc/"
 # o programa para Android usa a interface do gadget do celular
 cp "$R/gadget-mobile.html" "$D/gadget/gadget-mobile.html"
 [ -n "$G" ] && ! [ "$G" -ef "$D/gadget/chiptune-player.html" ] && cp "$G" "$D/gadget/chiptune-player.html"

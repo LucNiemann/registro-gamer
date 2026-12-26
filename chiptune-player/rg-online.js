@@ -22,8 +22,8 @@
   // ── no site: a ponte do Cloudflare no lugar do online.rs do programa ──
   var PONTE = 'https://rg-stats.luciano-333-games.workers.dev/on?u=', AQUI = (document.currentScript && document.currentScript.src || '').replace(/[^/]*$/, ''), WEB_MAX = 150 * 1048576;
   var of = window.fetch, listas = {}, pacs = [], motor = null;
-  function pega(url) {
-    return of.call(window, PONTE + E(url)).catch(function () { throw new Error(tr('A ponte do Cloudflare (Worker rg-stats) não respondeu, ou ainda está na versão antiga.', 'The Cloudflare bridge (Worker rg-stats) did not answer, or is still the old version.')); }).then(function (r) {
+  function pega(url, faixa) {
+    return of.call(window, PONTE + E(url) + (faixa ? '&r=' + faixa : '')).catch(function () { throw new Error(tr('A ponte do Cloudflare (Worker rg-stats) não respondeu, ou ainda está na versão antiga.', 'The Cloudflare bridge (Worker rg-stats) did not answer, or is still the old version.')); }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t.slice(0, 200) || 'HTTP ' + r.status); });
       return r;
     });
@@ -48,12 +48,15 @@
     return fila.then(function () { return o; });
   }
   // 7z e lha: rg-pacote.wasm
-  function abre7z(b) {
+  function novoMotor() {
     if (!motor) motor = new Promise(function (ok, ruim) {
-      var s = document.createElement('script'); s.src = AQUI + 'rg-pacote.js?v=1'; s.onerror = function () { motor = null; ruim(new Error('rg-pacote.js')); };
-      s.onload = function () { window.RGPacote({ locateFile: function (f) { return AQUI + f + '?v=1'; } }).then(ok, ruim); }; document.head.appendChild(s);
+      var s = document.createElement('script'); s.src = AQUI + 'rg-pacote.js?v=2'; s.onerror = function () { motor = null; ruim(new Error('rg-pacote.js')); };
+      s.onload = function () { ok(window.RGPacote); }; document.head.appendChild(s);
     });
-    return motor.then(function (M) {
+    return motor.then(function (f) { return f({ locateFile: function (f) { return AQUI + f + '?v=2'; } }); });
+  }
+  function abre7z(b) {
+    return novoMotor().then(function (M) {
       var p = M._malloc(b.length); if (!p) throw new Error(tr('pacote grande demais', 'archive too large')); M.HEAPU8.set(b, p);
       var n = M._pac_abre(p, b.length), o = [], soma = 0; if (n < 0) throw new Error(tr('não consegui abrir o pacote', 'could not open the archive'));
       try {
@@ -66,10 +69,93 @@
       return o;
     });
   }
-  // os últimos pacotes abertos ficam na memória da página
+  function inteiro(b) { return (b[0] === 0x50 && b[1] === 0x4B ? abreZip(b) : abre7z(b)).then(function (o) { return { l: o.map(function (x) { return [x[0], x[1].length]; }), le: function (i) { return Promise.resolve(o[i][1]); } }; }); }
+  function grande() { return new Error(tr('grande demais para o site; no programa abre', 'too large for the website; the computer program opens it')); }
+
+  // ── só o pedaço do pacote que interessa: a lista (fica no fim do arquivo) e a música que vai tocar ──
+  // Depende do site do acervo aceitar pedidos por faixa; se não aceitar, vem o pacote inteiro.
+  function Faixas(url) { this.url = url; this.tem = []; this.total = 0; this.baixou = 0; }
+  Faixas.prototype.pede = function (a, z) {   // z não entra. Resolve com os bytes; se o site mandou tudo, this.tudo
+    var f = this, i, t;
+    for (i = 0; i < f.tem.length; i++) { t = f.tem[i]; if (a >= t[0] && z <= t[0] + t[1].length) return Promise.resolve(t[1].subarray(a - t[0], z - t[0])); }
+    return pega(f.url, a + '-' + (z - 1)).then(function (r) {
+      var n = +r.headers.get('X-RG-Faixa') || 0;
+      return r.arrayBuffer().then(function (b) { b = new Uint8Array(b); f.baixou += b.length; if (n) { f.total = n; if (b.length < Math.min(z, n) - a) throw new Error(tr('o download veio pela metade', 'the download was cut short')); } else f.tudo = b; return b; });
+    });
+  };
+  Faixas.prototype.guarda = function (a, z) { var f = this; return f.pede(a, z).then(function (b) { f.tem.push([a, b]); return b; }); };
+  // faixa grande, em pedaços de 8 MB
+  Faixas.prototype.longa = function (a, z) {
+    var f = this, o = new Uint8Array(z - a), p = a;
+    return (function mais() { if (p >= z) return Promise.resolve(o); var q = Math.min(z, p + 8388608); return f.pede(p, q).then(function (b) { o.set(b, p - a); p = q; return mais(); }); })();
+  };
+  function umPorVez(f) { var fila = Promise.resolve(); return function (i) { var r = fila.then(function () { return f(i); }); fila = r.catch(function () {}); return r; }; }
+  function zipLonge(f) {
+    var de = Math.max(0, f.total - 131072);
+    return f.guarda(de, f.total).then(function (b) {
+      var v = new DataView(b.buffer, b.byteOffset, b.byteLength), i = b.length - 22; while (i >= 0 && v.getUint32(i, true) !== 0x06054b50) i--;
+      if (i < 0) return null; var n = v.getUint16(i + 10, true), t = v.getUint32(i + 12, true), p = v.getUint32(i + 16, true); if (n === 0xffff || p === 0xffffffff || p + t > f.total) return null;
+      return f.guarda(p, p + t).then(function (c) {
+        var v = new DataView(c.buffer, c.byteOffset, c.byteLength), l = [], q = 0;
+        for (var k = 0; k < n && q + 46 <= c.length && v.getUint32(q, true) === 0x02014b50; k++) {
+          var met = v.getUint16(q + 10, true), nn = v.getUint16(q + 28, true), ne = v.getUint16(q + 30, true), nome = texto8(c.subarray(q + 46, q + 46 + nn));
+          if (!/\/$/.test(nome) && (met === 0 || met === 8)) l.push([limpo(nome), v.getUint32(q + 24, true), met, v.getUint32(q + 20, true), v.getUint32(q + 42, true), nn + ne]);
+          q += 46 + nn + ne + v.getUint16(q + 32, true);
+        }
+        return { l: l, le: umPorVez(function (i) {
+          var x = l[i]; if (x[3] > WEB_MAX) throw grande();
+          return f.longa(x[4], Math.min(f.total, x[4] + 30 + x[5] + 512 + x[3])).then(function (b) {
+            var v = new DataView(b.buffer, b.byteOffset, b.byteLength), d = 30 + v.getUint16(26, true) + v.getUint16(28, true); if (v.getUint32(0, true) !== 0x04034b50) throw new Error('zip');
+            return (d + x[3] <= b.length ? Promise.resolve(b.subarray(d, d + x[3])) : f.longa(x[4] + d, x[4] + d + x[3])).then(function (q) { return x[2] ? desfaz(q, 'deflate-raw') : q; });
+          });
+        }) };
+      });
+    });
+  }
+  function seteLonge(f, ini) {
+    return novoMotor().then(function (M) {
+      function bota(b) { var p = M._malloc(b.length); if (!p) throw grande(); M.HEAPU8.set(b, p); return p; }
+      function trecho(a, z) { return f.longa(a, z).then(function (b) { M._pac_trecho(a, bota(b), b.length); }); }
+      var v = new DataView(ini.buffer, ini.byteOffset, ini.byteLength), inteiros = {}, cab = 32 + v.getUint32(12, true) + v.getUint32(16, true) * 4294967296, vezes = 0;
+      M._pac_remoto(f.total); M._pac_trecho(0, bota(ini), ini.length);
+      // o índice fica no fim; quando ele é comprimido, está logo antes
+      return trecho(Math.max(0, Math.min(cab, f.total) - 131072), f.total).then(function lista() {
+        var n = M._pac_lista(); if (n >= 0) return n; if (n !== -2 || ++vezes > 40) throw new Error(tr('não consegui abrir o pacote', 'could not open the archive'));
+        var a = M._pac_falta_o(); return trecho(a, Math.min(f.total, a + Math.max(262144, M._pac_falta_n()))).then(lista);
+      }).then(function (n) {
+        var l = [];
+        for (var i = 0; i < n; i++) if (!M._pac_pasta(i)) l.push([limpo(M.UTF8ToString(M._pac_nome(i))), M._pac_tam(i), i]);
+        return { l: l, le: umPorVez(function (j) {
+          var i = l[j][2], t = l[j][1], k = M._pac_prepara(i), o = M._pac_bloco_o(), n = M._pac_bloco_n(), passo = 262144, ruim = new Error(tr('pacote com defeito', 'damaged archive'));
+          if (k === 2 || !t) return new Uint8Array(0); if (k < 0) throw ruim; if (t > WEB_MAX) throw grande();
+          function sai(q) { if (!q) throw ruim; return M.HEAPU8.slice(q, q + t); }
+          if (k === 0) { if (n > WEB_MAX) throw grande(); return (inteiros[o] ? Promise.resolve() : trecho(o, o + n)).then(function () { inteiros[o] = 1; return sai(M._pac_le(i)); }); }   // filtro que não dá para abrir aos poucos
+          return (function mais() {
+            var p = M._pac_pede(); if (p < 0) return Promise.resolve(sai(M._pac_saiu(i))); if (p >= n) throw ruim; if (p > 2 * WEB_MAX) throw grande();
+            var a = M._pac_andou(), falta = a > 0.02 ? p * (1 - a) / a * 1.1 + 32768 : 1e12;
+            return f.pede(o + p, o + p + Math.ceil(Math.min(passo, falta, n - p))).then(function (b) {
+              var q = bota(b), r = M._pac_alimenta(q, b.length); M._free(q); if (r === -2) throw grande(); if (r || M._pac_pede() === p) throw ruim; passo = Math.min(passo * 2, 4194304); return mais();
+            });
+          })();
+        }) };
+      });
+    });
+  }
+  function abreLonge(url) {
+    var f = new Faixas(url), P0 = 524288;
+    return f.guarda(0, P0).then(function (b) {
+      if (f.tudo) return inteiro(f.tudo);
+      var zip = b[0] === 0x50 && b[1] === 0x4B, sete = b[0] === 0x37 && b[1] === 0x7A && b[2] === 0xBC;
+      function todo() { if (f.total > WEB_MAX) throw grande(); return f.longa(0, f.total).then(inteiro); }
+      if (f.total <= P0) return inteiro(b);
+      if (f.total <= 3145728 || !(zip || sete)) return todo();   // pequeno: de uma vez sai mais rápido
+      return (zip ? zipLonge(f) : seteLonge(f, b)).then(function (x) { return x || todo(); });
+    }).then(function (x) { x.f = f; return x; });
+  }
+  // os últimos pacotes abertos ficam na memória da página: { l: [[nome, tamanho]], le(i) }
   function abrePac(url) {
     for (var i = 0; i < pacs.length; i++) if (pacs[i].url === url) return pacs[i].p;
-    var x = { url: url, p: bytes(url).then(function (b) { return b[0] === 0x50 && b[1] === 0x4B ? abreZip(b) : abre7z(b); }) };
+    var x = { url: url, p: abreLonge(url) };
     x.p.catch(function () { pacs = pacs.filter(function (y) { return y !== x; }); });
     pacs.unshift(x); pacs.length = Math.min(pacs.length, 3); return x.p;
   }
@@ -96,7 +182,7 @@
   }
   var W = {
     online_texto: function (a) { return bytes(a.url).then(texto8); },
-    online_pacote: function (a) { return abrePac(a.url).then(function (l) { return l.map(function (x) { return [x[0], x[1].length]; }); }); },
+    online_pacote: function (a) { return abrePac(a.url).then(function (p) { return p.l.map(function (x) { return [x[0], x[1]]; }); }); },
     online_lista: function (a) { return lista(a.acervo).then(function (l) {
       var pre = a.pasta ? a.pasta.replace(/^\/|\/$/g, '') + '/' : '', d = {}, f = [];
       l.forEach(function (x) { if (x[0].indexOf(pre) !== 0) return; var r = x[0].slice(pre.length), i = r.indexOf('/'); if (i < 0) { f.push([r, x[1], x[2]]); return; } var k = '/' + r.slice(0, i), e = d[k] || (d[k] = [r.slice(0, i), 0, 0]); e[1]++; e[2] += x[1]; });
@@ -113,9 +199,9 @@
       if (p[0] === 'u') return bytes(u).then(buf);
       if (p[0] === 'g') return bytes(u).then(function (b) { return b[0] === 0x1f && b[1] === 0x8b ? desfaz(b, 'gzip') : b; }).then(buf);
       if (p[0] === 'p') return bytes(u).then(function (b) { var l = linkDeSom(u, texto8(b)); if (!l) throw new Error(tr('a página não tem o arquivo de som', 'the page has no sound file')); return bytes(l); }).then(buf);
-      if (p[0] === 'a') return abrePac(u).then(function (l) {
-        var q = limpo(r).toLowerCase(), s = q.split('/').pop();
-        var x = l.filter(function (x) { return x[0].toLowerCase() === q; })[0] || l.filter(function (x) { return x[0].toLowerCase().split('/').pop() === s; })[0]; if (!x) throw new Error('HTTP 404'); return buf(x[1]);
+      if (p[0] === 'a') return abrePac(u).then(function (p) {
+        var l = p.l, q = limpo(r).toLowerCase(), s = q.split('/').pop();
+        var x = l.filter(function (x) { return x[0].toLowerCase() === q; })[0] || l.filter(function (x) { return x[0].toLowerCase().split('/').pop() === s; })[0]; if (!x) throw new Error('HTTP 404'); return p.le(l.indexOf(x)).then(buf);
       });
       return Promise.reject(new Error('online'));
     }

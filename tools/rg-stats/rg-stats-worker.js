@@ -202,13 +202,18 @@ const ON_SITES = ['modland.com', 'vgmrips.net', 'hvsc.de', 'hvsc.brona.dk', 'asm
 const ON_MAX = 150 * 1048576;
 const ON_QUEM = 'ChiptunePlayer-Web/1.0 (+https://github.com/LucNiemann/chiptune-player)';
 const onPode = u => /^https?:$/.test(u.protocol) && !u.port && !u.username && ON_SITES.some(s => u.hostname === s || u.hostname.endsWith('.' + s));
-async function onBusca(alvo) {
+async function onBusca(alvo, faixa) {
   for (let i = 0; i < 6; i++) {
     if (!onPode(alvo)) return { erro: 403, txt: alvo.hostname + ': site fora da lista' };
     // música e pacote não mudam (7 dias); listagem de pasta e busca, 1 dia
     const ttl = /\.[a-z0-9]{2,5}$/i.test(alvo.pathname) && !/\.(php|html?)$/i.test(alvo.pathname) ? 604800 : 86400;
     let r;
-    try { r = await fetch(alvo.href, { redirect: 'manual', headers: { 'User-Agent': ON_QUEM, 'Accept': '*/*' }, cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '300-599': 0 } } }); }
+    // só um pedaço do pacote (a lista, ou a música que vai tocar): pede a faixa direto ao site, sem guardar
+    if (faixa) {
+      const o = { redirect: 'manual', headers: { 'User-Agent': ON_QUEM, 'Accept': '*/*', 'Range': 'bytes=' + faixa } };
+      try { r = await fetch(alvo.href, { ...o, cache: 'no-store' }); }
+      catch (e) { try { r = await fetch(alvo.href, o); } catch (e) { return { erro: 502, txt: alvo.hostname + ' não respondeu' }; } }
+    } else try { r = await fetch(alvo.href, { redirect: 'manual', headers: { 'User-Agent': ON_QUEM, 'Accept': '*/*' }, cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '300-599': 0 } } }); }
     catch (e) { return { erro: 502, txt: alvo.hostname + ' não respondeu' }; }
     if (r.status >= 300 && r.status < 400 && r.headers.get('Location')) { alvo = new URL(r.headers.get('Location'), alvo); continue; }
     if (!r.ok) return { erro: 502, txt: alvo.hostname + ' recusou (HTTP ' + r.status + ')' };
@@ -229,8 +234,13 @@ async function ponteOnline(req, url, h) {
   if (!h['Access-Control-Allow-Origin']) return new Response('', { status: 403 });
   let alvo;
   try { alvo = new URL(url.searchParams.get('u') || ''); } catch (e) { return new Response('endereço inválido', { status: 400, headers: h }); }
-  const x = await onBusca(alvo);
+  // r=inicio-fim: só essa faixa do arquivo (até 16 MB). Se o site não aceitar faixas, vem o arquivo inteiro, sem o X-RG-Faixa.
+  const m = /^(\d{1,12})-(\d{1,12})$/.exec(url.searchParams.get('r') || '');
+  const faixa = m && +m[2] >= +m[1] && +m[2] - +m[1] < 16 * 1048576 ? m[0] : '';
+  const x = await onBusca(alvo, faixa);
   if (!x.r) return new Response(x.txt, { status: x.erro, headers: { ...h, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  const total = x.r.status === 206 ? (/\/(\d+)$/.exec(x.r.headers.get('Content-Range') || '') || [])[1] : 0;
+  if (total) h = { ...h, 'X-RG-Faixa': total, 'Access-Control-Expose-Headers': 'X-RG-Faixa' };
   // sempre como arquivo: uma página de fora nunca abre com o endereço do Worker
   return new Response(x.r.body, { headers: { ...h, 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=' + x.ttl } });
 }

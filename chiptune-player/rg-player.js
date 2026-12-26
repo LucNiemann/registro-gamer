@@ -116,7 +116,7 @@
     var ON = 'https://online.rg/', online = null;
     if (of) window.fetch = function (input, init) {
       if (typeof input === 'string' && input.indexOf(ON) === 0) {
-        if (!online) online = window.RGOnline ? Promise.resolve() : loadScript(BASE + 'rg-online.js?v=2');
+        if (!online) online = window.RGOnline ? Promise.resolve() : loadScript(BASE + 'rg-online.js?v=3');
         return online.then(function () { return window.RGOnline.ler(input); }).then(function (b) { return new Response(b); }, function (e) { online = null; throw new Error(String(e && e.message || e)); });
       }
       if (typeof input === 'string' && input.indexOf(LOCAL) === 0) input = localUrl(input);
@@ -1460,7 +1460,7 @@
   // rg-furnace.js/.wasm: o motor do Furnace do fork, sem interface (src/rgplayer.cpp, build com -DRG_PLAYER=ON).
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
-  var FUR_V = 24;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
+  var FUR_V = 25;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
   function loadFur() {
     if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=' + FUR_V).then(function () {
       return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=' + FUR_V; } });

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<!--
+  Copyright (C) 2026 Luc Niemann — https://github.com/LucNiemann/registro-gamer
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
+  GPL 3 license with additional attribution terms (section 7): see ADDITIONAL-TERMS.md in the repository.
+-->
+<html lang="pt-BR" data-skin-default="registro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editor de tags · Registro Gamer</title>
+<meta name="theme-color" content="#050a05">
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="rg-skins.js?v=2"></script>
+<style>
+/* Editor de tags: as etiquetas (título, artista, jogo, capa...) dos arquivos de música que já estão no aparelho, uma por uma ou
+   várias de uma vez. Nada vai para servidor. Quem lê e grava cada formato é o rg-tags.js, o mesmo do player. */
+:root{--bg:#0c0a14;--bg2:#13101f;--bg3:#1b1730;--line:#2c2547;--line2:#3d3363;--tx:#e9e4ff;--tx2:#a99fd0;--tx3:#8a80b8;--ac:#a855f7;--ac2:#c084fc;--acd:#3b1d63;--ok:#39d353;--err:#ff5470}
+html[data-skin=registro]{--bg:#050a05;--bg2:#081208;--bg3:#0e260e;--line:#163a16;--line2:#1e501e;--tx:#c8ffbe;--tx2:#7fc87a;--tx3:#5f9a5f;--ac:#1f8a10;--ac2:#39ff14;--acd:#0d2e0a}
+html[data-skin=furnace]{--bg:#141414;--bg2:#1e1e1e;--bg3:#2a2a2a;--line:#3a3a46;--line2:#4a4a58;--tx:#fff;--tx2:#b4b4c0;--tx3:#8c8c98;--ac:#1087fa;--ac2:#4296fa;--acd:#10325a}
+html[data-skin=famitracker],html[data-skin=openmpt]{--bg:#f0f0f0;--bg2:#fff;--bg3:#e1e1e1;--line:#c8c8c8;--line2:#a0a0a0;--tx:#000;--tx2:#333;--tx3:#606060;--ac:#0078d7;--ac2:#3399ff;--acd:#cce8ff;--ok:#008000}
+html[data-skin=famitracker] *,html[data-skin=openmpt] *{border-radius:0!important}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--tx);font:14px/1.45 Oxanium,system-ui,sans-serif;display:flex;flex-direction:column}
+button,select,input,textarea{font:inherit;color:inherit}
+.top{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg2);flex-wrap:wrap}
+.top h1{font-size:15px;letter-spacing:.06em;font-weight:700;white-space:nowrap}.top .sp{flex:1}
+.btn{border:1px solid var(--line2);background:var(--bg3);border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+select.btn{-webkit-appearance:none;appearance:none;padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:5px 5px;background-position:calc(100% - 14px) 50%,calc(100% - 9px) 50%;background-repeat:no-repeat}select.btn option{background:var(--bg2);color:var(--tx)}
+.btn:hover:not(:disabled){border-color:var(--ac2)}.btn.pri{background:var(--ac);border-color:transparent;color:#fff}.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,.it:focus-visible{outline:2px solid var(--ac2);outline-offset:1px}
+.meio{flex:1;min-height:0;display:grid;grid-template-columns:minmax(280px,1fr) minmax(320px,440px)}
+.esq{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.bar{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+.lista{flex:1;overflow:auto;padding:6px}
+.it{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer;border:1px solid transparent;user-select:none}
+.it:hover{background:var(--bg2)}.it.sel{background:var(--acd);border-color:var(--ac)}
+.it input{width:16px;height:16px;accent-color:var(--ac)}
+.it .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.it .n small{display:block;color:var(--tx3);font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.it .s{font-size:11.5px;color:var(--tx3);white-space:nowrap}.it .s.mud{color:var(--ac2)}.it .s.ok{color:var(--ok)}.it .s.err{color:var(--err)}
+.vazio{padding:28px 18px;text-align:center;color:var(--tx2);line-height:1.7}.vazio b{color:var(--tx);font-size:16px}
+.dir{overflow:auto;padding:14px 16px}
+.dir h2{font-size:14px;margin-bottom:2px;word-break:break-word}.dir .sub{color:var(--tx3);font-size:12px;margin-bottom:10px}
+label.c{display:block;font-size:12px;color:var(--tx2);margin:9px 0 3px}
+.dir input[type=text],.dir textarea{width:100%;padding:7px 9px;border:1px solid var(--line2);border-radius:7px;background:var(--bg2)}
+.dir textarea{min-height:64px;resize:vertical}.dir input:focus,.dir textarea:focus{outline:none;border-color:var(--ac2)}
+.dir .m{border-color:var(--ac2)!important}
+.ro{padding:4px 0;white-space:pre-wrap;word-break:break-word;color:var(--tx2);max-height:160px;overflow:auto}
+.capa{display:flex;gap:12px;align-items:center;margin:6px 0 4px}.capa img,.capa .sem{width:110px;height:110px;object-fit:contain;border:1px solid var(--line2);border-radius:8px;background:var(--bg2)}
+.capa .sem{display:flex;align-items:center;justify-content:center;color:var(--tx3);font-size:12px;text-align:center}.capa div.b{display:flex;flex-direction:column;gap:6px}
+.aj{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.pe{display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);background:var(--bg2);flex-wrap:wrap}.pe .msg{flex:1;min-width:150px;color:var(--tx2);font-size:13px}.pe .msg.err{color:var(--err)}
+.hid{display:none!important}
+body.solta .lista{outline:2px dashed var(--ac2);outline-offset:-6px}
+@media (max-width:760px){.meio{grid-template-columns:1fr;grid-template-rows:minmax(150px,38%) 1fr}.esq{border-right:0;border-bottom:1px solid var(--line)}.btn{padding:8px 12px}}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>✎ <span data-t="EDITOR DE TAGS|TAG EDITOR"></span></h1><span class="sp"></span>
+  <select class="btn" id="skinSel" title="Skin"></select><button class="btn" id="bLang">EN</button><button class="btn hid" id="bFecha" title="Fechar">✕</button>
+</div>
+<div class="meio">
+  <div class="esq">
+    <div class="bar">
+      <button class="btn pri" id="bArq" data-t="Abrir arquivos|Open files"></button><button class="btn" id="bPasta" data-t="Abrir pasta|Open folder"></button>
+      <button class="btn" id="bTodos" disabled data-t="Marcar todos|Select all"></button><button class="btn" id="bLimpa" disabled data-t="Tirar da lista|Remove from list"></button>
+    </div>
+    <div class="lista" id="lista" tabindex="-1"></div>
+  </div>
+  <div class="dir" id="dir"></div>
+</div>
+<div class="pe"><span class="msg" id="msg"></span><button class="btn" id="bDesfaz" disabled data-t="Desfazer mudanças|Discard changes"></button><button class="btn pri" id="bSalva" disabled></button></div>
+<input type="file" id="fCapa" accept="image/jpeg,image/png" hidden>
+<script>
+(function () {
+  'use strict';
+  function $(i) { return document.getElementById(i); }
+  var q = new URLSearchParams(location.search), LANG = 'pt', DENTRO = q.get('dentro') === '1' && window.parent !== window;
+  try { LANG = localStorage.getItem('rgLang') || (/^pt/i.test(navigator.language || 'pt') ? 'pt' : 'en'); } catch (e) {}
+  if (/^(pt|en)$/.test(q.get('lang') || '')) LANG = q.get('lang');
+  function T(p, e) { return LANG === 'en' ? e : p; }
+  window.rgT = T;
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  var tg, F, itens = [], sel = [], ancora = -1, ocupado = false;   // itens: {id,nome,pasta,grava, lt:{fmt,campos}, mud:{k:v}, capa:undefined|null|{}, st, msg}
+  // dentro do player os arquivos ficam com a janela de fora
+  function longe() { var n = 0, esp = {}, R = {};
+    window.addEventListener('message', function (e) { if (e.source !== parent || !e.data) return; if (e.data.type === 'rg-tags-resp') { var x = esp[e.data.n]; delete esp[e.data.n]; if (x) e.data.erro ? x[1](new Error(e.data.erro)) : x[0](e.data.r); } else if (e.data.type === 'rg-tags-itens') junta(e.data.itens, true); });
+    ['abre', 'le', 'grava'].forEach(function (f) { R[f] = function () { var a = Array.prototype.slice.call(arguments); return new Promise(function (s, i) { esp[++n] = [s, i]; parent.postMessage({ type: 'rg-tags-pede', f: f, a: a, n: n }, '*'); }); }; });
+    return R; }
+  function diz(t, erro) { $('msg').textContent = t || ''; $('msg').classList.toggle('err', !!erro); }
+  // pergunta sem janelinha (dentro do blog o navegador não deixa abrir): vale se clicar de novo em até 6 s
+  var cert = {}; function certeza(k, t) { if (Date.now() - (cert[k] || 0) < 6000) { cert[k] = 0; diz(''); return true; } cert[k] = Date.now(); diz(t, true); return false; }
+  function mudou(x) { return Object.keys(x.mud).length > 0 || x.capa !== undefined; }
+  function val(x, c) { return x.mud[c.k] !== undefined ? x.mud[c.k] : c.v; }
+  function le(x) {   // lê as tags uma vez; os bytes não ficam na memória
+    if (x.lt) return Promise.resolve(x);
+    if (!x.p) x.p = F.le(x.id).then(function (b) { x.tam = b.byteLength; return tg.ler(b, x.nome); }).then(function (l) { x.lt = { fmt: l.fmt, campos: l.campos, capa: l.capa, temCapa: !!(l.audio && l.temCapa && l.grava), pode: !!l.grava, audio: !!l.audio }; x.p = null; return x; }, function (e) { x.p = null; x.st = 'err'; x.msg = String(e && e.message || e); x.lt = { fmt: '?', campos: [], pode: false }; return x; });
+    return x.p;
+  }
+  var ALIAS = { title: ['title', 'track', 'song', 'name', 'NAME'], artist: ['artist', 'author', 'AUTHOR', 'a1'] };
+  function acha(x, t) { var c = x.lt.campos.filter(function (c) { return ALIAS[t].indexOf(c.k) >= 0; })[0]; return c || null; }
+  function resumo(x) { if (!x.lt) return x.pasta || ''; var t = acha(x, 'title'), a = acha(x, 'artist'); var s = [t && val(x, t), a && val(x, a)].filter(Boolean).join(' — '); return s || (x.pasta || x.lt.fmt); }
+
+  // ── lista ──
+  function linha(i) {
+    var x = itens[i], d = x.el; if (!d) { d = x.el = document.createElement('div'); d.className = 'it'; d.tabIndex = 0; d.innerHTML = '<input type="checkbox" tabindex="-1"><span class="n"></span><span class="s"></span>'; }
+    d.classList.toggle('sel', sel.indexOf(x) >= 0); d.firstChild.checked = sel.indexOf(x) >= 0; d.firstChild.setAttribute('aria-label', x.nome);
+    d.children[1].innerHTML = esc(x.nome) + '<small>' + esc(resumo(x)) + '</small>'; d.title = (x.pasta ? x.pasta + '/' : '') + x.nome + (x.msg ? '\n' + x.msg : '');
+    var s = d.children[2], m = mudou(x); s.className = 's' + (m ? ' mud' : x.st ? ' ' + x.st : ''); s.textContent = m ? T('mudou', 'changed') : x.st === 'ok' ? T('salvo ✓', 'saved ✓') : x.st === 'err' ? T('erro', 'error') : x.lt ? x.lt.fmt.replace(/ .*/, '') : '';
+    return d;
+  }
+  function pintaLista() {
+    var L = $('lista');
+    if (!itens.length) L.innerHTML = '<div class="vazio"><b>' + esc(T('Escolha as músicas que você quer arrumar', 'Choose the music you want to tidy up')) + '</b><br>' + esc(T('Arquivos soltos ou uma pasta inteira. MP3, FLAC, M4A, OGG, WAV, WMA e os chiptunes: VGM, SPC, NSF, SID, PSF, GBS, S98, SAP...', 'Single files or a whole folder. MP3, FLAC, M4A, OGG, WAV, WMA and chiptunes: VGM, SPC, NSF, SID, PSF, GBS, S98, SAP...')) + '</div>';
+    else { L.textContent = ''; itens.forEach(function (x, i) { L.appendChild(linha(i)); }); }
+    botoes();
+  }
+  function botoes() {
+    var n = itens.filter(mudou).length, g = itens.filter(function (x) { return mudou(x) && !x.grava; }).length;
+    $('bTodos').disabled = !itens.length; $('bLimpa').disabled = !sel.length || ocupado; $('bDesfaz').disabled = !n || ocupado; $('bSalva').disabled = !n || ocupado;
+    $('bSalva').textContent = !n ? T('Salvar', 'Save') : g === n ? T('Baixar ', 'Download ') + n + T(n > 1 ? ' arquivos (.zip)' : ' arquivo', n > 1 ? ' files (.zip)' : ' file') : T('Salvar ', 'Save ') + n + T(n > 1 ? ' arquivos' : ' arquivo', n > 1 ? ' files' : ' file');
+  }
+  function escolhe(l) { sel = l; itens.forEach(function (x, i) { linha(i); }); botoes(); ficha(); }
+  $('lista').addEventListener('click', function (e) {
+    var d = e.target.closest('.it'); if (!d) return; var i = itens.findIndex(function (x) { return x.el === d; }), x = itens[i];
+    if (e.shiftKey && ancora >= 0) { var a = Math.min(ancora, i), b = Math.max(ancora, i); return escolhe(itens.slice(a, b + 1)); }
+    ancora = i;
+    if (e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey) return escolhe(sel.indexOf(x) >= 0 ? sel.filter(function (y) { return y !== x; }) : itens.filter(function (y) { return y === x || sel.indexOf(y) >= 0; }));
+    escolhe([x]);
+  });
+  $('lista').addEventListener('keydown', function (e) {
+    var i = itens.findIndex(function (x) { return x.el === document.activeElement; });
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); i = Math.max(0, Math.min(itens.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))); if (itens[i]) { itens[i].el.focus(); ancora = i; escolhe([itens[i]]); } }
+    else if (e.key === ' ' && i >= 0) { e.preventDefault(); itens[i].el.firstChild.click(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); escolhe(itens.slice()); }
+  });
+
+  // ── ficha (uma música ou várias) ──
+  var vezF = 0;
+  function ficha() {
+    var D = $('dir'), my = ++vezF, l = sel.slice();
+    if (!l.length) { D.innerHTML = itens.length ? '<div class="vazio">' + esc(T('Clique numa música para ver as tags. Com Ctrl, Shift ou as caixinhas, dá para editar várias de uma vez.', 'Click a tune to see its tags. With Ctrl, Shift or the checkboxes you can edit several at once.')) + '</div>' : ''; return; }
+    if (l.some(function (x) { return !x.lt; })) D.innerHTML = '<div class="vazio">' + esc(T('Lendo as tags…', 'Reading the tags…')) + '</div>';
+    var fila = l.slice(), um = function () { var x = fila.shift(); return x && my === vezF ? le(x).then(um) : Promise.resolve(); };
+    Promise.all([um(), um(), um(), um()]).then(function () {
+      if (my !== vezF) return; l.forEach(function (x) { linha(itens.indexOf(x)); });
+      var x0 = l[0], h = '<h2>' + esc(l.length > 1 ? l.length + T(' músicas', ' tunes') : x0.nome) + '</h2><div class="sub">' + esc(l.length > 1 ? T('O que você escrever vale para todas. Campo que ficar como está não muda.', 'What you type applies to all of them. Fields left as they are do not change.') : [x0.pasta, x0.lt.fmt].filter(Boolean).join(' · ')) + '</div>';
+      if (l.length === 1 && x0.msg) h += '<div class="ro" style="color:var(--err)">' + esc(x0.msg) + '</div>';
+      // campos que todas têm (os mesmos nomes)
+      var campos = x0.lt.campos.filter(function (c) { return l.every(function (x) { return x.lt.campos.some(function (d) { return d.k === c.k && !!d.edit === !!c.edit; }); }) && (l.length === 1 || c.edit); });
+      if (l.every(function (x) { return x.lt.temCapa; })) {
+        var c0 = capaDe(x0), igual = l.every(function (x) { var c = capaDe(x); return !c === !c0 && (!c || c === c0 || (c.dados.length === c0.dados.length && c.dados.every(function (v, i) { return v === c0.dados[i]; }))); });
+        h += '<div class="capa">' + (c0 && igual ? '<img alt="' + esc(T('Capa', 'Cover')) + '" id="imgCapa">' : '<div class="sem">' + esc(igual ? T('sem capa', 'no cover') : T('capas diferentes', 'different covers')) + '</div>') + '<div class="b"><button class="btn" data-a="capa">' + esc(T('Escolher capa…', 'Choose cover…')) + '</button><button class="btn" data-a="semcapa"' + (c0 || !igual ? '' : ' disabled') + '>' + esc(T('Tirar a capa', 'Remove cover')) + '</button></div></div>';
+      }
+      if (!campos.length) h += '<div class="ro">' + esc(l.length > 1 ? T('Estas músicas são de formatos diferentes, sem campos em comum. Marque só as do mesmo tipo.', 'These tunes are in different formats with no fields in common. Select only the same kind.') : T('Este formato não guarda tags dentro do arquivo.', 'This format does not store tags inside the file.')) + '</div>';
+      campos.forEach(function (c, i) {
+        var vs = l.map(function (x) { return val(x, x.lt.campos.filter(function (d) { return d.k === c.k; })[0]); }), ig = vs.every(function (v) { return v === vs[0]; }), pode = c.edit && l.every(function (x) { return x.lt.pode; }), m = l.some(function (x) { return x.mud[c.k] !== undefined; });
+        h += '<label class="c" for="c' + i + '">' + esc(c.label) + (c.max ? ' <span style="opacity:.7">(' + T('até ', 'up to ') + c.max + ')</span>' : '') + '</label>';
+        var at = ' id="c' + i + '" data-k="' + esc(c.k) + '" class="' + (m ? 'm' : '') + '"' + (c.max ? ' maxlength="' + c.max + '"' : '') + (ig ? '' : ' placeholder="' + esc(T('(vários valores)', '(several values)')) + '"');
+        h += !pode ? '<div class="ro">' + (esc(vs[0]) || '—') + '</div>' : c.multi ? '<textarea' + at + '>' + esc(ig ? vs[0] : '') + '</textarea>' : '<input type="text"' + at + ' value="' + esc(ig ? vs[0] : '') + '">';
+      });
+      if (l.every(function (x) { return x.lt.pode && acha(x, 'title'); })) h += '<div class="aj"><button class="btn" data-a="nome">' + esc(T('Título pelo nome do arquivo', 'Title from file name')) + '</button>' + (l.length > 1 && l.every(function (x) { return x.lt.audio; }) ? '<button class="btn" data-a="num">' + esc(T('Numerar as faixas nesta ordem', 'Number tracks in this order')) + '</button>' : '') + '</div>';
+      D.innerHTML = h; var im = $('imgCapa'); if (im) im.src = URL.createObjectURL(new Blob([c0.dados], { type: c0.mime })), im.onload = function () { URL.revokeObjectURL(im.src); };
+    });
+  }
+  function capaDe(x) { return x.capa !== undefined ? x.capa : x.lt.capa; }
+  function poe(x, k, v) { var c = x.lt.campos.filter(function (c) { return c.k === k; })[0]; if (!c || !c.edit) return; if (c.max) v = v.slice(0, c.max); if (v === c.v) delete x.mud[k]; else x.mud[k] = v; x.st = ''; linha(itens.indexOf(x)); }
+  $('dir').addEventListener('input', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-k'); if (!k) return; sel.forEach(function (x) { poe(x, k, e.target.value); }); e.target.classList.toggle('m', sel.some(function (x) { return x.mud[k] !== undefined; })); botoes(); });
+  $('dir').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-a]'); if (!b) return; var a = b.getAttribute('data-a');
+    if (a === 'capa') { $('fCapa').value = ''; $('fCapa').click(); return; }
+    if (a === 'semcapa') sel.forEach(function (x) { x.capa = x.lt.capa ? null : undefined; });
+    if (a === 'nome') sel.forEach(function (x) { poe(x, acha(x, 'title').k, x.nome.replace(/\.[^.]+$/, '').replace(/^\s*\d{1,3}\s*[-._)]+\s*/, '').replace(/_/g, ' ').trim()); });
+    if (a === 'num') sel.forEach(function (x, i) { poe(x, 'track', (i + 1) + '/' + sel.length); });
+    escolhe(sel);
+  });
+  $('fCapa').onchange = function () { var f = this.files[0]; if (!f) return; f.arrayBuffer().then(function (b) { var d = new Uint8Array(b); if (!((d[0] === 0xFF && d[1] === 0xD8) || (d[0] === 0x89 && d[1] === 0x50))) return diz(T('A capa precisa ser JPG ou PNG.', 'The cover must be JPG or PNG.'), true); var c = { mime: d[0] === 0xFF ? 'image/jpeg' : 'image/png', dados: d }; sel.forEach(function (x) { x.capa = c; x.st = ''; }); escolhe(sel); }); };
+
+  // ── salvar ──
+  function baixa(d, nome) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([d], { type: 'application/octet-stream' })); a.download = nome; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+  function salva() {
+    var l = itens.filter(mudou), sol = [], ruins = 0, n = 0; if (!l.length || ocupado) return; ocupado = true; botoes();
+    l.reduce(function (p, x) { return p.then(function () {
+      diz(T('Salvando ', 'Saving ') + (++n) + T(' de ', ' of ') + l.length + '…'); var novo;
+      return F.le(x.id).then(function (b) { return tg.ler(b, x.nome); }).then(function (lt) {
+        // (cópia baixada: o arquivo do aparelho continua o antigo, então vão também as mudanças das vezes anteriores)
+        x.ac = Object.assign(x.ac || {}, x.mud); if (x.capa !== undefined) x.acCapa = x.capa;
+        var vs = {}; lt.campos.forEach(function (c) { if (x.ac[c.k] !== undefined) vs[c.k] = x.ac[c.k]; else if (!lt.audio) vs[c.k] = c.v; });   // (áudio: só o que mudou; chiptune: o formato regrava todos)
+        return lt.grava(vs, x.acCapa);
+      }).then(function (d) { novo = d.byteOffset || d.byteLength !== d.buffer.byteLength ? d.slice() : d; return tg.ler(novo.buffer.slice(0), x.nome); }).then(function (lt) {   // confere antes de gravar por cima
+        if (!lt.campos.length) throw new Error(T('o arquivo novo não passou na conferência; o original não foi tocado', 'the new file failed the check; the original was not touched'));
+        if (!x.grava) { sol.push({ x: x, d: novo }); return lt; }
+        return F.grava(x.id, novo.buffer).then(function () { x.ac = null; x.acCapa = undefined; return lt; });
+      }).then(function (lt) { x.lt.campos = lt.campos; x.lt.capa = lt.capa; x.mud = {}; x.capa = undefined; x.st = 'ok'; x.msg = ''; }).catch(function (e) { ruins++; x.st = 'err'; x.msg = String(e && e.message || e); x.falhou = true; }).then(function () { linha(itens.indexOf(x)); });
+    }); }, Promise.resolve()).then(function () {
+      if (sol.length === 1) baixa(sol[0].d, sol[0].x.nome); else if (sol.length) baixa(tg.zip(sol.map(function (s) { return { n: (s.x.pasta ? s.x.pasta + '/' : '') + s.x.nome, d: s.d }; })), 'tags.zip');
+      ocupado = false; var certos = l.length - ruins; escolhe(sel);
+      diz(ruins ? T(ruins + ' não deu para salvar: ', ruins + ' could not be saved: ') + l.filter(function (x) { return x.st === 'err'; })[0].msg : (sol.length ? T('Pronto: baixado com as tags novas.', 'Done: downloaded with the new tags.') : T(certos > 1 ? certos + ' arquivos salvos.' : 'Arquivo salvo.', certos > 1 ? certos + ' files saved.' : 'File saved.')), !!ruins);
+    });
+  }
+  $('bSalva').onclick = salva;
+  $('bDesfaz').onclick = function () { itens.forEach(function (x) { x.mud = {}; x.capa = undefined; if (x.st === 'err') { x.st = ''; x.msg = ''; } }); escolhe(sel); diz(''); };
+  $('bTodos').onclick = function () { escolhe(sel.length === itens.length ? [] : itens.slice()); };
+  $('bLimpa').onclick = function () { if (sel.some(mudou) && !certeza('tira', T('Tem mudança que ainda não foi salva. Clique de novo para tirar da lista mesmo assim.', 'There are unsaved changes. Click again to remove from the list anyway.'))) return; itens = itens.filter(function (x) { return sel.indexOf(x) < 0; }); sel = []; pintaLista(); ficha(); };
+  function junta(l, marca) {
+    var novos = (l || []).map(function (x) { return { id: x.id, nome: x.nome, pasta: x.pasta, grava: x.grava, mud: {}, capa: undefined, st: '' }; }); itens = itens.concat(novos); if (!novos.length) return;
+    pintaLista(); escolhe(marca || itens.length === 1 || novos.length === 1 ? novos : []);
+    if (novos.some(function (x) { return !x.grava; })) diz(T('Neste navegador não dá para gravar direto no arquivo: ao salvar, sai uma cópia nova para baixar.', 'This browser cannot write to the file directly: saving gives you a new copy to download.')); else diz(T('Salvar grava no próprio arquivo. O som não muda.', 'Saving writes to the file itself. The sound does not change.'));
+    // o resto lê aos poucos, para a lista mostrar título e artista
+    var fila = novos.slice(0, 1500); (function um() { var x = fila.shift(); if (!x) return; if (itens.indexOf(x) < 0) return um(); le(x).then(function () { var i = itens.indexOf(x); if (i >= 0) linha(i); setTimeout(um, 0); }); })();
+  }
+  function abre(pasta) { diz(T('Abrindo…', 'Opening…')); F.abre(pasta).then(function (l) { diz(''); if (l && l.length) junta(l); else if (l && pasta) diz(T('Nenhuma música encontrada.', 'No music found.')); }, function (e) { diz(String(e && e.message || e), true); }); }
+  $('bArq').onclick = function () { abre(false); }; $('bPasta').onclick = function () { abre(true); };
+  window.addEventListener('dragover', function (e) { e.preventDefault(); document.body.classList.add('solta'); });
+  window.addEventListener('dragleave', function (e) { if (!e.relatedTarget) document.body.classList.remove('solta'); });
+  window.addEventListener('drop', function (e) { e.preventDefault(); document.body.classList.remove('solta'); if (local) local.soltou(e.dataTransfer).then(function (l) { if (l.length) { l.forEach(function (x) { x.id = 'L' + x.id; }); junta(l); } }); });
+  window.addEventListener('beforeunload', function (e) { if (itens.some(mudou)) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); salva(); } else if (e.key === 'Escape' && DENTRO) fecha(); });
+  function fecha() { if (itens.some(mudou) && !certeza('fecha', T('Tem mudança que ainda não foi salva. Clique de novo para fechar mesmo assim.', 'There are unsaved changes. Click again to close anyway.'))) return; parent.postMessage({ type: 'rg-tags-fecha' }, '*'); }
+  $('bFecha').onclick = fecha;
+  function idioma() { document.documentElement.lang = LANG === 'en' ? 'en' : 'pt-BR'; document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = el.getAttribute('data-t').split('|')[LANG === 'en' ? 1 : 0]; }); document.title = T('Editor de tags', 'Tag editor') + ' · Registro Gamer'; $('bLang').textContent = LANG === 'en' ? 'PT' : 'EN'; rgSkins.fill($('skinSel')); pintaLista(); ficha(); }
+  $('bLang').onclick = function () { LANG = LANG === 'en' ? 'pt' : 'en'; try { localStorage.setItem('rgLang', LANG); } catch (e) {} itens.forEach(function (x) { if (!mudou(x)) x.lt = null; }); idioma(); };
+  $('skinSel').onchange = function () { rgSkins.set(this.value); }; rgSkins.on(function (id) { $('skinSel').value = id; });
+  var local = null;
+  var sc = document.createElement('script'); sc.src = 'rg-tags.js?v=1'; sc.onload = function () {
+    tg = rgTagsMake({}); local = rgTagsArquivos(); var fora = DENTRO ? longe() : local;
+    // o que foi arrastado para cá fica com esta janela; o resto, com quem abriu
+    F = { abre: fora.abre, le: function (id) { return /^L/.test(id) ? local.le(+id.slice(1)) : fora.le(id); }, grava: function (id, b) { return /^L/.test(id) ? local.grava(+id.slice(1), b) : fora.grava(id, b); } };
+    if (DENTRO) { $('bFecha').classList.remove('hid'); parent.postMessage({ type: 'rg-tags-pronto' }, '*'); }
+  }; document.head.appendChild(sc);
+  idioma();
+})();
+</script>
+</body>
+</html>

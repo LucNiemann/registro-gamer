@@ -806,11 +806,12 @@ body.mini #rexp{display:none!important}
     PB.setSink=function(id){ sinkMsg={type:'sink',id:id||''}; post(sinkMsg); };
     PB.sinks=function(revela){ return new Promise(function(ok){ sinkEspera.push(ok); post({type:'sinks',revela:!!revela}); setTimeout(function(){ var i=sinkEspera.indexOf(ok); if(i>=0){ sinkEspera.splice(i,1); ok({lista:[],pode:false}); } },revela?60000:5000); }); };
     // o arquivo que est\u00e1 tocando: {url, nome} (ou {buf, nome} se for do aparelho)
+    function nomeDe(p){ var n=String(p).split('#')[0].split('/').pop(); try{ return decodeURIComponent(n); }catch(e){ return n; } }
     PB.fonte=function(){ var it=cur(); if(!it) return null; var nome=String(it.name||it.path).split('/').pop();
-      if(isLocal(it.path)){ var fs=window.rgLocalFiles?window.rgLocalFiles.filesFor(it.path):[]; return fs.length?{buf:fs[0].buf,nome:fs[0].name||nome}:null; }
-      return {url:rawUrl(it.path),nome:decodeURIComponent(String(it.path).split('/').pop()),rel:/^https?:/.test(it.path)?'':it.path}; };
+      if(isLocal(it.path)){ var fs=window.rgLocalFiles?window.rgLocalFiles.filesFor(it.path):[]; return fs.length?{buf:fs[0].buf,nome:String(fs[0].name||nome).split(/[\\/]/).pop(),libs:fs.slice(1)}:null; }
+      return {url:rawUrl(it.path),nome:nomeDe(it.path),rel:/^https?:/.test(it.path)?'':it.path}; };
     // para exportar em WAV: a faixa como est\u00e1 tocando (subfaixa, loops, auto volume)
-    PB.faixa=function(){ var it=cur(); if(!it) return null; var nome=decodeURIComponent(String(it.path).split('/').pop());
+    PB.faixa=function(){ var it=cur(); if(!it) return null; var nome=nomeDe(it.path);
       var p={url:rawUrl(it.path),nome:nome,sub:it.sub||0,loops:loops,agcDb:agc.on&&!agc.gravado?agc.db:0,sufixo:it.sub!=null&&it.label?' - '+it.label:''};
       if(isLocal(it.path)&&window.rgLocalFiles) p.files=window.rgLocalFiles.filesFor(it.path);
       return p; };
@@ -1973,7 +1974,7 @@ body.mini #rexp{display:none!important}
   var expTC=g('rexp-tc'), expTD=g('rexp-td'), expFill=g('rexp-fill'), expThumb=g('rexp-thumb'), expBar=g('rexp-bar');
   var expPP=g('rexp-pp'), expLV=g('rexp-lv'), expLD=g('rexp-ld');
 
-  var RG_PLAYER_VERSAO=43;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+  var RG_PLAYER_VERSAO=44;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
   var pb=RGPlayback({
     playerBase:PLAYER, rawBase:RAW, iframe:elIF, version:RG_PLAYER_VERSAO,
     silenceUrl:'https://lucniemann.github.io/registro-gamer/silence.mp3',
@@ -2026,7 +2027,7 @@ body.mini #rexp{display:none!important}
   function online(){   // carrega o rg-online.js uma vez
     if(!onPronto) onPronto=new Promise(function(ok,ruim){
       if(window.RGOnline) return ok(window.RGOnline);
-      var sc=document.createElement('script'); sc.src=PLAYER+'rg-online.js?v=2'; sc.async=true;
+      var sc=document.createElement('script'); sc.src=PLAYER+'rg-online.js?v=3'; sc.async=true;
       sc.onload=function(){ if(window.RGOnline) ok(window.RGOnline); else ruim(new Error('rg-online.js')); }; sc.onerror=function(){ onPronto=null; ruim(new Error('rg-online.js')); };
       (document.head||document.documentElement).appendChild(sc);
     }).then(function(o){
@@ -2345,6 +2346,11 @@ body.mini #rexp{display:none!important}
         opd.addEventListener('click',abrirPasta);
         ul.appendChild(opd);
       }
+    }
+    if(pathStack.length===1&&pathStack[0]===LOCAL_DIR){
+      var oe=mkLi('&#9998;',rgT('Editor de tags\u2026','Tag editor\u2026'),'rlocal-open'); oe.querySelector('.ic').innerHTML='&#9998;';
+      oe.title=rgT('Arruma t\u00edtulo, artista, jogo, capa\u2026 dos arquivos do aparelho, um por um ou v\u00e1rios juntos','Fix title, artist, game, cover\u2026 of the files on your device, one by one or several at once');
+      oe.addEventListener('click',function(){ rgTags.editor(); }); ul.appendChild(oe);
     }
     var files=nodes.filter(function(it){ return it.type==='file'&&AUDIO.test(it.name); });
     function isLocalNode(n){ return String(n.path||'').indexOf('local:')===0; }
@@ -3154,327 +3160,22 @@ body.mini #rexp{display:none!important}
     };
     return C;
   }
-  // \u2500\u2500 Tags do arquivo (o mesmo c\u00f3digo no gadget do celular) \u2500\u2500
-  // L\u00ea as informa\u00e7\u00f5es guardadas dentro do arquivo de cada formato, mostra todas e deixa editar as que o formato
-  // guarda em texto; "Baixar com as tags" grava um arquivo novo (o original n\u00e3o muda).
-  //   VGM/VGZ  GD3: m\u00fasica, jogo, sistema e autor (ingl\u00eas e japon\u00eas), data, quem fez o rip, notas
-  //   SPC      ID666: m\u00fasica, jogo, artista, quem fez o dump, coment\u00e1rio, data, dura\u00e7\u00e3o e fade
-  //   PSF, PSF2, MINIPSF, GSF, USF, 2SF, SSF, DSF, SNSF, QSF...  o bloco [TAG] (chave=valor)
-  //   SID      nome, autor, lan\u00e7amento     NSF  nome, artista, copyright    GBS  t\u00edtulo, autor, copyright
-  //   NSFE, AY, S98, MDX, MOD/S3M/XM/IT: s\u00f3 leitura (no MOD/XM/IT o nome da m\u00fasica pode ser editado)
-  // cfg: {loops: endere\u00e7o do loops.json, subs: do subfaixas.json} \u2014 as dura\u00e7\u00f5es e o loop que o player j\u00e1 achou
-  function rgTagsMake(cfg){
-    var T={el:null,cur:null};
-    cfg=cfg||{};
-    var jsons={};
-    function json(u){ if(!u) return Promise.resolve(null); if(!jsons[u]) jsons[u]=fetch(u,{cache:'no-cache'}).then(function(r){ return r.ok?r.json():null; }).catch(function(){ return null; }); return jsons[u]; }
-    function u8s(b,o,n){ var s=''; for(var i=0;i<n&&o+i<b.length;i++){ var c=b[o+i]; if(!c) break; s+=String.fromCharCode(c); } return lat(s); }
-    function lat(s){ try{ var a=new Uint8Array(s.length); for(var i=0;i<s.length;i++) a[i]=s.charCodeAt(i)&255; return new TextDecoder('windows-1252').decode(a); }catch(e){ return s; } }
-    function sjis(b){ try{ return new TextDecoder('shift_jis').decode(b); }catch(e){ return ''; } }
-    function enc(s,n){ var a=new Uint8Array(n); s=String(s||''); for(var i=0;i<s.length&&i<n;i++){ var c=s.charCodeAt(i); a[i]=c<256?c:63; } return a; }
-    function u32(b,o){ return (b[o]|b[o+1]<<8|b[o+2]<<16|b[o+3]<<24)>>>0; }
-    function p32(b,o,v){ b[o]=v&255; b[o+1]=v>>>8&255; b[o+2]=v>>>16&255; b[o+3]=v>>>24&255; }
-    function gunzip(b){ return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(function(a){ return new Uint8Array(a); }); }
-    function gzip(b){ return new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function(a){ return new Uint8Array(a); }); }
-    function L(pt,en){ return rgT(pt,en); }
-    // \u2500\u2500 leitores: devolvem {fmt, campos:[{k,label,v,max,edit,multi}], grava(b, valores)->Uint8Array|Promise} \u2500\u2500
-    function vgm(b,gz){
-      var o=u32(b,0x14), at=o?0x14+o:0, f=[], NOMES=[['track',L('M\u00fasica','Track')],['trackj',L('M\u00fasica (japon\u00eas)','Track (Japanese)')],['game',L('Jogo','Game')],['gamej',L('Jogo (japon\u00eas)','Game (Japanese)')],
-        ['sys',L('Sistema','System')],['sysj',L('Sistema (japon\u00eas)','System (Japanese)')],['author',L('Autor','Author')],['authorj',L('Autor (japon\u00eas)','Author (Japanese)')],['date',L('Data','Date')],['ripper',L('Rip feito por','Ripped by')],['notes',L('Notas','Notes')]];
-      var vals=NOMES.map(function(){ return ''; });
-      if(at&&at+12<=b.length&&String.fromCharCode(b[at],b[at+1],b[at+2],b[at+3])==='Gd3 '){
-        var p=at+12, i=0, s='';
-        while(p+1<b.length&&i<11){ var c=b[p]|b[p+1]<<8; p+=2; if(!c){ vals[i++]=s; s=''; } else s+=String.fromCharCode(c); }
-      }
-      NOMES.forEach(function(n,i){ f.push({k:n[0],label:n[1],v:vals[i],edit:true,multi:n[0]==='notes'}); });
-      var ver=u32(b,8); f.push({k:'_v',label:L('Vers\u00e3o do VGM','VGM version'),v:(ver>>8).toString(16)+'.'+('0'+(ver&255).toString(16)).slice(-2)});
-      var tot=u32(b,0x18), lp=u32(b,0x20); f.push({k:'_d',label:L('Dura\u00e7\u00e3o','Length'),v:fmtT(tot/44100)+(lp?L(' (loop de ',' (loop of ')+fmtT(lp/44100)+')':'')});
-      return {fmt:gz?'VGZ (GD3)':'VGM (GD3)',campos:f,grava:function(vs){
-        var g=[]; NOMES.forEach(function(n){ var s=String(vs[n[0]]||''); for(var i=0;i<s.length;i++){ var c=s.charCodeAt(i); g.push(c&255,c>>8); } g.push(0,0); });
-        var fim=at&&u32(b,at+8)?at+12+u32(b,at+8):b.length, corpoFim=at||b.length;
-        // o GD3 vai para o lugar do antigo (ou para o fim); o que vinha depois dele \u00e9 mantido
-        var resto=at?b.subarray(fim):new Uint8Array(0), base=b.subarray(0,corpoFim);
-        var n=new Uint8Array(base.length+12+g.length+resto.length); n.set(base,0);
-        var p=base.length; n.set([71,100,51,32,0,1,0,0],p); p32(n,p+8,g.length); n.set(g,p+12); n.set(resto,p+12+g.length);
-        p32(n,0x14,base.length-0x14); p32(n,4,n.length-4);
-        return gz?gzip(n):n;
-      }};
+  // \u2500\u2500 Tags e download do arquivo (o mesmo c\u00f3digo no gadget do celular) \u2500\u2500 o trabalho todo est\u00e1 no rg-tags.js, na
+  // pasta do player: l\u00ea e grava as tags de cada formato, baixa o arquivo e abre o editor de tags (tags.html).
+  function rgTagsPreg(cfg){
+    var T=null, p=null, R={};
+    function vai(f){
+      if(T) return f(T);
+      if(!p) p=new Promise(function(ok,ruim){ var s=document.createElement('script'); s.src=cfg.base+'rg-tags.js?v=1'; s.onload=function(){ T=rgTagsMake(cfg); ok(); }; s.onerror=function(){ p=null; ruim(); }; (document.head||document.documentElement).appendChild(s); });
+      p.then(function(){ f(T); },function(){ alert(rgT('N\u00e3o consegui carregar as tags. Tente de novo.','Could not load the tags. Please try again.')); });
     }
-    function fmtT(s){ s=Math.round(s); return Math.floor(s/60)+':'+('0'+s%60).slice(-2); }
-    function spc(b){
-      var C=[['song',0x2E,32,L('M\u00fasica','Song')],['game',0x4E,32,L('Jogo','Game')],['dumper',0x6E,16,L('Dump feito por','Dumped by')],['comment',0x7E,32,L('Coment\u00e1rio','Comment')],
-        ['date',0x9E,11,L('Data do dump','Dump date')],['secs',0xA9,3,L('Dura\u00e7\u00e3o (s)','Length (s)')],['fade',0xAC,5,L('Fade (ms)','Fade (ms)')],['artist',0xB1,32,L('Artista','Artist')]];
-      var f=C.map(function(c){ return {k:c[0],label:c[3],v:u8s(b,c[1],c[2]),max:c[2],edit:true}; });
-      return {fmt:'SPC (ID666)',campos:f,grava:function(vs){ var n=b.slice(); n[0x23]=26; C.forEach(function(c){ n.set(enc(vs[c[0]],c[2]),c[1]); }); return n; }};
-    }
-    function psf(b,ext){
-      var at=16+u32(b,4)+u32(b,8), tem=at+5<=b.length&&String.fromCharCode.apply(null,b.subarray(at,at+5))==='[TAG]', t={}, ord=[];
-      if(tem){ var txt=new TextDecoder('utf-8').decode(b.subarray(at+5)); txt.split(/\r?\n/).forEach(function(l){ var i=l.indexOf('='); if(i<1) return; var k=l.slice(0,i).trim(), v=l.slice(i+1).trim(); var kl=k.toLowerCase(); if(t[kl]===undefined){ t[kl]=v; ord.push(k); } else t[kl]+='\n'+v; }); }
-      var BASE=[['title',L('M\u00fasica','Title')],['artist',L('Artista','Artist')],['game',L('Jogo','Game')],['year',L('Ano','Year')],['genre',L('G\u00eanero','Genre')],['copyright','Copyright'],
-        ['comment',L('Coment\u00e1rio','Comment')],['length',L('Dura\u00e7\u00e3o','Length')],['fade','Fade'],['volume',L('Volume','Volume')]];
-      var rip=(ext||'psf').replace(/^mini/,'').replace(/lib$/,'')+'by';
-      BASE.splice(6,0,[rip,L('Rip feito por','Ripped by')]);
-      var f=BASE.map(function(x){ return {k:x[0],label:x[1],v:t[x[0]]||'',edit:true,multi:x[0]==='comment'}; });
-      ord.forEach(function(k){ var kl=k.toLowerCase(); if(BASE.some(function(x){ return x[0]===kl; })) return; f.push({k:kl,label:k,v:t[kl],edit:kl.charAt(0)!=='_',extra:true}); });
-      return {fmt:(ext||'psf').toUpperCase()+' [TAG]',campos:f,grava:function(vs){
-        var linhas=[]; f.forEach(function(c){ if(!c.edit&&c.k.charAt(0)!=='_') return; var v=c.edit?vs[c.k]:c.v; if(v==null||v==='') return; String(v).split('\n').forEach(function(x){ linhas.push((c.label&&c.extra?c.label:c.k)+'='+x); }); });
-        if(linhas.some(function(x){ return /[^\x00-\x7f]/.test(x); })&&!linhas.some(function(x){ return /^utf8=/i.test(x); })) linhas.push('utf8=1');   // texto com acento: avisa que \u00e9 UTF-8
-        var tx=new TextEncoder().encode('[TAG]'+linhas.join('\n')+'\n'), base=b.subarray(0,Math.min(at,b.length)), n=new Uint8Array(base.length+tx.length); n.set(base,0); n.set(tx,base.length); return n;
-      }};
-    }
-    function sid(b){
-      var C=[['name',0x16,L('Nome','Name')],['author',0x36,L('Autor','Author')],['released',0x56,L('Lan\u00e7amento','Released')]];
-      var f=C.map(function(c){ return {k:c[0],label:c[2],v:u8s(b,c[1],32),max:32,edit:true}; });
-      f.push({k:'_s',label:L('M\u00fasicas','Songs'),v:String(b[0x0E]<<8|b[0x0F])});
-      if((b[4]<<8|b[5])>=2){ var fl=b[0x76]<<8|b[0x77], m=(fl>>4)&3; f.push({k:'_m',label:L('Modelo do SID','SID model'),v:['?','6581','8580','6581/8580'][m]}); }
-      return {fmt:String.fromCharCode(b[0],b[1],b[2],b[3]),campos:f,grava:function(vs){ var n=b.slice(); C.forEach(function(c){ n.set(enc(vs[c[0]],32),c[1]); }); return n; }};
-    }
-    function nsf(b){
-      var C=[['name',0x0E,L('Nome','Name')],['artist',0x2E,L('Artista','Artist')],['copyright',0x4E,'Copyright']];
-      var f=C.map(function(c){ return {k:c[0],label:c[2],v:u8s(b,c[1],32),max:32,edit:true}; });
-      f.push({k:'_s',label:L('M\u00fasicas','Songs'),v:String(b[6])});
-      var x=b[0x7B], ch=[]; if(x&1) ch.push('VRC6'); if(x&2) ch.push('VRC7'); if(x&4) ch.push('FDS'); if(x&8) ch.push('MMC5'); if(x&16) ch.push('Namco 163'); if(x&32) ch.push('Sunsoft 5B');
-      f.push({k:'_x',label:L('Chips extras','Expansion chips'),v:ch.join(', ')||L('nenhum','none')});
-      return {fmt:'NSF',campos:f,grava:function(vs){ var n=b.slice(); C.forEach(function(c){ n.set(enc(vs[c[0]],32),c[1]); }); return n; }};
-    }
-    function gbs(b){
-      var C=[['title',0x10,L('T\u00edtulo','Title')],['author',0x30,L('Autor','Author')],['copyright',0x50,'Copyright']];
-      var f=C.map(function(c){ return {k:c[0],label:c[2],v:u8s(b,c[1],32),max:32,edit:true}; });
-      f.push({k:'_s',label:L('M\u00fasicas','Songs'),v:String(b[4])});
-      return {fmt:'GBS',campos:f,grava:function(vs){ var n=b.slice(); C.forEach(function(c){ n.set(enc(vs[c[0]],32),c[1]); }); return n; }};
-    }
-    function nsfe(b){
-      var f=[], p=4, rotulos=[];
-      while(p+8<=b.length){ var n=u32(b,p), id=String.fromCharCode(b[p+4],b[p+5],b[p+6],b[p+7]), d=b.subarray(p+8,p+8+n);
-        if(id==='auth'){ var s=[],cur=''; for(var i=0;i<d.length;i++){ if(!d[i]){ s.push(lat(cur)); cur=''; } else cur+=String.fromCharCode(d[i]); }
-          [L('Jogo','Game'),L('Artista','Artist'),'Copyright',L('Rip feito por','Ripped by')].forEach(function(l,i){ f.push({k:'a'+i,label:l,v:s[i]||''}); }); }
-        if(id==='tlbl'){ var c2=''; for(var j=0;j<d.length;j++){ if(!d[j]){ rotulos.push(lat(c2)); c2=''; } else c2+=String.fromCharCode(d[j]); } }
-        if(id==='NEND') break; p+=8+n; }
-      if(rotulos.length) f.push({k:'_t',label:L('Faixas','Tracks'),v:rotulos.map(function(r,i){ return (i+1)+'. '+r; }).join('\n'),multi:true});
-      return {fmt:'NSFe',campos:f};
-    }
-    function modulo(b,ext){
-      var f=[], nome='', off=0, n=0, amostras=[];
-      if(ext==='xm'){ off=17; n=20; nome=u8s(b,17,20); }
-      else if(ext==='it'){ off=4; n=26; nome=u8s(b,4,26); var ins=b[0x22]|b[0x23]<<8, ord=b[0x20]|b[0x21]<<8, smp=b[0x24]|b[0x25]<<8; for(var i=0;i<smp&&i<99;i++){ var po=u32(b,0xC0+ord+ins*4+i*4); amostras.push(u8s(b,po+0x14,26)); } }
-      else if(ext==='s3m'){ off=0; n=28; nome=u8s(b,0,28); }
-      else { off=0; n=20; nome=u8s(b,0,20); for(var k=0;k<31;k++) amostras.push(u8s(b,20+k*30,22)); }
-      f.push({k:'name',label:L('Nome da m\u00fasica','Song name'),v:nome,max:n,edit:true});
-      var txt=amostras.filter(function(s){ return s.trim(); }).join('\n');
-      if(txt) f.push({k:'_a',label:L('Textos das amostras (muitos autores deixam recados aqui)','Sample texts (many authors leave messages here)'),v:txt,multi:true});
-      return {fmt:ext.toUpperCase(),campos:f,grava:function(vs){ var c=b.slice(); c.set(enc(vs.name,n),off); return c; }};
-    }
-    function mdx(b){
-      var e=0; while(e<b.length&&!(b[e]===0x0D&&b[e+1]===0x0A)) e++;
-      var t=sjis(b.subarray(0,e)), p=e+3, q=p; while(q<b.length&&b[q]) q++;
-      return {fmt:'MDX',campos:[{k:'_t',label:L('T\u00edtulo','Title'),v:t},{k:'_p',label:L('Arquivo de sons (PDX)','Sample file (PDX)'),v:String.fromCharCode.apply(null,b.subarray(p,q))||L('nenhum','none')}]};
-    }
-    function s98(b){
-      var at=u32(b,0x10), f=[];
-      if(at&&at<b.length){ var raw=b.subarray(at); if(String.fromCharCode(raw[0],raw[1],raw[2],raw[3],raw[4])==='[S98]'){ var bom=raw[5]===0xEF; var tx=bom?new TextDecoder('utf-8').decode(raw.subarray(8)):sjis(raw.subarray(5));
-        tx.split('\n').forEach(function(l){ var i=l.indexOf('='); if(i>0) f.push({k:'_'+f.length,label:l.slice(0,i),v:l.slice(i+1).replace(/\0.*$/,'')}); }); }
-        else f.push({k:'_t',label:L('T\u00edtulo','Title'),v:sjis(raw.subarray(0,Math.max(0,raw.indexOf(0))))}); }
-      return {fmt:'S98',campos:f};
-    }
-    function ay(b){
-      var f=[];
-      function str(o){ var r=(b[o]<<8|b[o+1]); if(r>=0x8000) r-=0x10000; var a=o+r, s=''; while(a<b.length&&b[a]) s+=String.fromCharCode(b[a++]); return lat(s); }
-      if(String.fromCharCode.apply(null,b.subarray(0,8))==='ZXAYEMUL'){ f.push({k:'_a',label:L('Autor','Author'),v:str(12)},{k:'_m',label:L('Informa\u00e7\u00e3o','Info'),v:str(14)}); }
-      return {fmt:'AY',campos:f};
-    }
-    function sap(b){
-      var e=0; while(e+1<b.length&&!(b[e]===0xFF&&b[e+1]===0xFF)) e++;
-      var f=[], NOMES={AUTHOR:L('Autor','Author'),NAME:L('Nome','Name'),DATE:L('Data','Date'),SONGS:L('M\u00fasicas','Songs'),TIME:L('Dura\u00e7\u00e3o','Length')};
-      String.fromCharCode.apply(null,b.subarray(0,e)).split(/\r\n/).forEach(function(l){ var m=/^(AUTHOR|NAME|DATE|SONGS|TIME) (.*)$/.exec(l); if(m) f.push({k:'_'+f.length,label:NOMES[m[1]],v:lat(m[2].replace(/^"|"$/g,''))}); });
-      return {fmt:'SAP',campos:f};
-    }
-    // escolhe o leitor pelo conte\u00fado (e pela extens\u00e3o quando o conte\u00fado n\u00e3o diz)
-    T.ler=function(buf,nome){
-      var b=new Uint8Array(buf), ext=(String(nome).split('.').pop()||'').toLowerCase();
-      if(b[0]===0x1F&&b[1]===0x8B) return gunzip(b).then(function(x){ return T.ler2(x,ext,true); });
-      return Promise.resolve(T.ler2(b,ext,false));
-    };
-    T.ler2=function(b,ext,gz){
-      var m=String.fromCharCode(b[0],b[1],b[2],b[3]);
-      if(m==='Vgm ') return vgm(b,gz);
-      if(String.fromCharCode.apply(null,b.subarray(0,27))==='SNES-SPC700 Sound File Data') return spc(b);
-      if(m.slice(0,3)==='PSF') return psf(b,ext);
-      if(m==='PSID'||m==='RSID') return sid(b);
-      if(String.fromCharCode.apply(null,b.subarray(0,5))==='NESM\x1a') return nsf(b);
-      if(m==='NSFE') return nsfe(b);
-      if(m.slice(0,3)==='GBS') return gbs(b);
-      if(m.slice(0,3)==='S98') return s98(b);
-      if(m==='ZXAY') return ay(b);
-      if(m==='SAP\r') return sap(b);
-      if(ext==='mdx') return mdx(b);
-      if(ext==='mod'||ext==='xm'||ext==='it'||ext==='s3m') return modulo(b,ext);
-      return {fmt:ext.toUpperCase(),campos:[]};
-    };
-    // \u2500\u2500 dura\u00e7\u00f5es: o loop que o player achou (loops.json) e os nomes/dura\u00e7\u00f5es das faixas (subfaixas.json) \u2500\u2500
-    // lista de {sub, label, intro, loop, fim, ms}; rel: o caminho do arquivo no acervo (Chiptunes/...)
-    function duracoes(rel){
-      if(!rel) return Promise.resolve([]);
-      return Promise.all([json(cfg.loops),json(cfg.subs)]).then(function(a){
-        var lp=a[0]&&a[0][rel]||{}, i=rel.lastIndexOf('/'), dir=a[1]&&a[1][rel.slice(0,i)], sb=dir&&dir[rel.slice(i+1)]||[], out={};
-        Object.keys(lp).forEach(function(k){ var v=lp[k]; out[k]={sub:+k,intro:v.length>1?v[0]:null,loop:v.length>1?v[1]:null,fim:v.length===1?v[0]:null}; });
-        sb.forEach(function(x){ var k=String(x[0]); out[k]=out[k]||{sub:x[0]}; out[k].label=x[1]; if(x[2]&&out[k].loop==null&&out[k].fim==null) out[k].ms=x[2]; });
-        return Object.keys(out).map(function(k){ return out[k]; }).sort(function(x,y){ return x.sub-y.sub; });
-      });
-    }
-    // dura\u00e7\u00e3o total (ms) e fade (ms) de uma faixa: introdu\u00e7\u00e3o + N voltas + fade, ou at\u00e9 o fim (sem fade)
-    function total(d,voltas,fade){
-      if(d.loop) return {ms:Math.round(d.intro+d.loop*voltas),fade:fade};
-      if(d.fim) return {ms:d.fim,fade:0};
-      if(d.ms) return {ms:d.ms,fade:fade};
-      return {ms:-1,fade:0};
-    }
-    function mmss(ms){ ms=Math.max(0,Math.round(ms)); var m=Math.floor(ms/60000), s2=(ms%60000)/1000; return m+':'+(s2<10?'0':'')+s2.toFixed(3); }
-    function utf(s){ return new TextEncoder().encode(String(s||'')); }
-    function chunk(id,dados){ var c=new Uint8Array(8+dados.length); p32(c,0,dados.length); for(var i=0;i<4;i++) c[4+i]=id.charCodeAt(i); c.set(dados,8); return c; }
-    function junta(lista){ var n=0; lista.forEach(function(x){ n+=x.length; }); var o=new Uint8Array(n), p=0; lista.forEach(function(x){ o.set(x,p); p+=x.length; }); return o; }
-    function i32s(arr){ var o=new Uint8Array(arr.length*4); arr.forEach(function(v,i){ p32(o,i*4,v<0?0xFFFFFFFF:v); }); return o; }
-    function strs(arr){ return junta(arr.map(function(x){ return junta([utf(x),new Uint8Array(1)]); })); }
-    // tabelas time/fade/tlbl das n faixas (base: n\u00famero da 1\u00aa faixa no mapa)
-    function tempos(durs,n,base,voltas,fade){
-      var tm=[],fd=[],lb=[],tem=false;
-      for(var i=0;i<n;i++){ var d=null; durs.forEach(function(x){ if(x.sub===i+base) d=x; }); var t=d?total(d,voltas,fade):{ms:-1,fade:0}; tm.push(t.ms); fd.push(t.ms<0?-1:t.fade); lb.push(d&&d.label||''); if(d&&d.label) tem=true; }
-      return {tm:tm,fd:fd,lb:tem?lb:null};
-    }
-    // NSF \u2192 NSFe: o mesmo programa de m\u00fasica, com nomes, dura\u00e7\u00f5es e fade de cada faixa
-    function nsfParaNsfe(b,vs,durs,voltas,fade){
-      var n=b[6], hd=new Uint8Array(10);
-      hd.set(b.subarray(8,14),0); hd[6]=b[0x7A]&3; hd[7]=b[0x7B]; hd[8]=n; hd[9]=Math.max(0,b[7]-1);
-      var ch=[new Uint8Array([78,83,70,69]),chunk('INFO',hd)];
-      var bank=b.subarray(0x70,0x78); if(bank.some(function(x){ return x; })) ch.push(chunk('BANK',bank.slice()));
-      var nt=b[0x6E]|b[0x6F]<<8, pal=b[0x78]|b[0x79]<<8;
-      if((nt&&nt!==16639&&nt!==16666)||(pal&&pal!==19997)){ var r=new Uint8Array(4); r[0]=nt&255; r[1]=nt>>8; r[2]=pal&255; r[3]=pal>>8; ch.push(chunk('RATE',r)); }
-      ch.push(chunk('DATA',b.subarray(0x80)));
-      ch.push(chunk('auth',strs([vs.name,vs.artist,vs.copyright,''])));
-      var t=tempos(durs,n,0,voltas,fade); ch.push(chunk('time',i32s(t.tm)),chunk('fade',i32s(t.fd))); if(t.lb) ch.push(chunk('tlbl',strs(t.lb)));
-      ch.push(chunk('NEND',new Uint8Array(0)));
-      return junta(ch);
-    }
-    function nsfeComTempos(b,durs,voltas,fade){
-      var p=4, out=[b.subarray(0,4)], n=0, temLb=false;
-      while(p+8<=b.length){ var len=u32(b,p), id=String.fromCharCode(b[p+4],b[p+5],b[p+6],b[p+7]);
-        if(id==='INFO') n=b[p+8+8]||1;
-        if(id==='NEND') break;
-        if(id==='tlbl') temLb=true;
-        if(id!=='time'&&id!=='fade') out.push(b.subarray(p,p+8+len));
-        p+=8+len; }
-      var t=tempos(durs,n,0,voltas,fade); out.push(chunk('time',i32s(t.tm)),chunk('fade',i32s(t.fd))); if(t.lb&&!temLb) out.push(chunk('tlbl',strs(t.lb)));
-      out.push(chunk('NEND',new Uint8Array(0)));
-      return junta(out);
-    }
-    // SAP: as linhas TIME do cabe\u00e7alho (com LOOP quando a m\u00fasica repete)
-    function sapComTempos(b,durs,voltas,fade){
-      var e=0; while(e+1<b.length&&!(b[e]===0xFF&&b[e+1]===0xFF)) e++;
-      var txt=String.fromCharCode.apply(null,b.subarray(0,e)), ls=txt.split(/\r\n/).filter(function(l){ return l&&!/^TIME /.test(l); });
-      var m=/^SONGS (\d+)/m.exec(txt), n=m?+m[1]:1;
-      for(var i=0;i<n;i++){ var d=null; durs.forEach(function(x){ if(x.sub===i) d=x; }); var t=d?total(d,voltas,fade):null;
-        if(t&&t.ms>0){ var mm=Math.floor(t.ms/60000), ss=(t.ms%60000)/1000; ls.push('TIME '+(mm<10?'0':'')+mm+':'+(ss<10?'0':'')+ss.toFixed(2)+(d.loop?' LOOP':'')); } else ls.push('TIME 05:00.00'); }
-      return junta([utf(ls.join('\r\n')+'\r\n'),b.subarray(e)]);
-    }
-    // .m3u (o formato estendido do NEZplug e do Game Music Emu): arquivo::TIPO,faixa,nome,dura\u00e7\u00e3o,,fade
-    function m3u(nome,tipo,durs,voltas,fade){
-      var ls=['# '+nome+' \u2014 Registro Gamer: dura\u00e7\u00f5es pelo loop detectado'];
-      durs.forEach(function(d){ var t=total(d,voltas,fade), num=tipo==='KSS'?d.sub:d.sub+1;
-        ls.push(nome+'::'+tipo+','+num+','+String(d.label||'').replace(/,/g,'\\,')+','+(t.ms>0?mmss(t.ms).replace(/\.\d+$/,''):'')+',,'+(t.fade?Math.round(t.fade/1000):'')); });
-      return utf(ls.join('\r\n')+'\r\n');
-    }
-
-    // \u2500\u2500 painel \u2500\u2500
-    var css='.rgtg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 16px));max-height:calc(100vh - 24px);overflow:auto;z-index:100006;background:#050c05;border:1px solid #1f4a1f;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.8);font-family:"Share Tech Mono",monospace;color:#8fbf8f;padding:12px 14px}'+
-      '.rgtg *{box-sizing:border-box}.rgtg-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}.rgtg-tt{font-size:11px;letter-spacing:2px;color:#39ff14;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
-      '.rgtg-fmt{font-size:9px;letter-spacing:1px;color:#2a6a2a;border:1px solid #1a3a1a;border-radius:3px;padding:2px 6px}'+
-      '.rgtg button{font-family:inherit;font-size:10px;letter-spacing:1px;padding:6px 10px;background:transparent;border:1px solid #1a3a1a;border-radius:3px;color:#4a8a4a;cursor:pointer}.rgtg button:hover{border-color:#2a6a2a;color:#8fdc8f}'+
-      '.rgtg button.ok{border-color:#39ff14;color:#39ff14;background:rgba(57,255,20,.08)}.rgtg button:disabled{opacity:.35;cursor:default}'+
-      '.rgtg label{display:block;font-size:9px;letter-spacing:1px;color:#3a7a3a;margin:8px 0 3px;text-transform:uppercase}'+
-      '.rgtg input,.rgtg textarea{width:100%;font-family:inherit;font-size:12px;background:#081208;color:#b8f0b8;border:1px solid #1a3a1a;border-radius:3px;padding:6px 8px}'+
-      '.rgtg textarea{min-height:60px;resize:vertical}.rgtg input:focus,.rgtg textarea:focus{outline:none;border-color:#39ff14}'+
-      '.rgtg .ro{font-size:12px;color:#8fbf8f;white-space:pre-wrap;word-break:break-word;padding:2px 0;max-height:180px;overflow:auto}'+
-      '.rgtg-pe{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}.rgtg-msg{font-size:10px;color:#2a6a2a;margin-top:8px}'+
-      '@media(max-width:600px){.rgtg{top:auto;bottom:0;transform:translateX(-50%);width:100vw;border-radius:10px 10px 0 0;max-height:85vh;padding-bottom:max(12px,env(safe-area-inset-bottom))}}';
-    var bufAtual=null, nomeAtual='', leitor=null;
-    function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-    T.fecha=function(){ if(T.el&&T.el.parentNode) T.el.parentNode.removeChild(T.el); };
-    // url: o arquivo que est\u00e1 tocando; nome: o nome dele (para o arquivo baixado)
-    T.abre=function(url,nome,rel){
-      if(!T.el){
-        var st=document.createElement('style'); st.textContent=css; document.head.appendChild(st);
-        T.el=document.createElement('div'); T.el.className='rgtg';
-        T.el.addEventListener('click',function(e){ var b=e.target.closest('button'); if(!b) return; e.stopPropagation(); var a=b.getAttribute('data-a'); if(a==='x') T.fecha(); else if(a==='baixa') baixa(); else if(a==='dur') baixaDur(); else if(a==='audio'){ T.fecha(); cfg.audio(); } });
-        document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&T.el&&T.el.parentNode){ e.stopPropagation(); T.fecha(); } },true);
-        document.addEventListener('pointerdown',function(e){ if(T.el&&T.el.parentNode&&!T.el.contains(e.target)&&!(e.target.closest&&e.target.closest('.rtg-btn,#ct-tags'))) T.fecha(); },true);
-      }
-      (document.fullscreenElement||document.body).appendChild(T.el);
-      nomeAtual=nome||'musica'; bufAtual=null; leitor=null;
-      T.el.innerHTML='<div class="rgtg-top"><span class="rgtg-tt">'+esc(nomeAtual)+'</span><button data-a="x">&#10005;</button></div><div class="rgtg-msg">'+esc(L('Lendo o arquivo...','Reading the file...'))+'</div>';
-      (typeof url==='string'?fetch(url).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.arrayBuffer(); }):Promise.resolve(url)).then(function(a){ bufAtual=a; return T.ler(a,nomeAtual); }).then(function(lt){
-        leitor=lt; var h='<div class="rgtg-top"><span class="rgtg-tt">'+esc(nomeAtual)+'</span><span class="rgtg-fmt">'+esc(lt.fmt)+'</span><button data-a="x">&#10005;</button></div>';
-        // download em audio (MP3, M4A, OGG, Opus, FLAC, WAV, AIFF): o conversor, com a faixa como esta tocando
-        if(cfg.audio) h+='<div class="rgtg-pe" style="justify-content:flex-start;margin:0 0 6px"><button class="ok" data-a="audio">'+esc(L('\u266b BAIXAR EM \u00c1UDIO (MP3, M4A, FLAC, WAV...)','\u266b DOWNLOAD AS AUDIO (MP3, M4A, FLAC, WAV...)'))+'</button></div><label>'+esc(L('O arquivo original (com as tags)','The original file (with its tags)'))+'</label>';
-        if(!lt.campos.length) h+='<div class="rgtg-msg">'+esc(L('Este formato n\u00e3o guarda informa\u00e7\u00f5es (tags) dentro do arquivo.','This format does not store information (tags) inside the file.'))+'</div>';
-        lt.campos.forEach(function(c,i){
-          h+='<label>'+esc(c.label)+(c.max?' <span style="opacity:.6">('+L('at\u00e9 ','up to ')+c.max+')</span>':'')+'</label>';
-          if(c.edit&&lt.grava) h+=c.multi?'<textarea data-i="'+i+'">'+esc(c.v)+'</textarea>':'<input data-i="'+i+'" value="'+esc(c.v)+'"'+(c.max?' maxlength="'+c.max+'"':'')+'>';
-          else h+='<div class="ro">'+(esc(c.v)||'<span style="opacity:.4">\u2014</span>')+'</div>';
-        });
-        if(lt.grava) h+='<div class="rgtg-pe"><button class="ok" data-a="baixa">'+esc(L('\u2913 BAIXAR COM AS TAGS','\u2913 DOWNLOAD WITH THE TAGS'))+'</button></div><div class="rgtg-msg">'+esc(L('O arquivo original n\u00e3o muda: sai um arquivo novo, com as tags que est\u00e3o aqui.','The original file does not change: you get a new file with the tags shown here.'))+'</div>';
-        T.el.innerHTML=h;
-        return duracoes(rel).then(function(ds){ secaoDur(lt,ds); });
-      }).catch(function(e){ T.el.querySelector('.rgtg-msg').textContent=L('N\u00e3o deu para ler o arquivo: ','Could not read the file: ')+(e&&e.message||e); });
-    };
-    // \u2500\u2500 se\u00e7\u00e3o das dura\u00e7\u00f5es: o loop que o player achou vai para dentro do arquivo (ou para um .m3u) \u2500\u2500
-    var dursAtuais=[];
-    function secaoDur(lt,ds){
-      dursAtuais=ds; if(!ds.length) return;
-      var f=lt.fmt, tipo=/^NSFe/.test(f)?'nsfe':(/^NSF/.test(f)?'nsf':(f==='SAP'?'sap':(/^GBS/.test(f)?'GBS':(f==='KSS'?'KSS':(f==='AY'?'AY':(/^[PR]SID/.test(f)?'sid':''))))));
-      if(!tipo) return;
-      var linhas=ds.map(function(d){ var n=(tipo==='KSS'||tipo==='sid')?d.sub:d.sub+1;
-        return (L('Faixa ','Track ')+n)+(d.label?' \u00b7 '+d.label:'')+': '+(d.loop?L('introdu\u00e7\u00e3o ','intro ')+mmss(d.intro).replace(/\.\d+$/,'')+' + loop '+mmss(d.loop).replace(/\.\d+$/,''):(d.fim?L('termina em ','ends at ')+mmss(d.fim).replace(/\.\d+$/,''):(d.ms?mmss(d.ms).replace(/\.\d+$/,''):'?'))); });
-      var bt={nsf:L('\u2913 BAIXAR COMO NSFe COM AS DURA\u00c7\u00d5ES','\u2913 DOWNLOAD AS NSFe WITH THE LENGTHS'),nsfe:L('\u2913 BAIXAR NSFe COM AS DURA\u00c7\u00d5ES','\u2913 DOWNLOAD NSFe WITH THE LENGTHS'),sap:L('\u2913 BAIXAR SAP COM AS DURA\u00c7\u00d5ES','\u2913 DOWNLOAD SAP WITH THE LENGTHS')}[tipo]||(tipo!=='sid'?L('\u2913 BAIXAR .M3U COM AS DURA\u00c7\u00d5ES','\u2913 DOWNLOAD .M3U WITH THE LENGTHS'):'');
-      var exp={nsf:L('O NSF n\u00e3o guarda dura\u00e7\u00e3o: o NSFe \u00e9 o mesmo NSF com nomes, dura\u00e7\u00f5es e fade de cada faixa (Game Music Emu, NSFPlay, foobar2000, NotSo Fatso...).','NSF has no lengths: NSFe is the same NSF with names, lengths and fade for each track (Game Music Emu, NSFPlay, foobar2000, NotSo Fatso...).'),
-        nsfe:L('As dura\u00e7\u00f5es e o fade de cada faixa ficam nas tags time e fade do NSFe.','Each track\u2019s length and fade go into the NSFe time and fade tags.'),
-        sap:L('As dura\u00e7\u00f5es v\u00e3o nas linhas TIME do SAP (com LOOP quando a m\u00fasica repete).','Lengths go into the SAP TIME lines (with LOOP when the music repeats).'),
-        sid:L('O SID n\u00e3o guarda dura\u00e7\u00e3o no arquivo: os players usam o banco Songlengths da HVSC.','SID files have no lengths inside: players use the HVSC Songlengths database.')}[tipo]||
-        L('Este formato n\u00e3o guarda dura\u00e7\u00e3o no arquivo: o .m3u ao lado dele (mesma pasta) leva os nomes e as dura\u00e7\u00f5es (NEZplug, Game Music Emu, foobar2000...).','This format has no lengths inside: an .m3u next to it (same folder) carries names and lengths (NEZplug, Game Music Emu, foobar2000...).');
-      var d=document.createElement('div');
-      d.innerHTML='<label>'+esc(L('Dura\u00e7\u00f5es pelo loop que o player achou','Lengths from the loop the player found'))+'</label><div class="ro">'+esc(linhas.join('\n'))+'</div>'+
-        (bt?'<div class="rgtg-pe" style="align-items:center;justify-content:flex-start;font-size:10px;letter-spacing:1px">'+esc(L('VOLTAS','LOOPS'))+' <input data-d="v" type="number" min="1" max="9" value="2" style="width:56px"> FADE (s) <input data-d="f" type="number" min="0" max="30" value="5" style="width:56px"><span style="flex:1"></span><button class="ok" data-a="dur">'+esc(bt)+'</button></div>':'')+
-        '<div class="rgtg-msg">'+esc(exp)+'</div>';
-      T.el.appendChild(d);
-      T.el._dur={tipo:tipo,lt:lt};
-    }
-    function baixaArq(dados,nome){
-      var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([dados],{type:'application/octet-stream'})); a.download=nome;
-      document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },2000);
-    }
-    function baixaDur(){
-      var x=T.el._dur; if(!x||!bufAtual) return;
-      var voltas=Math.max(1,Math.min(9,+(T.el.querySelector('[data-d=v]')||{}).value||2)), fade=Math.max(0,Math.min(30,+(T.el.querySelector('[data-d=f]')||{}).value||0))*1000;
-      var vs={}; T.el.querySelectorAll('[data-i]').forEach(function(e){ vs[x.lt.campos[+e.getAttribute('data-i')].k]=e.value; });
-      x.lt.campos.forEach(function(c){ if(!(c.k in vs)) vs[c.k]=c.v; });
-      Promise.resolve(T.ler(bufAtual,nomeAtual)).then(function(){
-        var b=new Uint8Array(bufAtual), base=nomeAtual.replace(/\.[^.]+$/,'');
-        if(x.tipo==='nsf'){ var n=x.lt.grava?x.lt.grava(vs):b; baixaArq(nsfParaNsfe(n,vs,dursAtuais,voltas,fade),base+'.nsfe'); }
-        else if(x.tipo==='nsfe') baixaArq(nsfeComTempos(b,dursAtuais,voltas,fade),nomeAtual);
-        else if(x.tipo==='sap') baixaArq(sapComTempos(b,dursAtuais,voltas,fade),nomeAtual);
-        else baixaArq(m3u(nomeAtual,x.tipo,dursAtuais,voltas,fade),base+'.m3u');
-      });
-    }
-    function baixa(){
-      if(!leitor||!leitor.grava) return;
-      var vs={}; T.el.querySelectorAll('[data-i]').forEach(function(x){ vs[leitor.campos[+x.getAttribute('data-i')].k]=x.value; });
-      leitor.campos.forEach(function(c){ if(!(c.k in vs)) vs[c.k]=c.v; });
-      Promise.resolve(leitor.grava(vs)).then(function(n){
-        var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([n],{type:'application/octet-stream'})); a.download=nomeAtual;
-        document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },2000);
-      });
-    }
-    return T;
+    R.aberto=function(){ return !!(T&&T.el&&T.el.parentNode); };
+    R.fecha=function(){ if(T) T.fecha(); };
+    R.abre=function(url,nome,rel,libs){ vai(function(t){ t.abre(url,nome,rel,libs); }); };
+    R.editor=function(itens){ vai(function(t){ t.editor(itens); }); };
+    return R;
   }
-  var rgTags=rgTagsMake({loops:PLAYER+'loops.json',subs:PLAYER+'subfaixas.json',audio:function(){ rgConv.abre(); }});
+  var rgTags=rgTagsPreg({base:PLAYER,loops:PLAYER+'loops.json',subs:PLAYER+'subfaixas.json',audio:function(){ rgConv.abre(); }});
   var rgConv=rgConvMake(PLAYER,function(){
     var p=pb.faixa(); if(!p) return null;
     // canais: com solo, s\u00f3 os do solo; sem solo, todos menos os calados
@@ -3508,7 +3209,7 @@ body.mini #rexp{display:none!important}
       var t=document.createElement('button'); t.type='button'; t.className='req-btn rtg-btn'; t.textContent='DOWNLOAD';
       t.title=rgT('Download: o arquivo (com as tags, que d\u00e1 para editar), as dura\u00e7\u00f5es pelo loop e o \u00e1udio (MP3, M4A, FLAC...)','Download: the file (with editable tags), the loop lengths and the audio (MP3, M4A, FLAC...)');
       eq.parentNode.insertBefore(t,eq.nextSibling);
-      t.addEventListener('click',function(e){ e.stopPropagation(); var f=pb.fonte(); if(!f) return; if(rgTags.el&&rgTags.el.parentNode){ rgTags.fecha(); return; } rgTags.abre(f.url||f.buf,f.nome,f.rel); }); });
+      t.addEventListener('click',function(e){ e.stopPropagation(); var f=pb.fonte(); if(!f) return; if(rgTags.aberto()){ rgTags.fecha(); return; } rgTags.abre(f.url||f.buf,f.nome,f.rel,f.libs); }); });
     function pinta(){ bs.forEach(function(b){ b.classList.toggle('on',!!rgEq.st.on); b.title=rgT('Equalizador','Equalizer')+(rgEq.st.on?rgT(' (ligado)',' (on)'):''); }); }
     pinta(); setInterval(pinta,800);
     rgI18n.on(function(){ rgEq.pinta(); pinta(); });
@@ -3683,6 +3384,7 @@ body.mini #rexp{display:none!important}
         x.push({t:rgT('\u2328 Atalhos globais\u2026','\u2328 Global shortcuts\u2026'),f:function(){ atgJanela(document.querySelector('.rmais-btn')); }});
         x.push({t:rgT('\u2b73 Procurar atualiza\u00e7\u00e3o','\u2b73 Check for updates'),f:function(){ RGX.toast(rgT('Procurando atualiza\u00e7\u00e3o\u2026','Checking for updates\u2026')); inv('atualizar'); }});
       }
+      x.push({t:rgT('\u270e Editor de tags\u2026','\u270e Tag editor\u2026'),f:function(){ rgTags.editor(); }});
       if(PROG&&!LOJA) x.push({t:rgT('\ud83c\udf10 Limpar o que o Online Archive guardou','\ud83c\udf10 Clear the Online Archive cache'),f:function(){
         online().then(function(o){ return o.guardado(false).then(function(a){ return o.guardado(true).then(function(){ RGX.toast(rgT('Liberados ','Freed ')+Math.round(a/1048576)+' MB'); }); }); }).catch(function(){}); }});
       if(LOJA){   // exigidos na Play Store: pol\u00edtica de privacidade e os cr\u00e9ditos das bibliotecas dentro do programa
