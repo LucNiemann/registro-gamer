@@ -9143,7 +9143,7 @@ __declspec(dllexport) int WINAPI ppz_load(char *filename, int bufnum)
 //	¥Ñ¡¼¥È¤Î¥Þ¥¹¥¯
 //=============================================================================
 // Registro Gamer: volume da parte ch no player (1 = normal), na mesma ordem do maskon
-extern float rg_ppz_ganho[8];
+extern "C++" { extern float rg_ppz_ganho[8]; }   // (aqui estamos dentro de um extern "C")
 static float rgExt[4] = { 1, 1, 1, 1 };   // FM 3 e as 3 partes extras dele (o canal é um só: os volumes se multiplicam)
 void PMDWIN::rgGanho(int ch, float g)
 {
