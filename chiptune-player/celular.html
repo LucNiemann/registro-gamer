@@ -242,7 +242,18 @@ body.mini #rexp{display:none!important}
 .rch-btn.muted{background:#2a0505;border-color:#c43;color:#e05050}
 .rch-btn.muted:hover{background:#3a0808;border-color:#e03030;color:#ff6060}
 .rch-bname{pointer-events:none}
-.rch-ci{display:inline-flex;flex-direction:column;min-width:46px}
+.rch-ci{display:inline-flex;flex-direction:column}
+.voz .rch-ci{min-width:46px}
+/* volumes dos canais: abrem e fecham sozinhos, separados da lista de canais */
+.rch:not(.voz) .rg-cvol,.rexp-ch:not(.voz) .rg-cvol{display:none}
+.rch-vtog{display:inline-flex;align-items:center;gap:5px;font-size:9px;letter-spacing:2px;color:#2a4a2a;text-transform:uppercase;cursor:pointer;user-select:none;margin-left:16px;-webkit-tap-highlight-color:transparent}
+.rch-vtog u{text-decoration:none;font-size:9px;transition:transform .2s}
+.rch-vtog:hover{color:#2a6a2a}
+.voz .rch-vtog,.rch-vtog.mexido{color:#39ff14}
+.voz .rch-vtog u{transform:rotate(90deg)}
+.rch>.rch-title{display:inline-block}
+.rexp-ch .rch-vtog{font-size:10px}
+.rexp-ch:not(.open) .rch-vtog{display:none}
 .rch-ci .rch-btn{justify-content:space-between}
 .rg-cvol{position:relative;height:9px;margin:2px 0 0;border-radius:2px;background:#081208;border:1px solid #1a3a1a;overflow:hidden;cursor:ew-resize;touch-action:pan-y;box-sizing:border-box;outline:none;-webkit-tap-highlight-color:transparent}
 .rg-cvol i{position:absolute;left:0;top:0;bottom:0;background:#1d5a1d;pointer-events:none}
@@ -253,10 +264,10 @@ body.mini #rexp{display:none!important}
 .rg-cvol.mexido::after,.rg-cvol.ativo::after,.rg-cvol:hover::after{opacity:0}
 .rg-cvol:hover,.rg-cvol:focus-visible,.rg-cvol.ativo{border-color:#39ff14}
 .rch-ci.muted .rg-cvol{opacity:.35}
-.rexp-ch .rch-ci{min-width:74px}
+.rexp-ch.voz .rch-ci{min-width:74px}
 .rexp-ch .rg-cvol{height:12px}
 .rexp-ch .rg-cvol b{font-size:9px;line-height:10px}
-@media (pointer:coarse){.rg-cvol{height:15px}.rg-cvol b,.rexp-ch .rg-cvol b{font-size:10px;line-height:13px}.rexp-ch .rg-cvol{height:17px}.rexp-ch .rg-cvol b{line-height:15px}.rch-ci{min-width:64px}}
+@media (pointer:coarse){.rg-cvol{height:15px}.rg-cvol b,.rexp-ch .rg-cvol b{font-size:10px;line-height:13px}.rexp-ch .rg-cvol{height:17px}.rexp-ch .rg-cvol b{line-height:15px}.voz .rch-ci{min-width:64px}}
 .rch-all button.rch-vol0{display:none;color:#39ff14}
 .rch-all.vol button.rch-vol0{display:block}
 .rch-bsolo{font-size:8px;font-weight:bold;background:#0b1a1b;border:1px solid #1a3a3a;border-radius:1px;color:#2a6a6a;padding:0 3px;line-height:1.5;transition:all .1s;pointer-events:auto}
@@ -465,7 +476,7 @@ body.mini #rexp{display:none!important}
   </div>
   <!-- Channels mini -->
   <div class="rch" id="rch">
-    <div class="rch-title" data-en="&#9673; CHANNELS">&#9673; CANAIS</div>
+    <div class="rch-title" data-en="&#9673; CHANNELS">&#9673; CANAIS</div><span class="rch-vtog" role="button" tabindex="0"><span data-en="VOLUMES">VOLUMES</span><u>&#9654;</u></span>
     <div class="rch-all">
       <button id="rch-all-on" data-en="ALL ON">TODOS ON</button>
       <button id="rch-all-off" data-en="ALL OFF">TODOS OFF</button>
@@ -548,7 +559,7 @@ body.mini #rexp{display:none!important}
     </div>
     <!-- Channels expanded -->
     <div class="rexp-ch" id="rexp-ch">
-      <div class="rch-title" id="rexp-ch-tog"><span class="rch-lbl" data-en="CHANNELS">CANAIS</span><span class="rch-arrow">&#9654;</span></div>
+      <div class="rch-title" id="rexp-ch-tog"><span class="rch-lbl" data-en="CHANNELS">CANAIS</span><span class="rch-arrow">&#9654;</span></div><span class="rch-vtog" role="button" tabindex="0"><span data-en="VOLUMES">VOLUMES</span><u>&#9654;</u></span>
       <div class="rch-all">
         <button id="rexp-ch-all-on" data-en="ALL ON">TODOS ON</button>
         <button id="rexp-ch-all-off" data-en="ALL OFF">TODOS OFF</button>
@@ -4548,8 +4559,9 @@ body.mini #rexp{display:none!important}
   var voiceGain=[], ganhoEsp=0;
   function algumVol(){ return voiceGain.some(function(x){ return x!==1; }); }
   // arrastando, o player recebe no m\u00e1ximo ~25 volumes por segundo (o \u00faltimo sempre vai)
-  function mandaGanho(){ if(ganhoEsp) return; ganhoEsp=setTimeout(function(){ ganhoEsp=0; pb.setVoiceGain(voiceGain.slice()); },40); document.querySelectorAll('.rch-all').forEach(function(x){ x.classList.toggle('vol',algumVol()); }); }
-  function redesenhaCanais(){ buildChannelUI('rch-groups'); buildChannelUI('rexp-ch-groups'); document.querySelectorAll('.rch-all').forEach(function(x){ x.classList.toggle('vol',algumVol()); }); }
+  function mandaGanho(){ if(ganhoEsp) return; ganhoEsp=setTimeout(function(){ ganhoEsp=0; pb.setVoiceGain(voiceGain.slice()); },40); marcaVol(); }
+  function marcaVol(){ var m=algumVol(); document.querySelectorAll('.rch-all').forEach(function(x){ x.classList.toggle('vol',m); }); document.querySelectorAll('.rch-vtog').forEach(function(x){ x.classList.toggle('mexido',m); }); }
+  function redesenhaCanais(){ buildChannelUI('rch-groups'); buildChannelUI('rexp-ch-groups'); marcaVol(); }
   var voiceMask=[], voiceNames=[], voiceGroups=[], soloSet={}, preSoloMask=null;
   function soloCount(){ return Object.keys(soloSet).length; }
   function sendMask(m){ pb.setVoiceMask(m); }
@@ -4617,6 +4629,14 @@ body.mini #rexp{display:none!important}
   g('rch-all-off').addEventListener('click',function(){ allVoices(false); });
   if(g('rexp-ch-all-on')) g('rexp-ch-all-on').addEventListener('click',function(){ allVoices(true); });
   if(g('rexp-ch-all-off')) g('rexp-ch-all-off').addEventListener('click',function(){ allVoices(false); });
+  // Volumes dos canais: a setinha pr\u00f3pria abre e fecha s\u00f3 os controles de volume (mudo e solo continuam na lista)
+  (function(){
+    var aberto=false; try{ aberto=localStorage.getItem('rgCanaisVol')==='1'; }catch(e){}
+    function poe(){ ['rch','rexp-ch'].forEach(function(i){ var x=g(i); if(x) x.classList.toggle('voz',aberto); }); }
+    function troca(){ aberto=!aberto; poe(); try{ localStorage.setItem('rgCanaisVol',aberto?'1':'0'); }catch(e){} }
+    document.querySelectorAll('.rch-vtog').forEach(function(t){ t.addEventListener('click',troca); t.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); e.stopPropagation(); troca(); } }); });
+    poe();
+  })();
   // Expandido: os canais ficam recolhidos (como no mobile); clique no t\u00edtulo para abrir/fechar
   (function(){
     var ec=g('rexp-ch'), tg=g('rexp-ch-tog'); if(!ec||!tg) return;

@@ -22,7 +22,7 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
 
 ### Feito em 2026-12-26
 - [x] Volume de cada canal (0 a 200%) no player, além do mudo, em todos os formatos com canais separados, inclusive SSF e USF:
-  site, celular e programa. Um controle embaixo de cada canal; duplo clique volta a 100%; vai junto na exportação em WAV.
+  site, celular e programa. Um controle embaixo de cada canal, com setinha própria (VOLUMES) para abrir e fechar, separada da de CANAIS; começa fechado; duplo clique volta a 100%; vai junto na exportação em WAV.
   Alterações nas bibliotecas: `tools/rg-motor/alteracoes/*-volumes.patch`; no Furnace: `rgf_gain` em `src/rgplayer.cpp`.
 - Não conferido com música de verdade: Organya, klystrack e PMD; o SNSF de teste era silencioso.
 - Ideia: pan por canal.
