@@ -25,6 +25,9 @@
 static uint8 library_was_initialized = 0;
 
 static uint32 ps1preboot;
+/* RG: com a OpenBIOS (livre) no lugar da BIOS original, o ponto em que ela termina de iniciar vem de quem a carregou.
+   So PlayStation 1: o PS2 precisa da original. */
+uint32 rg_openbios_pronto = 0;
 static uint32 ps2preboot;
 
 //
@@ -109,8 +112,8 @@ sint32 EMU_CALL psx_init(void) {
   //
   // Environment inits
   //
-  ps1preboot = getenvhex("ps1preboot");
-  ps2preboot = getenvhex("ps2preboot");
+  if(rg_openbios_pronto) ps1preboot = rg_openbios_pronto;
+  else { ps1preboot = getenvhex("ps1preboot"); ps2preboot = getenvhex("ps2preboot"); }
 
   r = iop_init(); if(r) return r;
   r = ioptimer_init(); if(r) return r;
@@ -167,6 +170,7 @@ static EMU_INLINE void EMU_CALL preboot(struct PSX_STATE *state, uint32 target_a
     r = iop_execute(IOPSTATE, state, 10000, NULL, &s, 0);
     if(r < 0) break;
     if(r3000_getreg(iop_get_r3000_state(IOPSTATE), R3000_REG_PC) == target_address) break;
+    if(rg_openbios_pronto && r3000_getreg(iop_get_r3000_state(IOPSTATE), R3000_REG_PC) == target_address + 4) break;
   }
 }
 

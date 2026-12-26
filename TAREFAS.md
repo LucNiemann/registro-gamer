@@ -21,6 +21,10 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
    Mais fracas: Fuze, Little Money Avenue e Boss Theme 1. (Acid Rain e Blue Electric em .dmf: aprovadas pelo Luciano, sem defeito.)
 
 ### Feito em 2026-12-26
+- [x] PlayStation 1 com a OpenBIOS (BIOS livre, MIT) no lugar da original: site, programa, Android, Play Store, importação do Tracker e do Studio.
+  417 de 417 PSF do acervo com a mesma energia da versão antiga (correlação >= 0,98). Fonte: `programa/motor/openbios` no chiptune-player. O PS2 (PSF2) continua com a do IOP: não há livre.
+  O PSF saiu do rg-rip.js (a BIOS foi zerada lá dentro) e passou para o rg-rip2.js; saíram backend_psx.js/psx.wasm.
+- [ ] Osciloscópio por canal do PSF no site (no programa já tem).
 - [x] `.dmf`/`.fur` estragado por FTP em modo texto (os 0D antes de 0A ou de outro 0D sumiram; achado em 4 arquivos do Solomonster no Modland):
   o motor conserta ao abrir, no player e no Tracker (`rgConserta` em `fileOpsCommon.cpp`). 1 byte perdido: acha sozinho pelo adler32; mais de um: tabela
   `rgConsertos` com as posições (achadas aqui pela estrutura do DMF, pela suavidade dos samples e pelo adler32).

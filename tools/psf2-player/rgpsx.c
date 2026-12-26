@@ -13,6 +13,10 @@
 #include "he/iop.h"
 #include "he/r3000.h"
 #include "he/bios.h"
+/* PlayStation 1: OpenBIOS (livre, licença MIT, feita do zero). PlayStation 2: a do IOP, que não tem substituta livre
+   (RG_SEM_BIOS, a versão da Play Store, fica sem ela e não abre PSF2). */
+#include "he/openbios_z.h"
+extern uint32 rg_openbios_pronto;
 #ifndef RG_SEM_BIOS
 #include "he/hebios_z.h"
 #endif
@@ -23,7 +27,12 @@
 #include <strings.h>
 #endif
 
+#ifdef RG_PSF2_RIP   /* importação do Tracker e do Studio (rg-rip2.js): cada escrita no SPU do PS1 */
+void (*rg_psx_spu_cb)(const unsigned char* ram, unsigned a, unsigned short d) = 0;
+void rg_psx_spu(const unsigned char* ram, uint32 a, uint16 d) { if (rg_psx_spu_cb) rg_psx_spu_cb(ram, a, d); }
+#else
 void rg_psx_spu(const unsigned char* ram, uint32 a, uint16 d) { (void)ram; (void)a; (void)d; }   // gancho do Tracker (aqui sem uso)
+#endif
 double rg_spu_samples = 0;            // relógio das escritas (usado na importação do Tracker)
 unsigned rg_voice_mask = 0xFFFFFF;    // vozes do SPU que podem tocar (KEY ON das caladas não passa)
 static int versao;   /* (definida abaixo) */
@@ -58,17 +67,16 @@ static uint8_t* fs[16]; static uint32_t fsTam[16]; static int nFs = 0;   // áre
 static uint32_t le32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 
 int psx_rg_begin(void) {
-#ifdef RG_SEM_BIOS
-  (void)bios; return -1;   /* versão da Play Store: sem a BIOS */
-#else
   if (!bios) {
-    uLongf n = HEBIOS_RAW;
-    bios = (unsigned char*)malloc(HEBIOS_RAW);
-    if (!bios || uncompress(bios, &n, hebios_z, sizeof hebios_z) != Z_OK) return -1;
-    bios_set_image(bios, HEBIOS_RAW);
+    uLongf n = OPENBIOS_RAW;
+    bios = (unsigned char*)malloc(OPENBIOS_RAW);
+    if (!bios || uncompress(bios, &n, openbios_z, sizeof openbios_z) != Z_OK) return -1;
+    rg_openbios_pronto = OPENBIOS_PRONTO;
+    bios_set_image(bios, OPENBIOS_RAW);
     if (psx_init()) return -2;
   }
   if (psx) free(psx);
+  if (versao == 2) { rg_openbios_pronto = OPENBIOS_PRONTO; bios_set_image(bios, OPENBIOS_RAW); if (psx_init()) return -2; }
   versao = 1;
   psx = malloc(psx_get_state_size(1));
   psx_clear_state(psx, 1);
@@ -79,7 +87,6 @@ int psx_rg_begin(void) {
   nFs = 0;
   psx_rg_mute2(0, 0);
   return 0;
-#endif
 }
 
 // ── PSF2: sistema de arquivos virtual (especificação do PSF2, Neill Corlett) ──
@@ -151,14 +158,22 @@ static sint32 EMU_CALL leArquivo(void* ctx, const char* path, sint32 offset, cha
 }
 static void EMU_CALL consoleSai(void* ctx, char c) { (void)ctx; fputc(c, stderr); }
 // passa o estado do emulador para o modo PS2 (na 1ª faixa PSF2)
-static void viraPs2(void) {
-  if (versao == 2) return;
+static int viraPs2(void) {
+#ifdef RG_SEM_BIOS
+  return -7;
+#else
+  if (versao == 2) return 0;
+  static unsigned char* bios2 = 0;
+  if (!bios2) { uLongf n = HEBIOS_RAW; bios2 = (unsigned char*)malloc(HEBIOS_RAW); if (!bios2 || uncompress(bios2, &n, hebios_z, sizeof hebios_z) != Z_OK) { free(bios2); bios2 = 0; return -1; } }
+  rg_openbios_pronto = 0; bios_set_image(bios2, HEBIOS_RAW); if (psx_init()) return -2;
   versao = 2;
   free(psx);
   psx = malloc(psx_get_state_size(2));
   psx_clear_state(psx, 2);
   psx_set_readfile(psx, leArquivo, 0);
   if (getenv("RG_PSX_LOG")) psx_set_console_out(psx, consoleSai, 0);
+  return 0;
+#endif
 }
 
 static int carrega(const uint8_t* b, int len) {
@@ -189,7 +204,7 @@ int psx_rg_add_psf(const uint8_t* f, int len) {
   if (f[3] == 0x02) {
     // PSF2: guarda a área reservada (o sistema de arquivos); não há programa
     if (nSec) return -6;
-    viraPs2();
+    { int e = viraPs2(); if (e) return e; }
     if (nFs < 16 && rsv) { fs[nFs] = (uint8_t*)malloc(rsv); if (!fs[nFs]) return -3; memcpy(fs[nFs], f + 16, rsv); fsTam[nFs] = rsv; nFs++; }
   } else if (versao == 2) return -6;
   // etiqueta _refresh (50/60 Hz) manda mais que a região do executável: Crash Team Racing usa a lib europeia com
@@ -216,6 +231,15 @@ int psx_rg_add_psf(const uint8_t* f, int len) {
   if (nSec < 16) { secoes[nSec] = exe; secTam[nSec] = (int)cap; nSec++; } else free(exe);
   return r;
 }
+
+// uma seção já aberta (o executável de PlayStation inteiro), para quem abre o PSF por conta própria (rg-rip2.js)
+int psx_rg_secao(const uint8_t* b, int len) {
+  if (!psx || versao != 1 || nSec >= 16 || len < 0x800) return -1;
+  uint8_t* exe = (uint8_t*)malloc(len); if (!exe) return -3;
+  memcpy(exe, b, len); secoes[nSec] = exe; secTam[nSec++] = len;
+  return carrega(exe, len);
+}
+int psx_rg_recomecos(void) { return erros; }   // quantas vezes o emulador parou e recomeçou do zero
 
 int psx_rg_start(int rate) {
   if (!psx) return -1;

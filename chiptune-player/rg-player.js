@@ -116,7 +116,7 @@
     var ON = 'https://online.rg/', online = null;
     if (of) window.fetch = function (input, init) {
       if (typeof input === 'string' && input.indexOf(ON) === 0) {
-        if (!online) online = window.RGOnline ? Promise.resolve() : loadScript(BASE + 'rg-online.js?v=4');
+        if (!online) online = window.RGOnline ? Promise.resolve() : loadScript(BASE + 'rg-online.js?v=5');
         return online.then(function () { return window.RGOnline.ler(input); }).then(function (b) { return new Response(b); }, function (e) { online = null; throw new Error(String(e && e.message || e)); });
       }
       if (typeof input === 'string' && input.indexOf(LOCAL) === 0) input = localUrl(input);
@@ -1333,7 +1333,7 @@
   }
   var psf2Promise = null;
   function loadPsf2() {
-    if (!psf2Promise) psf2Promise = loadScript(BASE + 'rg-psf2.js?v=2').then(function () { return RGPSF2({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); });
+    if (!psf2Promise) psf2Promise = loadScript(BASE + 'rg-psf2.js?v=3').then(function () { return RGPSF2({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=3'; } }); });
     return psf2Promise;
   }
   // GSF, USF e 2SF: as mesmas fontes do motor nativo do programa (tools/psfs-player), com os canais separados. O PSF do
@@ -2049,7 +2049,6 @@
   // ───────────────────────── motor: Wothke (PSF/GSF/USF/2SF/KSS) ─────────────────────────
   var spPromise = null, wothkeAdapters = {}, wothkeActive = null, wothkeScripts = {};
   var WOTHKE = {
-    psx: { script: 'backend_psx.js', make: function () { return new PSXBackendAdapter(false); } },
     gsf: { script: 'backend_gsf.js', make: function () { return new GSFBackendAdapter(true); } },
     n64: { script: 'backend_n64.js', make: function () { return new N64BackendAdapter(); } },
     ds:  { script: 'backend_ds.js',  make: function () { return new DsBackendAdapter(); } },
@@ -2186,7 +2185,7 @@
       enginePromise = Promise.all([ensureRing(), wtype === 'nez' ? loadRgx() : PSFS[wtype][0]()]).then(function (a) {
         if (wtype !== 'nez') return makeSnsfEngine(a[1], PSFS[wtype][1]);
         var k = makeRgxEngine(a[1]); k.rgKss = true; return k;
-      }, function () { return makeWothkeEngine(wtype); });
+      }, function (e) { if (!WOTHKE[wtype]) throw e; return makeWothkeEngine(wtype); });   // (o PSF só tem o motor novo)
     } else if (EXT_SAP.test(name)) {
       enginePromise = ensureRing().then(function () { return makeSapEngine(); });
     } else if (EXT_SNSF.test(name)) {
@@ -2243,7 +2242,7 @@
         console.warn('motor nativo: ' + (err && err.message || err) + ' — tocando pelo motor do site');
         return openEngine(url, sub, stale, false).then(function (e2) { engine = e2; });
       }
-      if (err !== 'stale' && wtype && engine && !engine.type && engine.kind !== 'native') {
+      if (err !== 'stale' && wtype && WOTHKE[wtype] && engine && !engine.type && engine.kind !== 'native') {
         console.warn(wtype + ': ' + (err && err.message || err) + ' \u2014 tocando pelo motor antigo');
         engine = makeWothkeEngine(wtype);
         return Promise.resolve(engine.load(null, url, url, sub));

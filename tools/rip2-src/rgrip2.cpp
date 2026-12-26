@@ -4,6 +4,7 @@
 //     (a = registrador, d = valor de 16 bits); o blob é a ROM de samples inteira.
 //   NCSF (Nintendo DS, Nitro Composer): o SSEQPlayer (../ncsf-player); vira o mesmo registro do 2SF (canais do SPU do DS):
 //     42/43/44 escritas de 8/16/32 bits, 45 canal liga (+2 linhas: timer/parâmetros, loop/tamanho), 50 sample (+1 linha).
+//   PSF (PlayStation 1): o mesmo motor, com a OpenBIOS; registro igual ao do SPU mais abaixo.
 //   PSF2 (PlayStation 2): o Highly Experimental no modo PS2 (../psf2-player/rgpsx.c + ../rip-src/he); as escritas no SPU2
 //     viram o mesmo registro do PSF (PS1), com os registradores de voz no lugar dos do SPU: 30 escrita (a = registrador
 //     no formato do PS1 | núcleo << 12), 31 voz liga com o sample n (voz 0-23 no núcleo 0, 24-47 no núcleo 1),
@@ -196,9 +197,9 @@ extern void (*rg_psx_spu_cb)(const unsigned char* ram, unsigned a, unsigned shor
 struct S1Smp { int start, len; uint32_t hash; };
 static std::vector<S1Smp> S1S;
 static uint16_t S1R[256];
-static double S1T = 0;
+static double S1T = 0; static bool S1PSF = false;   // (no PSF, o relógio é o do emulador)
 static void spu1_log(const unsigned char* ram, unsigned a, unsigned short d) {
-  double t = S1T / 44100.0;
+  double t = (S1PSF ? rg_spu_samples : S1T) / 44100.0;
   lg(t, 30, (double)a, d);
   S1R[(a >> 1) & 255] = d;
   if ((a != 0x188 && a != 0x18A) || !d) return;
@@ -268,6 +269,24 @@ EMSCRIPTEN_KEEPALIVE int spurip_run(const uint8_t* d, int n, double seconds) {
     tick++;
   }
   rg_psx_spu_cb = 0;
+  return (int)(L.size() / 4);
+}
+// PSF (PlayStation 1): o Highly Experimental com a OpenBIOS (livre). Antes ficava no rg-rip.js, com a BIOS original.
+// Mesmo registro do SPU acima. psfrip_begin: 1 = pronto; as seções (executáveis já descomprimidos) na ordem do psflib.
+int psx_rg_secao(const uint8_t* b, int len); int psx_rg_recomecos(void); void psx_rg_mute(unsigned caladas);
+EMSCRIPTEN_KEEPALIVE int psfrip_begin() { psx_rg_mute(0); return psx_rg_begin() == 0; }
+EMSCRIPTEN_KEEPALIVE int psfrip_section(const uint8_t* b, int len) { return psx_rg_secao(b, len) == 0; }
+EMSCRIPTEN_KEEPALIVE int psfrip_run(double seconds) {
+  auto zera = [] { L.clear(); BLOB.clear(); S1S.clear(); memset(S1R, 0, sizeof S1R); rg_spu_samples = 0; };
+  zera(); if (psx_rg_start(44100)) return -1;
+  static int16_t buf[2 * 1024]; long alvo = (long)(seconds * 44100); int rec = psx_rg_recomecos();
+  S1PSF = true; rg_psx_spu_cb = spu1_log;
+  for (long feitos = 0; feitos < alvo; ) {
+    int r = psx_rg_render(buf, 1024);
+    if (psx_rg_recomecos() != rec) { rec = psx_rg_recomecos(); zera(); feitos = 0; continue; }   // parou com erro e recomeçou no modo amigável
+    if (r <= 0) break; feitos += r;
+  }
+  rg_psx_spu_cb = 0; S1PSF = false;
   return (int)(L.size() / 4);
 }
 // duração (ms) que o arquivo informa (formato novo); -1 no antigo
