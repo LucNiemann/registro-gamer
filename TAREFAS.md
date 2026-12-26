@@ -21,6 +21,13 @@ de novo e comparar), depois com músicas reais do acervo. Os testes ficam em `to
    Mais fracas: Fuze, Little Money Avenue e Boss Theme 1. (Acid Rain e Blue Electric em .dmf: aprovadas pelo Luciano, sem defeito.)
 
 ### Feito em 2026-12-26
+- [x] Online Archive (no lugar da pasta do Matt Montag): 15 acervos lidos direto do site de cada um, no programa (PC e Android).
+  `player/rg-online.js` lê as páginas; `programa/src-tauri/src/online.rs` baixa, guarda (até 2 GB) e abre 7z/zip/lha.
+  A Busca avançada procura em todos (Modland e HVSC pela lista completa; JoshW pela letra da primeira palavra).
+  Conferido só com páginas de exemplo: falta o usuário testar com os sites de verdade.
+- [ ] Online Archive no site: precisa do Worker (ponte) ou do servidor; por enquanto só o Chip Player Archive.
+- [ ] Do ZXTune, o que ainda falta aqui: vgmstream (som gravado dos jogos: PS2, GameCube, Wii, PC...), formatos do ZX Spectrum
+  (STC, STP, PSC, ASC, SQT, FTC, GTR, PT1, PT2, AYC, TurboSound, TFC/TFD), capas de disco, toque de celular.
 - [x] Volume de cada canal (0 a 200%) no player, além do mudo, em todos os formatos com canais separados, inclusive SSF e USF:
   site, celular e programa. Um controle embaixo de cada canal, com setinha própria (VOLUMES) para abrir e fechar, separada da de CANAIS; começa fechado; duplo clique volta a 100%; vai junto na exportação em WAV.
   Alterações nas bibliotecas: `tools/rg-motor/alteracoes/*-volumes.patch`; no Furnace: `rgf_gain` em `src/rgplayer.cpp`.

@@ -887,7 +887,7 @@ body.mini #rexp{display:none!important}
     // arquivos locais (abertos do aparelho): o player recebe os bytes junto com o pedido de tocar
     function isLocal(path){ return String(path||'').indexOf('local:')===0; }
     function rawUrl(path){
-      if(/^https?:\/\//.test(String(path||''))) return path;   // link direto (acervo do Matt Montag, no servidor do chiptune.app)
+      if(/^https?:\/\//.test(String(path||''))) return path;   // link direto (Online Archive)
       if(isLocal(path)) return 'https://rg-local.invalid/'+encodeURIComponent(window.rgLocalFiles?window.rgLocalFiles.sendName(path):String(path).split('/').pop());
       return RAW+path.split('/').map(encodeURIComponent).join('/');
     }
@@ -1653,7 +1653,7 @@ body.mini #rexp{display:none!important}
     s=Math.floor(s); var m=Math.floor(s/60); s=s%60;
     return m+':'+(s<10?'0':'')+s;
   }
-  function folderOf(path){ if(/^https?:\/\//.test(String(path||''))){ var up=String(path); if(/modarchive\.org/.test(up)) return 'The Mod Archive'; var us=up.split('#')[0].split('?')[0].split('/'); try{ return decodeURIComponent(us[us.length-2]||''); }catch(e){ return us[us.length-2]||''; } } if(String(path||'').indexOf('local:')===0){ var lg=window.rgLocalGame&&window.rgLocalGame[String(path).split('#')[0]]; if(lg) return lg; var lp=String(path).replace(/^local:\/?/,'').split('/'); return lp.length>1?lp[lp.length-2]:rgT('Arquivo local','Local file'); } var p=String(path||'').split('/'); return p.length>1?p[p.length-2]:'Chiptunes'; }
+  function folderOf(path){ if(/^https?:\/\//.test(String(path||''))){ var up=String(path); if(onEh(up)) return window.RGOnline?window.RGOnline.album(up):'Online Archive'; if(/modarchive\.org/.test(up)) return 'The Mod Archive'; var us=up.split('#')[0].split('?')[0].split('/'); try{ return decodeURIComponent(us[us.length-2]||''); }catch(e){ return us[us.length-2]||''; } } if(String(path||'').indexOf('local:')===0){ var lg=window.rgLocalGame&&window.rgLocalGame[String(path).split('#')[0]]; if(lg) return lg; var lp=String(path).replace(/^local:\/?/,'').split('/'); return lp.length>1?lp[lp.length-2]:rgT('Arquivo local','Local file'); } var p=String(path||'').split('/'); return p.length>1?p[p.length-2]:'Chiptunes'; }
 
   // \u2500\u2500 Arquivos locais: ficam s\u00f3 na mem\u00f3ria enquanto a p\u00e1gina estiver aberta \u2500\u2500
   var LOCAL_DIR={type:'dir',name:'\u0001local',path:'local:',local:true,children:[]};
@@ -1973,7 +1973,7 @@ body.mini #rexp{display:none!important}
   var expTC=g('rexp-tc'), expTD=g('rexp-td'), expFill=g('rexp-fill'), expThumb=g('rexp-thumb'), expBar=g('rexp-bar');
   var expPP=g('rexp-pp'), expLV=g('rexp-lv'), expLD=g('rexp-ld');
 
-  var RG_PLAYER_VERSAO=41;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
+  var RG_PLAYER_VERSAO=42;   // sobe a cada mudan\u00e7a do player (o navegador busca o player novo)
   var pb=RGPlayback({
     playerBase:PLAYER, rawBase:RAW, iframe:elIF, version:RG_PLAYER_VERSAO,
     silenceUrl:'https://lucniemann.github.io/registro-gamer/silence.mp3',
@@ -2018,12 +2018,29 @@ body.mini #rexp{display:none!important}
       .then(function(d){ indexRoot=rgPruneDup(d); indexRoot.push(MM_ROOT); elLoad.style.display='none'; cb(); })
       .catch(function(e){ elLoad.textContent=rgT('ERRO: ','ERROR: ')+e.message; });
   }
-  // \u2500\u2500 Matt Montag's Chip Player Archive (chiptune.app): o acervo fica no servidor dele e \u00e9 lido pasta por pasta
-  // quando voc\u00ea abre (nada \u00e9 copiado para o GitHub). M\u00fasica que j\u00e1 existe no nosso acervo (mesma pasta e mesmo
-  // nome) n\u00e3o aparece de novo: fica s\u00f3 a nossa. \u2500\u2500
-  var MM_API='https://chiptune.app/api/', MM_NAME="Matt Montag's Chip Player Archive";
-  var MM_ROOT={type:'dir',name:MM_NAME,path:'mm:',mm:true,mmRoot:true,mmPath:'',children:null};
-  var mmDup=null, mmSeq=0, mmPonte=false;
+  // \u2500\u2500 Online Archive: os acervos p\u00fablicos da internet numa pasta s\u00f3 (rg-online.js tem a lista deles e sabe ler cada um).
+  // Tudo \u00e9 lido do site original, pasta por pasta, quando voc\u00ea abre (nada \u00e9 copiado para o GitHub). No programa: todos;
+  // no site, por enquanto, s\u00f3 o do chiptune.app (Chip Player Archive, de Matt Montag), que passa pela ponte do Worker.
+  // M\u00fasica do chiptune.app que j\u00e1 existe no nosso acervo (mesma pasta e mesmo nome) n\u00e3o aparece de novo. \u2500\u2500
+  var MM_API='https://chiptune.app/api/', ON_NAME='Online Archive', MM_NAME='Chip Player Archive';
+  var MM_CHIP={type:'dir',name:MM_NAME,path:'mm:',mm:true,mmPath:'',children:null,onDesc:'chiptune.app, Matt Montag'};
+  var onPronto=null;
+  function online(){   // carrega o rg-online.js uma vez
+    if(!onPronto) onPronto=new Promise(function(ok,ruim){
+      if(window.RGOnline) return ok(window.RGOnline);
+      var sc=document.createElement('script'); sc.src=PLAYER+'rg-online.js?v=1'; sc.async=true;
+      sc.onload=function(){ if(window.RGOnline) ok(window.RGOnline); else ruim(new Error('rg-online.js')); }; sc.onerror=function(){ onPronto=null; ruim(new Error('rg-online.js')); };
+      (document.head||document.documentElement).appendChild(sc);
+    }).then(function(o){
+      var ult=0;
+      o.andamento=function(p){ var a=Date.now(); if(p.fim||a-ult<1500||!RGX) return; ult=a; RGX.toast(rgT('Baixando\u2026 ','Downloading\u2026 ')+Math.round(p.feito/1048576)+' / '+Math.round(p.total/1048576)+' MB',1600); };
+      return o;
+    });
+    return onPronto;
+  }
+  function onEh(p){ return String(p||'').indexOf('https://online.rg/')===0; }
+  var MM_ROOT={type:'dir',name:ON_NAME,path:'on:',mm:true,mmRoot:true,children:null,on:function(){ return online().then(function(o){ return o.pastas().concat([MM_CHIP]); }); }};
+  var mmDup=null, mmPonte=false, onPara=null, onEspera=0;
   // o servidor dele n\u00e3o responde a pedidos vindos de outro site (o blog): se o direto falhar, vai pela ponte do Worker rg-stats
   var MM_PONTE='https://rg-stats.luciano-333-games.workers.dev/mm?u=';
   function mmFetch(u){
@@ -2052,40 +2069,70 @@ body.mini #rexp{display:none!important}
   function mmLoad(node){
     if(node.children) return Promise.resolve(true);
     if(node._mmp) return node._mmp;
+    if(node.on){
+      node._mmp=online().then(function(o){ return o.abre(node); }).then(function(){ node._mmp=null; return true; },function(e){ node._mmp=null; alert(rgT('N\u00e3o consegui abrir \u201c','Could not open \u201c')+node.name+'\u201d.\n\n'+(e&&e.message||e)); return false; });
+      return node._mmp;
+    }
     node._mmp=mmFetch(MM_API+'browse?path='+encodeURIComponent(node.mmPath||'')).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(function(arr){ node.children=mmFiles(arr); node._mmp=null; return true; })
       .catch(function(e){ node._mmp=null; alert(rgT('N\u00e3o consegui abrir esta pasta do acervo do chiptune.app (','Could not open this chiptune.app archive folder (')+(e&&e.message||e)+').'); return false; });
     return node._mmp;
   }
-  // busca no acervo dele (vai junto com a Busca avan\u00e7ada, depois dos resultados do nosso)
+  // Busca avan\u00e7ada nos acervos online: vai junto com a do nosso e entra embaixo, um grupo por acervo, conforme respondem
+  function onGrupo(nome,itens,total){
+    itens=itens.filter(function(x){ return x.type==='dir'||AUDIO.test(x.name); });
+    if(!itens.length) return;
+    var musicas=itens.filter(function(x){ return x.type==='file'; }), MOSTRA=12;
+    [elList,g('rexp-list')].forEach(function(ul){
+      if(!ul) return;
+      var antes=ul.querySelector('.rs-status');
+      function poe(li){ ul.insertBefore(li,antes&&antes.parentNode===ul?antes:null); return li; }
+      var hd=document.createElement('li'); hd.style.cursor='default'; hd.style.color='#2a8a2a'; hd.style.fontSize='11px'; hd.style.marginTop='4px';
+      hd.innerHTML='<span class="ic">&#127760;</span><span class="nm">'+esc(nome)+' ('+(total>itens.length?itens.length+rgT(' de ',' of ')+total:itens.length)+')</span>'; hd.title=ON_NAME;
+      poe(hd);
+      function linha(f){
+        var li=document.createElement('li'), d=f.type==='dir', onde=[f.onde,f.tam||f.info].filter(Boolean).join(' \u00b7 ');
+        li.innerHTML='<span class="ic">'+(d?'\u25b8':'\u266a')+'</span><span class="nm"><span>'+esc(d?f.name:stripExt(f.name))+'</span><span class="rsearch-path">'+esc(nome+(onde?' / '+onde:''))+'</span></span>';
+        li.title=f.name;
+        if(d) li.addEventListener('click',function(){ var nm=li.querySelector('.nm span'); nm.textContent=f.name+' \u2026'; mmLoad(f).then(function(ok){ nm.textContent=f.name; if(!ok) return; clearSearchInputs(); onPararBusca(); pathStack=[MM_ROOT,f]; updateCrumb(); load(); }); });
+        else { li.dataset.key=f.path; addActions(li,{name:f.name,path:f.path,durMs:f.durMs||0}); li.addEventListener('click',function(){ playFrom(musicas,f.path); }); }
+        return li;
+      }
+      itens.slice(0,MOSTRA).forEach(function(f){ poe(linha(f)); });
+      if(itens.length>MOSTRA){
+        var m=document.createElement('li'); m.style.opacity='.7'; m.innerHTML='<span class="ic">+</span><span class="nm">'+rgT('mostrar mais ','show ')+(itens.length-MOSTRA)+rgT('',' more')+'</span>';
+        m.addEventListener('click',function(){ itens.slice(MOSTRA).forEach(function(f){ ul.insertBefore(linha(f),m); }); ul.removeChild(m); highlight(); });
+        poe(m);
+      }
+      ul.style.display='block';
+    });
+    elEmpty.style.display='none';
+    highlight();
+  }
+  function onPararBusca(){ clearTimeout(onEspera); if(onPara) onPara(); onPara=null; }
+  function onStatus(t){
+    [elList,g('rexp-list')].forEach(function(ul){ if(!ul) return; var li=ul.querySelector('.rs-status'); if(!t){ if(li) ul.removeChild(li); return; }
+      if(!li){ li=document.createElement('li'); li.className='rs-status'; li.style.cursor='default'; li.style.opacity='.6'; li.style.fontSize='11px'; } li.textContent=t; ul.appendChild(li); ul.style.display='block'; });
+  }
   function mmSearch(q){
-    var my=++mmSeq;
-    if(q.length<2||LOJA) return;
-    mmFetch(MM_API+'search?query='+encodeURIComponent(q)+'&limit=200').then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }).then(function(d){
-      if(my!==mmSeq||searchQuery()!==q) return;
-      var files=((d&&d.items)||[]).filter(function(x){ return x.href&&AUDIO.test(mmBase(x.file))&&!mmIsDup(x.file); })
-        .map(function(x){ return {type:'file',name:mmBase(x.file),path:x.href,mm:true,mmPath:x.file}; });
-      if(!files.length) return;
-      [elList,g('rexp-list')].forEach(function(ul){
-        if(!ul) return;
-        var hd=document.createElement('li'); hd.style.cursor='default'; hd.style.color='#2a8a2a'; hd.style.fontSize='11px'; hd.style.marginTop='4px';
-        hd.innerHTML='<span class="ic">&#9662;</span><span class="nm">'+esc(MM_NAME)+' ('+files.length+')</span>'; hd.title=rgT('Tocado direto do servidor do chiptune.app','Played straight from the chiptune.app server');
-        ul.appendChild(hd);
-        files.forEach(function(f){
-          var dir=String(f.mmPath).split('/').slice(0,-1).join(' / ');
-          var li=document.createElement('li');
-          li.innerHTML='<span class="ic">\u266a</span><span class="nm"><span>'+esc(stripExt(f.name))+'</span><span class="rsearch-path">'+esc(MM_NAME+(dir?' / '+dir:''))+'</span></span>';
-          li.dataset.key=f.path; li.title=f.mmPath; addActions(li,{name:f.name,path:f.path});
-          li.addEventListener('click',function(){ playFrom(files,f.path); });
-          ul.appendChild(li);
-        });
-        ul.style.display='block';
-      });
-      elEmpty.style.display='none';
-      highlight();
-    }).catch(function(){});
+    onPararBusca();
+    if(q.length<3||LOJA) return;
+    onStatus(rgT('Procurando no Online Archive\u2026','Searching the Online Archive\u2026'));
+    // espera a pessoa terminar de escrever: s\u00e3o v\u00e1rios sites de uma vez
+    onEspera=setTimeout(function(){
+      var vivo=true, falta=2, ruins=[], para=null; onPara=function(){ vivo=false; if(para) para(); };
+      function ok(){ return vivo&&searchQuery()===q; }
+      function fim(l){ ruins=ruins.concat(l||[]); if(--falta||!ok()) return; onStatus(ruins.length?rgT('N\u00e3o responderam agora: ','Not answering now: ')+ruins.join(', '):''); }
+      online().then(function(o){ if(ok()) para=o.busca(q,function(n,l,t){ if(ok()) onGrupo(n,l,t); },fim); },function(){ fim([]); });
+      mmFetch(MM_API+'search?query='+encodeURIComponent(q)+'&limit=200').then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }).then(function(d){
+        var l=((d&&d.items)||[]).filter(function(x){ return x.href&&AUDIO.test(mmBase(x.file))&&!mmIsDup(x.file); })
+          .map(function(x){ return {type:'file',name:mmBase(x.file),path:x.href,mm:true,onde:String(x.file).split('/').slice(0,-1).join(' / ')}; });
+        if(ok()) onGrupo(MM_NAME,l,l.length); fim();
+      }).catch(function(){ fim([MM_NAME]); });
+    },800);
   }
   function currentNodes(){
+    var ult=pathStack[pathStack.length-1]; if(ult&&ult.mm) return ult.children||[];   // Online Archive
     var node=indexRoot||[];
     for(var i=0;i<pathStack.length;i++){
       var f=null; for(var j=0;j<node.length;j++){ if(node[j].type==='dir'&&node[j].name===pathStack[i].name){ f=node[j]; break; } }
@@ -2275,7 +2322,7 @@ body.mini #rexp{display:none!important}
   function entriesOf(f){
     if(expanded[f.path]) return expanded[f.path];
     var s=subs.of(f); if(s) return s;
-    return [{name:f.name,path:f.path}];
+    return [{name:f.name,path:f.path,durMs:f.durMs||0}];
   }
   function playEntries(files){
     var out=[]; files.forEach(function(f){ entriesOf(f).forEach(function(e){ out.push(e); }); });
@@ -2350,9 +2397,10 @@ body.mini #rexp{display:none!important}
           localActs(it).forEach(function(x){ var b=document.createElement('button'); b.innerHTML=x[0]; b.title=x[1]; b.addEventListener('click',function(e){ e.stopPropagation(); x[2](); }); bx.appendChild(b); });
           li.appendChild(bx);
         }
-        if(it.mmRoot){ li.querySelector('.ic').innerHTML='&#127760;'; li.title=rgT('Acervo do chiptune.app (Matt Montag), tocado direto do servidor dele','chiptune.app archive (Matt Montag), played straight from his server'); }
+        if(it.mmRoot){ li.querySelector('.ic').innerHTML='&#127760;'; li.title=rgT('Acervos p\u00fablicos da internet, tocados direto do site de cada um','Public archives on the internet, played straight from each site'); }
+        if(it.mm&&(it.onDesc||it.tam||it.info)){ var inf=document.createElement('span'); inf.className='rsearch-path'; inf.textContent=it.onDesc||it.tam||it.info; li.querySelector('.nm').appendChild(inf); li.title=nodeName(it)+' \u2014 '+inf.textContent; }
         li.addEventListener('click',function(){
-          if(it.mm&&!it.children){ var nmEl=li.querySelector('.nm'); nmEl.textContent=nodeName(it)+' \u2026'; mmLoad(it).then(function(ok){ nmEl.textContent=nodeName(it); if(ok){ pathStack.push(it); updateCrumb(); load(); } }); return; }
+          if(it.mm&&!it.children){ var nmEl=li.querySelector('.nm').firstChild; nmEl.nodeValue=nodeName(it)+' \u2026'; mmLoad(it).then(function(ok){ nmEl.nodeValue=nodeName(it); if(ok){ pathStack.push(it); updateCrumb(); load(); } }); return; }
           if(it.ldir&&!it.scanned){ abrirPastaGuardada(it).then(function(ok){ if(ok){ pathStack.push(it); updateCrumb(); load(); } }); return; }
           pathStack.push(it); updateCrumb(); load();
         });
@@ -2391,6 +2439,7 @@ body.mini #rexp{display:none!important}
   }
   function load(){
     if(mode!=='folders') return;
+    if(!searchQuery()) onPararBusca();
     if(LOJA&&!pathStack.length){ pathStack=[LOCAL_DIR]; updateCrumb(); }
     elList.style.display='none'; elEmpty.style.display='none';
     loadIndex(render);
@@ -2398,7 +2447,8 @@ body.mini #rexp{display:none!important}
   function render(){
     if(mode!=='folders') return;
     var inLocal=pathStack.length===1&&pathStack[0]===LOCAL_DIR;
-    folderItems=inLocal?currentNodes().slice():sortNodes(currentNodes()); // arquivos locais: na ordem que voc\u00ea deixou
+    var noOnline=pathStack.length&&pathStack[pathStack.length-1].mm&&!/^mm:/.test(pathStack[pathStack.length-1].path);
+    folderItems=inLocal||noOnline?currentNodes().slice():sortNodes(currentNodes()); // arquivos locais: na ordem que voc\u00ea deixou
     if(!inLocal&&pathStack[0]===LOCAL_DIR){ var aqui=pathStack[pathStack.length-1]; lerFaixas(currentNodes(),function(){ if(mode==='folders'&&pathStack[pathStack.length-1]===aqui&&!searchQuery()) render(); }); }
     folM.reset();
     var n=fillList(elList,folderItems,pathStack.length===0);
@@ -2588,7 +2638,7 @@ body.mini #rexp{display:none!important}
   function normBusca(t){ t=String(t||'').toLowerCase(); try{ t=t.normalize('NFD').replace(/[\u0300-\u036f]/g,''); }catch(e){} return t.replace(/[_\-.()\[\]]+/g,' '); }
   function searchAll(node,toks,res,chain){
     (node||[]).forEach(function(it){
-      if(it.mm) return;   // acervo do Matt Montag: a busca vai no servidor dele (mmSearch)
+      if(it.mm) return;   // Online Archive: a busca vai em cada acervo (mmSearch)
       var isDir=it.type==='dir';
       if(!isDir&&!AUDIO.test(it.name)) return;
       var nome=normBusca(isDir?nodeName(it):stripExt(it.name));
@@ -2636,6 +2686,14 @@ body.mini #rexp{display:none!important}
       });
       ul.appendChild(li);
     });
+    // mostra 25 e o resto no "mostrar mais": embaixo entram os resultados do Online Archive
+    var sobra=[].slice.call(ul.children,25);
+    if(sobra.length>5&&!LOJA){
+      sobra.forEach(function(x){ x.style.display='none'; });
+      var vm=document.createElement('li'); vm.style.opacity='.7'; vm.innerHTML='<span class="ic">+</span><span class="nm">'+rgT('mostrar mais ','show ')+sobra.length+rgT('',' more')+'</span>';
+      vm.addEventListener('click',function(){ sobra.forEach(function(x){ x.style.display=''; }); ul.removeChild(vm); });
+      ul.appendChild(vm);
+    }
     if(res.length>100){ var mais=document.createElement('li'); mais.style.cursor='default'; mais.style.opacity='.6'; mais.textContent=rgT('\u2026 e mais ','\u2026 and ')+(res.length-100)+rgT(' resultados: digite mais palavras para filtrar',' more results: type more words to narrow down'); ul.appendChild(mais); }
     ul.style.display='block';
   }
@@ -3662,6 +3720,8 @@ body.mini #rexp{display:none!important}
         x.push({t:rgT('\u2328 Atalhos globais\u2026','\u2328 Global shortcuts\u2026'),f:function(){ atgJanela(document.querySelector('.rmais-btn')); }});
         x.push({t:rgT('\u2b73 Procurar atualiza\u00e7\u00e3o','\u2b73 Check for updates'),f:function(){ RGX.toast(rgT('Procurando atualiza\u00e7\u00e3o\u2026','Checking for updates\u2026')); inv('atualizar'); }});
       }
+      if(PROG&&!LOJA) x.push({t:rgT('\ud83c\udf10 Limpar o que o Online Archive guardou','\ud83c\udf10 Clear the Online Archive cache'),f:function(){
+        online().then(function(o){ return o.guardado(false).then(function(a){ return o.guardado(true).then(function(){ RGX.toast(rgT('Liberados ','Freed ')+Math.round(a/1048576)+' MB'); }); }); }).catch(function(){}); }});
       if(LOJA){   // exigidos na Play Store: pol\u00edtica de privacidade e os cr\u00e9ditos das bibliotecas dentro do programa
         x.push({t:rgT('\ud83d\udd12 Privacidade','\ud83d\udd12 Privacy'),f:function(){ lojaPagina('privacidade.html'); }});
         x.push({t:rgT('\u00a9 Cr\u00e9ditos e c\u00f3digo-fonte','\u00a9 Credits and source code'),f:function(){ lojaPagina('creditos.html'); }});

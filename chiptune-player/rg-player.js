@@ -117,7 +117,12 @@
     var MM_HOSTS = /^https:\/\/(chiptune\.app|gifx\.co|api\.modarchive\.org|modland\.com|ftp\.modland\.com)\//;
     var MM_PONTE = 'https://rg-stats.luciano-333-games.workers.dev/mm?u=';
     var mmPonte = false;
+    // Online Archive (rg-online.js): no programa, quem busca a música (e as bibliotecas dela) é o próprio programa (online.rs)
+    var ON = 'https://online.rg/', tauri = null;
+    try { for (var w = window; ; w = w.parent) { if (w.__TAURI__ && w.__TAURI__.core) { tauri = w.__TAURI__; break; } if (w === w.parent) break; } } catch (e) {}
     if (of) window.fetch = function (input, init) {
+      if (tauri && typeof input === 'string' && input.indexOf(ON) === 0)
+        return tauri.core.invoke('online_ler', { u: input }).then(function (b) { return new Response(b); }, function (e) { throw new Error(String(e && e.message || e)); });
       if (typeof input === 'string' && input.indexOf(LOCAL) === 0) input = localUrl(input);
       else if (input && input.url && input.url.indexOf(LOCAL) === 0) input = localUrl(input.url);
       if (typeof input === 'string' && MM_HOSTS.test(input)) {

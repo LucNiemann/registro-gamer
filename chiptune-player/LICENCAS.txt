@@ -135,3 +135,10 @@ Formatos que o Tracker exporta, no motor rgx (site, programa e importação do T
 
 yamaha-smaf-player — tocador de SMAF (.mmf, os toques de celular dos chips Yamaha MA): Licença Apache 2.0 (texto em
   programa/motor/fontes/rgx/smaf/LICENSE). Alteração do Registro Gamer: bases de tempo 10h-13h valem 10, 20, 40 e 50 ms.
+
+Online Archive (rg-online.js e, no programa, online.rs)
+  A ideia de juntar os acervos públicos num player e os endereços das listas de cada um vêm do ZXTune, de Vitamin/CAIG
+  (https://zxtune.bitbucket.io). O código daqui foi escrito do zero. As músicas ficam no site de cada acervo: VGMRips, Modland,
+  HVSC, JoshW, ASMA, Amiga Music Preservation, The Mod Archive, ZX Art, ZXTunes, Aygor, Aminet, scene.org, KHInsider,
+  OverClocked ReMix e chiptune.app (Matt Montag).
+  Bibliotecas do programa: ureq, rustls, zip, flate2 e memchr (MIT ou Apache 2), sevenz-rust2 (Apache 2), delharc (MIT ou Apache 2).
