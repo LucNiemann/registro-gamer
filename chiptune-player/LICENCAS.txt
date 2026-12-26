@@ -139,6 +139,8 @@ yamaha-smaf-player — tocador de SMAF (.mmf, os toques de celular dos chips Yam
 Online Archive (rg-online.js e, no programa, online.rs)
   A ideia de juntar os acervos públicos num player e os endereços das listas de cada um vêm do ZXTune, de Vitamin/CAIG
   (https://zxtune.bitbucket.io). O código daqui foi escrito do zero. As músicas ficam no site de cada acervo: VGMRips, Modland,
-  HVSC, JoshW, ASMA, Amiga Music Preservation, The Mod Archive, ZX Art, ZXTunes, Aygor, Aminet, scene.org, KHInsider,
-  OverClocked ReMix e chiptune.app (Matt Montag).
+  HVSC, JoshW, ASMA, Amiga Music Preservation, The Mod Archive, ZX Art, ZXTunes, Aygor, Aminet, scene.org, KHInsider
+  e OverClocked ReMix.
+  No site, os pacotes são abertos com o LZMA SDK, de Igor Pavlov (domínio público), e o lhasa, de Simon Howard (ISC):
+  rg-pacote.wasm, código em tools/pacote.
   Bibliotecas do programa: ureq, rustls, zip, flate2 e memchr (MIT ou Apache 2), sevenz-rust2 (Apache 2), delharc (MIT ou Apache 2).

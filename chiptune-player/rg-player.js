@@ -112,28 +112,15 @@
   }
   (function () {
     var of = window.fetch;
-    // Acervo do chiptune.app (Matt Montag): os servidores dele não respondem a pedidos de outros sites,
-    // então, se o pedido direto falhar, o arquivo vem pela ponte do Worker rg-stats (rota /mm)
-    var MM_HOSTS = /^https:\/\/(chiptune\.app|gifx\.co|api\.modarchive\.org|modland\.com|ftp\.modland\.com)\//;
-    var MM_PONTE = 'https://rg-stats.luciano-333-games.workers.dev/mm?u=';
-    var mmPonte = false;
-    // Online Archive (rg-online.js): no programa, quem busca a música (e as bibliotecas dela) é o próprio programa (online.rs)
-    var ON = 'https://online.rg/', tauri = null;
-    try { for (var w = window; ; w = w.parent) { if (w.__TAURI__ && w.__TAURI__.core) { tauri = w.__TAURI__; break; } if (w === w.parent) break; } } catch (e) {}
+    // Online Archive (rg-online.js): quem busca a música (e as bibliotecas dela) é o programa (online.rs) ou, no site, a ponte
+    var ON = 'https://online.rg/', online = null;
     if (of) window.fetch = function (input, init) {
-      if (tauri && typeof input === 'string' && input.indexOf(ON) === 0)
-        return tauri.core.invoke('online_ler', { u: input }).then(function (b) { return new Response(b); }, function (e) { throw new Error(String(e && e.message || e)); });
+      if (typeof input === 'string' && input.indexOf(ON) === 0) {
+        if (!online) online = window.RGOnline ? Promise.resolve() : loadScript(BASE + 'rg-online.js?v=2');
+        return online.then(function () { return window.RGOnline.ler(input); }).then(function (b) { return new Response(b); }, function (e) { online = null; throw new Error(String(e && e.message || e)); });
+      }
       if (typeof input === 'string' && input.indexOf(LOCAL) === 0) input = localUrl(input);
       else if (input && input.url && input.url.indexOf(LOCAL) === 0) input = localUrl(input.url);
-      if (typeof input === 'string' && MM_HOSTS.test(input)) {
-        var self_ = this, alvo = input.split('#')[0];
-        var ponte = function () { return of.call(self_, MM_PONTE + encodeURIComponent(alvo), init); };
-        if (mmPonte) return ponte();
-        return of.call(this, input, init).catch(function (e) {
-          if (init && init.signal && init.signal.aborted) throw e;
-          mmPonte = true; return ponte();
-        });
-      }
       return of.call(this, input, init);
     };
     var oo = XMLHttpRequest.prototype.open;
@@ -159,7 +146,7 @@
     });
   }
   function fileName(url) {
-    // link com o nome do arquivo depois do # (The Mod Archive, no acervo do chiptune.app: downloads.php?moduleid=…#nome.mod)
+    // link com o nome do arquivo depois do # (The Mod Archive: downloads.php?moduleid=…#nome.mod)
     var hs = String(url).split('#')[1];
     if (hs && /\.[a-z0-9]{1,6}$/i.test(hs)) { try { return decodeURIComponent(hs); } catch (e) { return hs; } }
     var n = String(url).split('?')[0].split('/').pop();

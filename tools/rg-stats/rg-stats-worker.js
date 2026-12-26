@@ -14,7 +14,7 @@
 // separados (coluna robo), e o painel mostra "Pessoas" por padrão.
 // Visitas com mais de 400 dias são apagadas sozinhas.
 //
-// Também serve de ponte (rota /mm) para o acervo do chiptune.app no Chiptune Player (veja ponteMM lá embaixo).
+// Também serve de ponte (rota /on) para o Online Archive do Chiptune Player no site (veja ponteOnline lá embaixo).
 
 const ORIGENS = [/^https:\/\/[a-z0-9-]+\.blogspot\.com$/, /^https:\/\/[a-z0-9-]+\.blogspot\.com\.br$/, /^https:\/\/lucniemann\.github\.io$/, /^https:\/\/niemann333\.github\.io$/];
 const ROBO = /bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|monitor|curl|wget|python|httpclient|facebookexternalhit|embedly|whatsapp|telegram/i;
@@ -110,8 +110,8 @@ export default {
     const url = new URL(req.url);
     const h = cors(req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...h, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' } });
-    // ---------- ponte para o acervo do chiptune.app (Matt Montag's Chip Player Archive) ----------
-    if (url.pathname === '/mm') return ponteMM(req, url, h);
+    // ---------- ponte do Online Archive ----------
+    if (url.pathname === '/on') return ponteOnline(req, url, h);
     if (!env.DB) return new Response('Falta vincular o banco D1 com o nome DB.', { status: 500 });
     await init(env);
 
@@ -192,41 +192,47 @@ export default {
   }
 };
 
-// ---------- ponte para o acervo do chiptune.app ----------
-// O servidor do chiptune.app não responde a pedidos vindos de outros sites (o blog), mas responde ao Worker.
-// Só repassa leitura (GET) da lista de pastas e da busca do chiptune.app e dos arquivos de música nos servidores
-// que o acervo dele usa, e só para o blog e o GitHub Pages do Registro Gamer. Nada é gravado aqui.
-const MM_HOSTS = /^(chiptune\.app|gifx\.co|api\.modarchive\.org|modland\.com|ftp\.modland\.com)$/;
-async function ponteMM(req, url, h) {
-  if (req.method !== 'GET') return new Response('', { status: 405, headers: h });
-  // ?diag=1: abre numa aba e mostra o que o servidor do chiptune.app respondeu (só o começo; para achar problemas)
-  const diag = url.searchParams.get('diag') === '1';
-  if (!diag && !h['Access-Control-Allow-Origin']) return new Response('', { status: 403 });
-  let alvo;
-  try { alvo = new URL(url.searchParams.get('u') || ''); } catch (e) { return new Response('', { status: 400, headers: h }); }
-  if (alvo.protocol !== 'https:' || !MM_HOSTS.test(alvo.hostname)) return new Response('', { status: 403, headers: h });
-  if (alvo.hostname === 'chiptune.app' && !/^\/api\/(browse|search)$/.test(alvo.pathname)) return new Response('', { status: 403, headers: h });
-  const api = alvo.hostname === 'chiptune.app';
-  // o servidor dele (também atrás da Cloudflare) recusa pedidos que não parecem de navegador
-  const cab = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    'Accept': api ? 'application/json, text/plain, */*' : '*/*',
-    'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
-    'Referer': 'https://chiptune.app/browse',
-  };
-  if (api) cab['Origin'] = 'https://chiptune.app';
-  let r;
-  try { r = await fetch(alvo.href, { headers: cab, cf: { cacheEverything: true, cacheTtl: api ? 3600 : 86400 } }); }
-  catch (e) { return new Response(diag ? 'falhou: ' + e : '', { status: 502, headers: h }); }
-  if (diag) {
-    const t = await r.text();
-    const ver = ['server', 'content-type', 'cf-ray', 'cf-mitigated', 'cf-cache-status', 'access-control-allow-origin'].map(k => k + ': ' + (r.headers.get(k) || '-')).join('\n');
-    return new Response('status: ' + r.status + '\n' + ver + '\n\n' + t.slice(0, 600), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+// ---------- ponte do Online Archive ----------
+// O navegador não deixa o blog ler outros sites; o Worker busca no site original do acervo e repassa. Só leitura (GET), só
+// destes sites e só para o blog e o GitHub Pages do Registro Gamer. Nada é gravado aqui; a Cloudflare guarda por um tempo o
+// que já veio, para não pedir de novo aos acervos. O pedido diz quem somos (User-Agent): se um site recusar, está recusado.
+// Teste numa aba: https://rg-stats.<sua-conta>.workers.dev/on?diag=1 mostra quais acervos respondem.
+const ON_SITES = ['modland.com', 'vgmrips.net', 'hvsc.de', 'hvsc.brona.dk', 'asma.atari.org', 'joshw.info', 'amp.dascene.net', 'modarchive.org', 'aminet.net',
+  'scene.org', 'zxart.ee', 'zxtunes.com', 'abrimaal.pro-e.pl', 'khinsider.com', 'vgmsite.com', 'vgmtreasurechest.com', 'ocremix.org', 'ocrmirror.org'];
+const ON_MAX = 150 * 1048576;
+const ON_QUEM = 'ChiptunePlayer-Web/1.0 (+https://github.com/LucNiemann/chiptune-player)';
+const onPode = u => /^https?:$/.test(u.protocol) && !u.port && !u.username && ON_SITES.some(s => u.hostname === s || u.hostname.endsWith('.' + s));
+async function onBusca(alvo) {
+  for (let i = 0; i < 6; i++) {
+    if (!onPode(alvo)) return { erro: 403, txt: alvo.hostname + ': site fora da lista' };
+    // música e pacote não mudam (7 dias); listagem de pasta e busca, 1 dia
+    const ttl = /\.[a-z0-9]{2,5}$/i.test(alvo.pathname) && !/\.(php|html?)$/i.test(alvo.pathname) ? 604800 : 86400;
+    let r;
+    try { r = await fetch(alvo.href, { redirect: 'manual', headers: { 'User-Agent': ON_QUEM, 'Accept': '*/*' }, cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '300-599': 0 } } }); }
+    catch (e) { return { erro: 502, txt: alvo.hostname + ' não respondeu' }; }
+    if (r.status >= 300 && r.status < 400 && r.headers.get('Location')) { alvo = new URL(r.headers.get('Location'), alvo); continue; }
+    if (!r.ok) return { erro: 502, txt: alvo.hostname + ' recusou (HTTP ' + r.status + ')' };
+    if (Number(r.headers.get('Content-Length')) > ON_MAX) return { erro: 413, txt: 'arquivo grande demais para o site; no programa abre' };
+    return { r, ttl };
   }
-  const out = new Headers(h);
-  out.set('Content-Type', r.headers.get('Content-Type') || 'application/octet-stream');
-  out.set('Cache-Control', r.ok ? (api ? 'public, max-age=3600' : 'public, max-age=86400') : 'no-store');
-  return new Response(r.body, { status: r.status, headers: out });
+  return { erro: 502, txt: 'desvios demais' };
+}
+async function ponteOnline(req, url, h) {
+  if (req.method !== 'GET') return new Response('', { status: 405, headers: h });
+  if (url.searchParams.get('diag') === '1') {
+    const T = ['https://vgmrips.net/packs/latest', 'https://modland.com/allmods.zip', 'https://hvsc.brona.dk/HVSC/C64Music/', 'https://nsf.joshw.info/', 'https://asma.atari.org/asma/', 'https://amp.dascene.net/newresult.php?request=list&search=a&position=0',
+      'https://modarchive.org/index.php?request=view_chart&query=tophits', 'https://zxart.ee/zxtune/language:eng/action:topTunes/limit:3', 'https://zxtunes.com/xml.php?scope=authors&fields=nickname,name,tracks,photo', 'http://abrimaal.pro-e.pl/ayon/',
+      'https://aminet.net/tree?path=mods', 'https://archive.scene.org/pub/music/', 'https://downloads.khinsider.com/console-list', 'https://ocremix.org/systems'];
+    const l = await Promise.all(T.map(async t => { const x = await onBusca(new URL(t)); if (x.r) x.r.body && x.r.body.cancel(); return (x.r ? 'OK      ' : 'FALHOU  ') + new URL(t).hostname + (x.r ? '' : '  -> ' + x.txt); }));
+    return new Response('Online Archive: quem responde ao Worker\n\n' + l.join('\n') + '\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  if (!h['Access-Control-Allow-Origin']) return new Response('', { status: 403 });
+  let alvo;
+  try { alvo = new URL(url.searchParams.get('u') || ''); } catch (e) { return new Response('endereço inválido', { status: 400, headers: h }); }
+  const x = await onBusca(alvo);
+  if (!x.r) return new Response(x.txt, { status: x.erro, headers: { ...h, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  // sempre como arquivo: uma página de fora nunca abre com o endereço do Worker
+  return new Response(x.r.body, { headers: { ...h, 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=' + x.ttl } });
 }
 
 // ---------- números para o painel ----------

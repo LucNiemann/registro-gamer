@@ -5,7 +5,8 @@
 
    Cada acervo é lido direto do site original, uma pasta por vez, quando a pessoa abre (ou quando ela busca). As músicas ficam
    nos sites deles; o programa guarda no aparelho o que já tocou para não baixar de novo. Quem baixa e abre os pacotes é o
-   programa (online.rs). No site, o navegador não deixa ler outros sites: lá só aparece o que passa pela ponte (chiptune.app).
+   programa (online.rs). No site, o navegador não deixa ler outros sites: tudo passa pela ponte do Cloudflare (Worker rg-stats,
+   rota /on) e os pacotes são abertos aqui mesmo (rg-pacote.wasm).
    A ideia de reunir estes acervos e os endereços das listas de cada um vêm do ZXTune, de Vitamin/CAIG (zxtune.bitbucket.io). */
 (function () {
   'use strict';
@@ -15,22 +16,124 @@
   var O = window.RGOnline = { nativo: !!T, nome: 'Online Archive' }, BASE = 'https://online.rg/';
   function pt() { try { return !(window.rgI18n && window.rgI18n.lang && window.rgI18n.lang() === 'en'); } catch (e) { return true; } }
   function tr(a, b) { return typeof window.rgT === 'function' ? window.rgT(a, b) : pt() ? a : b; }
-  function inv(c, a) { return T.core.invoke(c, a || {}); }
+  function inv(c, a) { return T ? T.core.invoke(c, a || {}) : W[c](a || {}); }
   var E = encodeURIComponent;
 
-  // músicas do acervo (https://online.rg/...): qualquer fetch desta janela passa pelo programa
-  var of = window.fetch;
-  if (T && of) window.fetch = function (i, o) {
+  // ── no site: a ponte do Cloudflare no lugar do online.rs do programa ──
+  var PONTE = 'https://rg-stats.luciano-333-games.workers.dev/on?u=', AQUI = (document.currentScript && document.currentScript.src || '').replace(/[^/]*$/, ''), WEB_MAX = 150 * 1048576;
+  var of = window.fetch, listas = {}, pacs = [], motor = null;
+  function pega(url) {
+    return of.call(window, PONTE + E(url)).catch(function () { throw new Error(tr('A ponte do Cloudflare (Worker rg-stats) não respondeu, ou ainda está na versão antiga.', 'The Cloudflare bridge (Worker rg-stats) did not answer, or is still the old version.')); }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t.slice(0, 200) || 'HTTP ' + r.status); });
+      return r;
+    });
+  }
+  function bytes(url) { return pega(url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); }); }
+  function desfaz(b, tipo) { return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream(tipo))).arrayBuffer().then(function (a) { return new Uint8Array(a); }); }
+  function texto8(b) { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); } }
+  function limpo(n) { return n.replace(/\\/g, '/').split('/').filter(function (x) { return x && x !== '.' && x !== '..'; }).join('/'); }
+  // zip: lê o índice do fim e abre cada arquivo; [[nome, bytes]]
+  function abreZip(b) {
+    var v = new DataView(b.buffer, b.byteOffset, b.byteLength), i = b.length - 22, o = [];
+    while (i >= 0 && v.getUint32(i, true) !== 0x06054b50) i--;
+    if (i < 0) return Promise.reject(new Error('zip'));
+    var n = v.getUint16(i + 10, true), p = v.getUint32(i + 16, true), fila = Promise.resolve();
+    for (var k = 0; k < n && p + 46 <= b.length && v.getUint32(p, true) === 0x02014b50; k++) (function () {
+      var met = v.getUint16(p + 10, true), c = v.getUint32(p + 20, true), nn = v.getUint16(p + 28, true), nome = texto8(b.subarray(p + 46, p + 46 + nn)), l = v.getUint32(p + 42, true);
+      p += 46 + nn + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+      if (/\/$/.test(nome) || (met !== 0 && met !== 8)) return;
+      var d = l + 30 + v.getUint16(l + 26, true) + v.getUint16(l + 28, true), q = b.subarray(d, d + c);
+      fila = fila.then(function () { return met ? desfaz(q, 'deflate-raw') : q; }).then(function (x) { o.push([limpo(nome), x]); });
+    })();
+    return fila.then(function () { return o; });
+  }
+  // 7z e lha: rg-pacote.wasm
+  function abre7z(b) {
+    if (!motor) motor = new Promise(function (ok, ruim) {
+      var s = document.createElement('script'); s.src = AQUI + 'rg-pacote.js?v=1'; s.onerror = function () { motor = null; ruim(new Error('rg-pacote.js')); };
+      s.onload = function () { window.RGPacote({ locateFile: function (f) { return AQUI + f + '?v=1'; } }).then(ok, ruim); }; document.head.appendChild(s);
+    });
+    return motor.then(function (M) {
+      var p = M._malloc(b.length); if (!p) throw new Error(tr('pacote grande demais', 'archive too large')); M.HEAPU8.set(b, p);
+      var n = M._pac_abre(p, b.length), o = [], soma = 0; if (n < 0) throw new Error(tr('não consegui abrir o pacote', 'could not open the archive'));
+      try {
+        for (var i = 0; i < n; i++) {
+          if (M._pac_pasta(i)) continue;
+          var t = M._pac_tam(i), nm = limpo(M.UTF8ToString(M._pac_nome(i))); soma += t; if (soma > 3 * WEB_MAX) break;
+          var q = t ? M._pac_le(i) : 1; if (!q) throw new Error(tr('pacote com defeito', 'damaged archive')); o.push([nm, t ? M.HEAPU8.slice(q, q + t) : new Uint8Array(0)]);
+        }
+      } finally { M._pac_fecha(); }
+      return o;
+    });
+  }
+  // os últimos pacotes abertos ficam na memória da página
+  function abrePac(url) {
+    for (var i = 0; i < pacs.length; i++) if (pacs[i].url === url) return pacs[i].p;
+    var x = { url: url, p: bytes(url).then(function (b) { return b[0] === 0x50 && b[1] === 0x4B ? abreZip(b) : abre7z(b); }) };
+    x.p.catch(function () { pacs = pacs.filter(function (y) { return y !== x; }); });
+    pacs.unshift(x); pacs.length = Math.min(pacs.length, 3); return x.p;
+  }
+  // listas completas: Modland (allmods.zip) e HVSC (Songlengths.md5) → [[caminho, bytes, ms, caminho para a busca]]
+  function lista(id) {
+    if (!listas[id]) {
+      listas[id] = (id === 'modland' ? bytes('https://modland.com/allmods.zip').then(abreZip).then(function (z) {
+        return texto8(z[0][1]).split('\n').map(function (l) { var m = /^(\d+)[\t ]+(.*?)\r?$/.exec(l); return m && m[2] ? [m[2], +m[1], 0] : null; }).filter(Boolean);
+      }) : bytes('https://hvsc.brona.dk/HVSC/C64Music/DOCUMENTS/Songlengths.md5').then(function (b) {
+        var c = '', o = []; texto8(b).split(/\r?\n/).forEach(function (l) {
+          if (l.indexOf('; /') === 0) { c = l.slice(3).trim(); return; } var i = l.indexOf('='); if (!c || i < 0) return;
+          var d = l.slice(i + 1).trim().split(/\s+/); o.push([c, 0, d.length === 1 ? Math.round(d[0].split('(')[0].split(':').reduce(function (a, x) { return a * 60 + (+x || 0); }, 0) * 1000) : 0]); c = '';
+        }); return o;
+      })).then(function (o) { if (!o.length) throw new Error(tr('a lista veio vazia', 'empty list')); return o; });
+      listas[id].catch(function () { delete listas[id]; });
+    }
+    return listas[id];
+  }
+  function semAcento(t) { t = String(t).toLowerCase(); return /[^\x00-\x7f]/.test(t) ? t.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : t; }
+  function linkDeSom(pag, h) {
+    var o = [], re = /href="([^"]+)"/g, m; while ((m = re.exec(h))) { var l = m[1].replace(/&amp;/g, '&'); if (/\.(mp3|flac|m4a|ogg|opus|wav)$/i.test(l.split(/[?#]/)[0]) && l.indexOf('/game-soundtracks/album/') < 0) o.push(new URL(l, pag).href); }
+    function p(l) { return (/\.mp3/i.test(l) ? 0 : 2) + (/ocrmirror\.org/.test(l) ? 0 : 1); }
+    return o.sort(function (a, b) { return p(a) - p(b); })[0];
+  }
+  var W = {
+    online_texto: function (a) { return bytes(a.url).then(texto8); },
+    online_pacote: function (a) { return abrePac(a.url).then(function (l) { return l.map(function (x) { return [x[0], x[1].length]; }); }); },
+    online_lista: function (a) { return lista(a.acervo).then(function (l) {
+      var pre = a.pasta ? a.pasta.replace(/^\/|\/$/g, '') + '/' : '', d = {}, f = [];
+      l.forEach(function (x) { if (x[0].indexOf(pre) !== 0) return; var r = x[0].slice(pre.length), i = r.indexOf('/'); if (i < 0) { f.push([r, x[1], x[2]]); return; } var k = '/' + r.slice(0, i), e = d[k] || (d[k] = [r.slice(0, i), 0, 0]); e[1]++; e[2] += x[1]; });
+      return { d: Object.keys(d).sort().map(function (k) { return d[k]; }), f: f };
+    }); },
+    online_buscar: function (a) { return lista(a.acervo).then(function (l) {
+      var ps = semAcento(a.q).split(/\s+/).filter(Boolean), o = [];
+      if (ps.length) l.forEach(function (x) { var c = x[3] || (x[3] = semAcento(x[0])); if (!ps.every(function (p) { return c.indexOf(p) >= 0; })) return; var n = c.slice(c.lastIndexOf('/') + 1); o.push([ps.filter(function (p) { return n.indexOf(p) < 0; }).length, o.length, x]); });
+      var t = o.length; o.sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; }); return { n: t, r: o.slice(0, a.max).map(function (x) { return x[2].slice(0, 3); }) };
+    }); },
+    online_guardado: function () { return Promise.resolve(0); },
+    online_ler: function (a) {
+      var p = a.u.slice(BASE.length).split(/[?#]/)[0].split('/'), u = dec(p[1] || ''), r = p.slice(2).map(dec).join('/');
+      if (p[0] === 'u') return bytes(u).then(buf);
+      if (p[0] === 'g') return bytes(u).then(function (b) { return b[0] === 0x1f && b[1] === 0x8b ? desfaz(b, 'gzip') : b; }).then(buf);
+      if (p[0] === 'p') return bytes(u).then(function (b) { var l = linkDeSom(u, texto8(b)); if (!l) throw new Error(tr('a página não tem o arquivo de som', 'the page has no sound file')); return bytes(l); }).then(buf);
+      if (p[0] === 'a') return abrePac(u).then(function (l) {
+        var q = limpo(r).toLowerCase(), s = q.split('/').pop();
+        var x = l.filter(function (x) { return x[0].toLowerCase() === q; })[0] || l.filter(function (x) { return x[0].toLowerCase().split('/').pop() === s; })[0]; if (!x) throw new Error('HTTP 404'); return buf(x[1]);
+      });
+      return Promise.reject(new Error('online'));
+    }
+  };
+  function buf(b) { return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
+  /** os bytes de uma música do acervo (https://online.rg/...) */
+  O.ler = function (u) { return inv('online_ler', { u: u }).catch(function (e) { throw new Error(String(e && e.message || e)); }); };
+  // qualquer fetch desta janela a um endereço do acervo
+  if (of) window.fetch = function (i, o) {
     var u = typeof i === 'string' ? i : i && i.url || '';
-    if (u.indexOf(BASE) !== 0) return of.call(this, i, o);
-    return inv('online_ler', { u: u }).then(function (b) { return new Response(b); }, function (e) { throw new Error(String(e && e.message || e)); });
+    return u.indexOf(BASE) === 0 ? O.ler(u).then(function (b) { return new Response(b); }) : of.call(this, i, o);
   };
 
   // ── ferramentas ──
   function texto(url, dias) { return inv('online_texto', { url: url, dias: dias || 1 }).catch(function (e) { throw new Error(String(e && e.message || e)); }); }
   function pagina(url, dias, xml) { return texto(url, dias).then(function (t) { return new DOMParser().parseFromString(t, xml ? 'text/xml' : 'text/html'); }); }
-  function dir(nome, abre, extra) { var d = { type: 'dir', name: String(nome), path: 'on:' + nome, mm: true, on: abre, children: null }; for (var k in extra || {}) d[k] = extra[k]; return d; }
-  function arq(nome, url, ms, extra) { var f = { type: 'file', name: String(nome), path: url, mm: true }; if (ms > 0) { f.sub = null; f.durMs = ms; } for (var k in extra || {}) f[k] = extra[k]; return f; }
+  function dir(nome, abre, extra) { var d = { type: 'dir', name: String(nome), path: 'on:' + nome, onl: true, on: abre, children: null }; for (var k in extra || {}) d[k] = extra[k]; return d; }
+  function arq(nome, url, ms, extra) { var f = { type: 'file', name: String(nome), path: url, onl: true }; if (ms > 0) { f.sub = null; f.durMs = ms; } for (var k in extra || {}) f[k] = extra[k]; return f; }
   function solto(url, nome, gz) { return BASE + (gz ? 'g/' : 'u/') + E(url) + '/' + E(nome); }
   function dec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
   function txt(e) { return e ? String(e.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
@@ -329,7 +432,7 @@
   // ── para a interface ──
   function norm(t) { t = String(t || '').toLowerCase(); try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {} return t.replace(/[_\-.()\[\]]+/g, ' '); }
   /** as pastas dos acervos (cada uma só é lida quando abre) */
-  O.pastas = function () { return T ? A.map(function (a) { return dir(a.nome, a.abre, { onDesc: tr(a.desc[0], a.desc[1]) }); }) : []; };
+  O.pastas = function () { return A.map(function (a) { return dir(a.nome, a.abre, { onDesc: tr(a.desc[0], a.desc[1]) }); }); };
   /** abre uma pasta: preenche node.children */
   O.abre = function (node) {
     if (node.children) return Promise.resolve(node.children);
@@ -340,7 +443,6 @@
       Devolve a função que cancela (a pessoa mudou o que estava escrevendo). */
   O.busca = function (q, achou, fim) {
     var parou = false, falta = 0;
-    if (!T) { fim && fim([]); return function () {}; }
     var ruins = [];
     A.forEach(function (a) {
       if (!a.busca) return; falta++;
@@ -358,6 +460,6 @@
     return dec(s[s.length - 2] || 'Online Archive').replace(/_/g, ' ');
   };
   O.eh = function (u) { return String(u || '').indexOf(BASE) === 0; };
-  O.guardado = function (apagar) { return T ? inv('online_guardado', { apagar: !!apagar }) : Promise.resolve(0); };
+  O.guardado = function (apagar) { return inv('online_guardado', { apagar: !!apagar }); };
   if (T && T.event && T.event.listen) T.event.listen('rg-online', function (e) { if (O.andamento) O.andamento(e.payload || {}); });
 })();
