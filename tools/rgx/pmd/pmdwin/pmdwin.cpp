@@ -26,6 +26,9 @@
 #include "p86drv.h"
 
 #ifndef WINDOWS
+// Registro Gamer: o MSVC ja declara estas duas (stdlib.h)
+#define _splitpath rg_splitpath
+#define _makepath rg_makepath
 static void _splitpath (const char *path, char *drive, char *dir, char *fname,
 						char *ext)
 {
