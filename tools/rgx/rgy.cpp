@@ -81,9 +81,9 @@ void PaulaRip::toca(int v, const int8_t* d, unsigned n, bool repete) {
 void PaulaRip::fila(int v, const int8_t* d, unsigned n) {
   if (v < 0 || v > 31 || !d || !n) return; Voz& z = VZ[v]; if (!z.liga) { toca(v, d, n, true); return; }
   if (z.ev >= 0 && !z.resolvida) {
-    long o = d - z.d;
+    int64_t o = (int64_t)(intptr_t)d - (int64_t)(intptr_t)z.d;   // (no Windows long tem 32 bits)
     if (n <= 4 || mudo(d, n)) { z.laco = -1; z.fim = 0; z.resolvida = true; z.fl.clear(); z.fd = d; return; }     // laço vazio: a nota acaba sozinha
-    if (o >= 0 && o < (long)z.am.size() + 2) {
+    if (o >= 0 && o < (int64_t)z.am.size() + 2) {
       size_t f = (size_t)o + n; if (f > z.am.size()) { size_t a = z.am.size(); z.am.resize(f); memcpy(z.am.data() + a, z.d + a, f - a); }
       z.laco = (int)o; z.fim = (int)f; z.am.resize(f); z.resolvida = true; z.fl.clear(); z.fd = d; z.dl = d; return;
     }
@@ -98,7 +98,7 @@ void PaulaRip::troca(int v) {
   if (z.fl.size() <= 4 || mudo(z.fl.data(), z.fl.size())) { if (z.ev >= 0 && z.laco == 0 && z.fim == (int)z.am.size()) { z.laco = -1; z.fim = 0; } z.fl.clear(); return; }
   if (z.am == z.fl && z.laco == 0) { z.fl.clear(); return; }
   // o laço que só anda um pouco dentro da mesma amostra grande (varreduras do TFMX) não é nota nova
-  { long a = z.fd - z.dl, n = (long)z.fl.size(); if (z.dl && n > 512 && (a < 0 ? -a : a) * 2 < n) { z.fl.clear(); return; } }
+  { int64_t a = (int64_t)(intptr_t)z.fd - (int64_t)(intptr_t)z.dl, n = (int64_t)z.fl.size(); if (z.dl && n > 512 && (a < 0 ? -a : a) * 2 < n) { z.fl.clear(); return; } }
   if (JA.size() > 240 && z.fl.size() <= 512) { z.fl.clear(); return; }   // o Tracker guarda até 256 amostras
   if (z.ev >= 0 && z.laco == 0 && z.fim == (int)z.am.size()) { z.laco = -1; z.fim = 0; }   // a anterior tocou uma vez só
   std::vector<int8_t> x = z.fl; const int8_t* fd = z.fd; toca(v, x.data(), (unsigned)x.size(), true); z.resolvida = true; z.d = fd; z.fd = fd; z.dl = fd; z.fl.clear();
