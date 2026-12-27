@@ -75,7 +75,12 @@
       return { u8: u8, name: n, rip: r, formato: r.formato };
     });
   }
-  // extensões de mais de um dono: psm e stp do ZX Spectrum (as outras são módulos com samples)
-  function psmZx(u8, nome) { var e = /\.(psm|stp)$/i.exec(nome || ''); if (!e) return false; var m = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]); return e[1].toLowerCase() === 'psm' ? m !== 'PSM ' && m !== 'PSM\xFE' : m !== 'STP3'; }
-  window.RGRAROSIMP = { tipo: tipo, semTipo: function (n) { var m = PRE.exec(n); return m && !/\.[a-z0-9]{2,4}$/i.test(n.slice(m[0].length)) ? n.slice(m[0].length) : n.replace(/\.[^.]+$/, ''); }, le: le, psmZx: psmZx, zx: function (u8, nome) { var e = /\.([^.]+)$/.exec(nome)[1].toLowerCase(); return zx(u8, e).then(function (v) { if (!v) throw new Error('formato não suportado'); return { u8: v, name: base(nome) + '.vgm', formato: e.toUpperCase() }; }); } };
+  // GoatTracker (.sng): vira .sid (rg-goat.wasm)
+  function goat(u8) {
+    var q = carrega('rg-goat', 'RGGOAT', 1); prom['rg-goat'] = null;   // o conversor guarda estado: um novo a cada música
+    return q.then(function (M) { M.FS.writeFile('/m.sng', u8); M._gt_sid(); return M.FS.readFile('/m.sid'); });
+  }
+  // extensões de mais de um dono: sng do GoatTracker, psm e stp do ZX Spectrum (as outras são módulos com samples)
+  function psmZx(u8, nome) { var e = /\.(psm|stp|sng)$/i.exec(nome || ''); if (!e) return false; var m = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]); if (/sng/i.test(e[1])) return m.slice(0, 3) === 'GTS'; return e[1].toLowerCase() === 'psm' ? m !== 'PSM ' && m !== 'PSM\xFE' : m !== 'STP3'; }
+  window.RGRAROSIMP = { tipo: tipo, semTipo: function (n) { var m = PRE.exec(n); return m && !/\.[a-z0-9]{2,4}$/i.test(n.slice(m[0].length)) ? n.slice(m[0].length) : n.replace(/\.[^.]+$/, ''); }, le: le, psmZx: psmZx, zx: function (u8, nome) { if (/\.sng$/i.test(nome)) return goat(u8).then(function (s) { return { u8: s, como: base(nome) + '.sid' }; }); var e = /\.([^.]+)$/.exec(nome)[1].toLowerCase(); return zx(u8, e).then(function (v) { if (!v) throw new Error('formato não suportado'); return { u8: v, name: base(nome) + '.vgm', formato: e.toUpperCase() }; }); } };
 })();

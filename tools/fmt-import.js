@@ -1122,6 +1122,7 @@ var RGFMT_MAKE = function (api) {
     var eof = o.length - 4; o[4] = eof & 255; o[5] = (eof >> 8) & 255; o[6] = (eof >> 16) & 255; o[7] = eof >>> 24;
     o[8] = 0x71; o[9] = 0x01; o[0x34] = 0x100 - 0x34;
     o[0x18] = this.t & 255; o[0x19] = (this.t >> 8) & 255; o[0x1A] = (this.t >> 16) & 255; o[0x1B] = this.t >>> 24;
+    if (this.hz) o[0x24] = this.hz;
     if (this.lp != null && this.t > this.lt) { var lo = 0x100 + this.lp - 0x1C, ls = this.t - this.lt; for (var q = 0; q < 4; q++) { o[0x1C + q] = (lo >>> (8 * q)) & 255; o[0x20 + q] = (ls >>> (8 * q)) & 255; } }
     return o;
   };
@@ -1389,6 +1390,9 @@ var RGFMT_MAKE = function (api) {
         else if (cP === 98) V.put(0xEF, vP, 5, 0, 0);
       }
       if (R.seconds > 0) V.at(R.seconds);
+      // passo da música: quase sempre 50 Hz (o quadro do Amiga); com o relógio próprio (CIA) fica a grade de costume
+      var c50 = 0, cT = 0; for (i = 0; i < n; i++) if (L[i * 4 + 1] === 97 || L[i * 4 + 1] === 96) { var f50 = L[i * 4] * 50; cT++; if (Math.abs(f50 - Math.round(f50)) < 0.12) c50++; }
+      if (cT && c50 / cT > 0.8) V.hz = 50;
       var paula = { blob: R.blob, smp: asmp, oito: false };
       for (i = 0; i < n; i++) if (L[i * 4 + 1] === 97 && L[i * 4 + 2] > 3) { paula.oito = true; break; }
     } else if (kind === 'gsf') {

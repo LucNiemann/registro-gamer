@@ -169,6 +169,8 @@ Formatos raros (rg-raros.wasm e rg-zx.wasm no site; os mesmos motores no program
     importação (alteracoes/tfmx-volumes.patch).
   ZXTune — Vitamin/CAIG (LGPL 3, https://github.com/vitamin-caig/zxtune): os leitores dos trackers do ZX Spectrum, do Amstrad CPC e do Sam
     Coupé, com o fmt, de Victor Zverovich (MIT). O rg-zx.wasm transforma a música num VGM (tools/zx, com zxtune.patch).
+  GoatTracker 2 — Lasse Öörni (GPL 2 ou posterior, https://github.com/joelricci/goattracker2, cópia do 2.76): o gt2reloc, que monta o
+    .sid a partir do .sng (rg-goat.wasm, tools/goat).
   libxmp e libopenmpt: os mesmos de cima.
   Texto da licença MIT, para o nuade (Copyright (c) 2026 Daniel Collin) e o NostalgicPlayer (Copyright (c) 2023 Thomas Neumann):
     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the

@@ -2241,9 +2241,21 @@
     return EXT_CHIP.test(n) || EXT_FUR.test(n) || EXT_AHX.test(n) || EXT_OMPT.test(n) || EXT_RGX.test(n) || EXT_RAROS.test(n) || EXT_ZX.test(n) ? n : n + '.' + m[1].toLowerCase();
   }
   // extensões usadas por mais de um formato: se o motor de costume não abrir, tentam-se os outros, pelo conteúdo
-  var OUTROS = { ftm: ['ompt', 'raros'], ims: ['ompt'], psm: ['zx'], stp: ['zx'], sng: ['raros'], mus: ['raros'], ptm: ['raros'], psf: ['raros'], okt: ['raros'], okta: ['raros'], med: ['raros'], sfx: ['raros'], fc: ['raros'], fc13: ['raros'], fc14: ['raros'],
+  var OUTROS = { ftm: ['ompt', 'raros'], ims: ['ompt'], psm: ['zx'], stp: ['zx'], sng: ['goat', 'raros'], mus: ['raros'], ptm: ['raros'], psf: ['raros'], okt: ['raros'], okta: ['raros'], med: ['raros'], sfx: ['raros'], fc: ['raros'], fc13: ['raros'], fc14: ['raros'],
     smod: ['raros'], mod: ['ompt', 'raros'], ts: ['pt3'], unic: ['raros'], gmc: ['raros'], puma: ['raros'], ice: ['raros'], abk: ['raros'], emod: ['raros'] };
+  // GoatTracker (.sng): o rg-goat.wasm monta o .sid com o tocador do próprio GoatTracker, e o motor do SID toca
+  function goatSid(b) {
+    if (b.length < 100 || b[0] !== 71 || b[1] !== 84 || b[2] !== 83) return Promise.reject(new Error('Formato não suportado'));   // "GTS"
+    return loadScript(BASE + 'rg-goat.js?v=1').then(function () { return RGGOAT({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); }).then(function (M) {
+      M.FS.writeFile('/m.sng', b); M._gt_sid(); return M.FS.readFile('/m.sid');
+    });
+  }
   function motorDe(q, ext) {
+    if (q === 'goat') return Promise.all([ensureRing(), loadChipCore()]).then(function (a) {
+      var e = makeChipEngine(a[1], a[2], 'sid', 'sid'), abre = e.load;
+      e.load = function (b, n, u, s) { return goatSid(b).then(function (x) { e.rgConv = x; return abre.call(e, x, n + '.sid', u, s); }); };
+      return e;
+    });
     if (q === 'raros') return Promise.all([ensureRing(), loadRaros()]).then(function (a) { return makeRgxEngine(a[1], true); });
     if (q === 'ompt') return Promise.all([ensureRing(), loadOmpt()]).then(function (a) { return makeOmptEngine(a[1]); });
     if (q === 'pt3') return Promise.all([ensureRing(), loadRgx()]).then(function (a) { return makeRgxEngine(a[1]); });
@@ -2352,7 +2364,7 @@
         return (function prox() {
           var q = fila.shift(); if (!q) throw prim;
           try { if (engine && engine.stop) engine.stop(); } catch (x) {}
-          return motorDe(q, ext).then(function (e2) { if (stale()) throw 'stale'; engine = e2; e2.rgExt = q === 'zx' ? 'zx' + ext : q === 'ompt' ? 'mod' : q === 'pt3' ? 'pt3' : ''; return engine.load(bytes, q === 'pt3' ? name + '.pt3' : q === 'raros' ? real : name, url, sub); })
+          return motorDe(q, ext).then(function (e2) { if (stale()) throw 'stale'; engine = e2; e2.rgExt = q === 'zx' ? 'zx' + ext : q === 'ompt' ? 'mod' : q === 'pt3' ? 'pt3' : q === 'goat' ? 'sid' : ''; return engine.load(bytes, q === 'pt3' ? name + '.pt3' : q === 'raros' ? real : name, url, sub); })
             .catch(function (x) { if (x === 'stale') throw x; return prox(); });
         })();
       }
@@ -2363,7 +2375,7 @@
         engine = makeOmptEngine(a[1]);
         return engine.load(bytes, name, url, sub);
       });
-    }).then(function () { if (bytes) engine.rgBytes = bytes; return engine; });
+    }).then(function () { if (bytes) engine.rgBytes = engine.rgConv || bytes; return engine; });
   }
 
   // ───────────────────────── plataforma e chips da música ─────────────────────────

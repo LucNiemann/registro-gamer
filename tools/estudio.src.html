@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="rg-skins.js?v=2"></script>
-<script src="rg-import-raros.js?v=1"></script>
+<script src="rg-import-raros.js?v=2"></script>
 <script>
 (function () { // modo computador ou celular: escolha salva, senão detecta pelo tipo de tela
   var m = null; try { m = localStorage.getItem('rgStudioMode'); } catch (e) {}
@@ -834,7 +834,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
     // formatos raros (rg-import-raros.js): ZX Spectrum e Sam Coupé viram VGM; os do OpenMPT, IT; os do Amiga, as notas da Paula
     var RI = window.RGRAROSIMP;
     if (RI && (RI.tipo(nm) || RI.psmZx(u8, nm))) return Promise.all([RI.psmZx(u8, nm) ? RI.zx(u8, nm) : RI.le(u8, nm, function (n) { return sibling(path, n); }, 0), 0]).then(function (a) {
-      var x = a[0]; if (x.como) return parseSong(path + '.pt3', u8);
+      var x = a[0]; if (x.como) return parseSong(path + (/\.sid$/.test(x.como) ? '.sid' : '.pt3'), x.u8 || u8);
       return Promise.resolve().then(function () { var r = RGVGM.parse(x.u8, { events: true, pcm: true, name: x.name, rip: x.rip }); if (x.formato) r.format = x.formato; return r; });
     });
     // MO3: vira IT (OpenMPT) e segue como IT
