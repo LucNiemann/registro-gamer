@@ -2160,6 +2160,26 @@ var RGVGM = (function () {
     function ndsFrame() { for (var c = 0; c < 16; c++) if (ndss.on[c] && t >= ndss.until[c]) { ndss.ch[c].keyOff(ndss.until[c]); ndss.on[c] = 0; } }
     // ── Game Boy Advance (vem de GSF): os 12 canais de sample do driver MP2K, lidos da RAM do jogo ──
     // 0xEA valor de 32 bits · 0xEB cc op: 1 frequência (Hz), 2 nota, 3 estado/volume, 4 liga com o sample n, 5 cala
+    // ── Paula do Amiga (vem do rg-raros.wasm): 4 vozes de sample; os formatos com 7 ou 8 vozes ocupam uma segunda Paula ──
+    var paus = null, PAUB = opts && opts.paula;
+    function pauCmd(c, op, id) {
+      if (!paus) { var q1 = pcmChanSet('Paula', 4, 'Canal'), q2 = PAUB && PAUB.oito ? pcmChanSet('Paula #2', 4, 'Canal') : []; paus = { ch: q1.concat(q2), on: new Uint8Array(8), fr: new Float64Array(8), vol: new Float64Array(8), fim: new Float64Array(8) }; }
+      if (c > 7 || !paus.ch[c]) return;
+      if (op === 1) { paus.fr[c] = GBA_V / 256; if (paus.on[c] && paus.fr[c] > 0) paus.ch[c].setRate(paus.fr[c]); }
+      else if (op === 3) { paus.vol[c] = GBA_V / 65535; if (paus.on[c]) paus.ch[c].setVol(paus.vol[c]); }
+      else if (op === 4) {
+        var S = PAUB && PAUB.smp[id]; if (!S || !S.len) return;
+        var rate = paus.fr[c] || 8287, s = pcmSample('Paula', 'a' + id, function () {
+          var n = S.ls >= 0 ? Math.min(S.len, S.le) : S.len, o = new Float32Array(n); for (var i = 0; i < n; i++) o[i] = ((PAUB.blob[S.off + i] << 24) >> 24) / 128;
+          return { data: o, loop: S.ls >= 0 && S.ls < n ? S.ls : -1 };
+        }, rate);
+        if (!s) return;
+        if (paus.on[c]) paus.ch[c].keyOff();
+        if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
+        paus.ch[c].keyOn(s, rate, paus.vol[c], 64); paus.on[c] = 1; paus.fim[c] = S.ls >= 0 ? 1e15 : t + S.len / rate * 44100;
+      } else if (op === 5) { if (paus.on[c]) { paus.ch[c].keyOff(); paus.on[c] = 0; } }
+    }
+    function pauFrame() { for (var c = 0; c < 8; c++) if (paus.on[c] && t >= paus.fim[c]) { paus.ch[c].keyOff(paus.fim[c]); paus.on[c] = 0; } }
     var gbas = null, GBAB = opts && opts.gba, GBA_V = 0;
     function gbaDecode(S) {
       var buf = GBAB.blob, o = S.off, out, i;
@@ -3614,6 +3634,7 @@ var RGVGM = (function () {
         if (scsps) satFrame();
         if (aicas) aicaFrame();
         if (ndss) ndsFrame();
+        if (paus) pauFrame();
         if (n163) n163Frame();
         for (var a = 0; a < ays.length; a++) ayFrame(ays[a]);
         for (var c = 0; c < chans.length; c++) chans[c].frame();
@@ -3690,6 +3711,7 @@ var RGVGM = (function () {
         if (c === 0xE9) { NDS_K.tm = b[p + 1] | (b[p + 2] << 8); p += 5; continue; }
         if (c === 0xE5) { ndsKon(b[p + 1], b[p + 2] | (b[p + 3] << 8)); p += 5; continue; }
         if (c === 0xEA) { GBA_V = (b[p + 1] | (b[p + 2] << 8) | (b[p + 3] << 16) | (b[p + 4] << 24)) >>> 0; p += 5; continue; }   // GBA: driver MP2K (vindo de GSF)
+        if (c === 0xEF) { pauCmd(b[p + 1], b[p + 2], b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }   // Paula do Amiga (rg-raros.wasm)
         if (c === 0xEB) { gbaCmd(b[p + 1], b[p + 2], b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }
         if (c === 0xDA) { sidWrite(b[p + 2], b[p + 3]); p += 4; continue; }                                    // SID do C64 (comando próprio, vindo de .sid) // N163 (comando próprio, vindo de NSF)
         if (c === 0xC7) { if (vsu && !(b[p + 1] & 0x80)) vsuWrite((b[p + 1] << 8) | b[p + 2], b[p + 3]); p += 4; continue; }
@@ -3887,7 +3909,7 @@ var RGVGM = (function () {
     Object.keys(fm).forEach(function (k) { if (fm[k].used) chips.push(fm[k].chip); });
     Object.keys(opl).forEach(function (k) { if (opl[k].used) chips.push(opl[k].chip); });
     if (sn) chips.push('SN76489'); if (sn2) chips.push('SN76489 #2'); if (nes) chips.push('NES APU'); if (fds && col.list.some(function (tt) { return tt.chip === 'NES FDS'; })) chips.push('NES FDS'); if (gb) chips.push('Game Boy');
-    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (aicas) chips.push('AICA'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); rgcLista.forEach(function (o) { chips.push(o.d.nome); }); if (x1) chips.push('X1-010');
+    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (aicas) chips.push('AICA'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (paus) { chips.push('Paula'); if (paus.ch.length > 4) chips.push('Paula #2'); } if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); rgcLista.forEach(function (o) { chips.push(o.d.nome); }); if (x1) chips.push('X1-010');
     [[oki, 'OKIM6295'], [oki58, 'OKIM6258'], [spcm, 'SegaPCM'], [k53, 'K053260'], [rf, 'RF5C68'], [rf2, 'RF5C164'], [c352, 'C352'], [qs, 'QSound'], [ymz, 'YMZ280B'], [opl4, 'YMF278B'], [ga20, 'GA20'], [x1, 'X1-010'], [c140, c140 && c140.type === 2 ? 'C219' : 'C140'], [k539, 'K054539'], [mpcm, 'MultiPCM'], [es6, 'ES5506'], [es5, 'ES5505'], [es3, 'ES5503'], [upd, 'uPD7759'], [scsp, 'SCSP']].forEach(function (x) {
       if (x[0] && x[0].ch.some(function (c) { return c.seen || c.nDrum || c.nTone; })) chips.push(x[1]);
     }); if (ay) chips.push(ayName); if (ay2) chips.push(ayName + ' #2');
@@ -4082,7 +4104,7 @@ var RGVGM = (function () {
         // NSF/GBS/KSS/SAP/HES/AY/SPC: o registro das escritas (feito pelo rg-rip.wasm) vira VGM
         if (!opts || !opts.rip) throw new Error('rip');
         var cr = FMT.ripToVGM(rk, b, opts.rip), o2 = {}; for (var ok in opts) if (ok !== 'rip') o2[ok] = opts[ok];
-        o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.aica = cr.aica || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; o2.rgrom = cr.rgrom || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
+        o2.spc = cr.spc || null; o2.psx = cr.psx || null; o2.scsp = cr.scsp || null; o2.aica = cr.aica || null; o2.nds = cr.nds || null; o2.gba = cr.gba || null; o2.paula = cr.paula || null; o2.rgrom = cr.rgrom || null; if (opts.rip.clock) o2.sidClock = opts.rip.clock;
         // (NSF: velocidade própria no cabeçalho, em microssegundos: 70, 224, 400 Hz...)
         if (rk === 'nsf' && b.length > 0x80) { var us = b[0x6E] | (b[0x6F] << 8); if (us > 1010 && Math.abs(1e6 / us - 60) > 2) o2.nesHz = 1e6 / us; }
         var rr = parse(cr.vgm, o2);

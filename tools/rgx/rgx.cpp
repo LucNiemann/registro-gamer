@@ -131,7 +131,8 @@ extern "C" {
 #endif
 
 // ───────────────────────── comum ─────────────────────────
-static int RATE = 44100;
+#include "rgx_eng.h"
+int RATE = 44100;
 static double TEMPO = 0;   // segundos já tocados (para o registro da importação)
 typedef void (*rgx_log_fn)(double t, int chip, int a, int d);
 static rgx_log_fn LOG = nullptr;
@@ -139,30 +140,8 @@ static void rlog(int chip, int a, int d) { if (LOG) LOG(TEMPO, chip, a, d); }
 extern "C" void rg_ym_log(int reg, int val) { rlog(91, reg, val); }        // gancho do ym2149c (AtariAudio)
 extern "C" void rg_opna_log(unsigned a, unsigned d) { rlog(92, (int)a, (int)d); }   // gancho do fmgen (PMD)
 
-static std::map<std::string, std::vector<uint8_t>> ARQ;   // arquivos de apoio (bancos, amostras), pelo nome em minúsculas
-static std::string low(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-static std::string base(const std::string& p) { size_t k = p.find_last_of("/\\"); return k == std::string::npos ? p : p.substr(k + 1); }
+std::map<std::string, std::vector<uint8_t>> ARQ;   // arquivos de apoio (bancos, amostras), pelo nome em minúsculas
 
-struct Info { double dur = -1, intro = 0, loop = 0; bool hasLoop = false; };
-
-struct Eng {
-  virtual ~Eng() {}
-  virtual int tracks() { return 1; }
-  virtual bool start(int track) = 0;
-  virtual void render(int16_t* st, int n) = 0;   // n quadros estéreo
-  virtual Info info(int) { return Info(); }
-  virtual int voices() { return 0; }
-  virtual std::string voiceName(int i) { return "Canal " + std::to_string(i + 1); }
-  virtual std::string group() { return ""; }
-  virtual void mute(uint32_t) {}
-  virtual void ganho(int, float) {}   // volume da voz no player (1 = normal)
-  virtual std::string title() { return ""; }
-  virtual std::string author() { return ""; }
-  virtual std::string system() { return ""; }
-  virtual int chipClock() { return 0; }   // relógio do chip (importação)
-  virtual int chipType() { return 0; }    // 1 = YM2149 (AY no caso contrário)
-  virtual bool ended() { return false; }
-};
 
 // ───────────────────────── AdLib (AdPlug) ─────────────────────────
 class MemProvider : public CFileProvider {
@@ -1282,6 +1261,9 @@ RGX_API int rgx_kind(const char* ext) {
   if (e == "com") return 14;
   if (e == "sv") return 15;
   if (e == "mmf") return 16;
+#ifdef RGX_COM_RGY
+  if (rgy_tipo(e)) return 17;   // formatos raros (rgy.cpp), só no programa: no site são o rg-raros.wasm
+#endif
   return 0;
 }
 
@@ -1293,6 +1275,10 @@ RGX_API int rgx_open(const char* nome, const uint8_t* d, int n, int rate) {
   E.reset(); ERRO.clear(); TRK = 0; TEMPO = 0; rg_hvl_mute = 0; rg_voice_mask = 0xFFFFFF; RATE = rate > 0 ? rate : 44100;
   std::string nm = nome ? nome : "", ext = low(nm.substr(nm.find_last_of('.') == std::string::npos ? nm.size() : nm.find_last_of('.') + 1));
   int k = rgx_kind(ext.c_str());
+#ifdef RGX_COM_RGY
+  { bool fim; ARQ.clear(); bool pac = rgy_pacote(d, n, fim);
+    if (pac || k == 17 || k == 0) { E.reset(rgy_abrir(base(nm), ext, d, n, ERRO)); if (!E) { if (ERRO.empty()) ERRO = "formato não suportado"; return -1; } } }
+#endif
   if (k == 4) { auto p = std::make_unique<PmdEng>(); if (p->abrir(d, n)) E = std::move(p); else k = 1; }   // .m que não é PMD: tenta o AdPlug
   if (!E && k == 1) { auto p = std::make_unique<AdlibEng>(); if (p->abrir(d, n, base(nm))) E = std::move(p); }
   if (!E && k == 2) {

@@ -97,10 +97,10 @@ Motor rgx (rg-extra.js / rg-extra.wasm; fontes em tools/rgx) — formatos extras
   canais calados, leitura sem o SDL (klystron) e pequenos ajustes de compilação.
 
 libopenmpt — também toca MED/OctaMED, MTM, 669, OKT, STM, ULT, FAR, DBM, PSM, UMX e outros módulos.
-  Na importação do Tracker, o rg-mo3.js usa o carregador do OpenMPT (libopenmpt 0.7.22, Olivier Lapicque e
+  Na importação do Tracker, o rg-mo3.js usa o carregador do OpenMPT (libopenmpt 0.8.11, Olivier Lapicque e
   OpenMPT Devs, licença BSD, https://github.com/OpenMPT/openmpt) para abrir MO3 e gravar como IT, com
   minimp3 (lieff, CC0) e stb_vorbis (Sean Barrett, domínio público) para os samples em MP3/OGG.
-  No programa (PC e Android), o mesmo libopenmpt 0.7.22 toca MO3, AMS, C67, M15, MMS, NST, PLM, SFX e STP
+  No programa (PC e Android), o mesmo libopenmpt 0.8.11 toca MO3, AMS, C67, M15, MMS, NST, PLM, SFX e STP
   no motor nativo, quando o libxmp não abre o arquivo.
 
 libkss — Mitsutaka Okazaki / digital-sound-antiques (ISC, https://github.com/digital-sound-antiques/libkss):
@@ -110,7 +110,7 @@ libkss — Mitsutaka Okazaki / digital-sound-antiques (ISC, https://github.com/d
 
 Volume por canal (2026-12): os motores acima têm uma alteração do Registro Gamer, um ganho para cada canal além do mudo.
   As alterações estão em tools/rg-motor/alteracoes (*-volumes.patch) e marcadas no código dos outros motores.
-  libkss (KSS) e libopenmpt 0.7.22 (MO3, OctaMED e outros módulos) agora também rodam no site, em WebAssembly.
+  libkss (KSS) e libopenmpt 0.8.11 (MO3, OctaMED e outros módulos) agora também rodam no site, em WebAssembly.
 
 viogsf — GSF (Game Boy Advance): núcleo do VisualBoyAdvance-M, na versão de Christopher Snowhill (GPL 2 ou posterior).
 lazyusf2 — USF (Nintendo 64): núcleo do Mupen64plus, na versão de Christopher Snowhill e derselbst (GPL 2 ou posterior;
@@ -158,3 +158,24 @@ Online Archive (rg-online.js e, no programa, online.rs)
   No site, os pacotes são abertos com o LZMA SDK, de Igor Pavlov (domínio público), e o lhasa, de Simon Howard (ISC):
   rg-pacote.wasm, código em tools/pacote.
   Bibliotecas do programa: ureq, rustls, zip, flate2 e memchr (MIT ou Apache 2), sevenz-rust2 (Apache 2), delharc (MIT ou Apache 2).
+
+Formatos raros (rg-raros.wasm e rg-zx.wasm no site; os mesmos motores no programa) — dezembro de 2026
+  nuade — Daniel Collin (MIT, https://github.com/emoon/nuade): os formatos do Amiga (Art Of Noise, MusicLine, Sonic Arranger, SidMon,
+    Rob Hubbard, David Whittaker, Ben Daglish...). Inclui tocadores portados do NostalgicPlayer, de Thomas Neumann (MIT,
+    https://github.com/neumatho/NostalgicPlayer). Ficaram de fora os tocadores sem licença declarada (POKEYNoise, David Hanney,
+    Major Tom, Steve Turner, Future Player e o Richard Joseph antigo). Alteração: volume por voz (alteracoes/nuade-volumes.patch).
+  libtfmxaudiodecoder — Michael Schwendt (GPL 2 ou posterior, https://github.com/mschwendt/libtfmxaudiodecoder): TFMX, de Chris
+    Huelsbeck, e os de Jochen Hippel. Alterações: volume por voz, arquivo das amostras vindo da memória e o registro das notas para a
+    importação (alteracoes/tfmx-volumes.patch).
+  ZXTune — Vitamin/CAIG (LGPL 3, https://github.com/vitamin-caig/zxtune): os leitores dos trackers do ZX Spectrum, do Amstrad CPC e do Sam
+    Coupé, com o fmt, de Victor Zverovich (MIT). O rg-zx.wasm transforma a música num VGM (tools/zx, com zxtune.patch).
+  libxmp e libopenmpt: os mesmos de cima.
+  Texto da licença MIT, para o nuade (Copyright (c) 2026 Daniel Collin) e o NostalgicPlayer (Copyright (c) 2023 Thomas Neumann):
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to
+    the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions
+    of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+    WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+    BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

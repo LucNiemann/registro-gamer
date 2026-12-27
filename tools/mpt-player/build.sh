@@ -8,6 +8,8 @@ set -e
 cd "$(dirname "$0")"
 P=../../../chiptune-player/programa/motor
 OM=${1:-$P/libs/openmpt}
+# o OpenMPT 0.8 pede o Emscripten 3.1.51, mas o que ele usa já compila no 3.1.6: só o aviso é tirado
+sed -i 's,#error "Emscripten >= 3.1.51 is required.",// Registro Gamer: compila também no 3.1.6,' $OM/src/mpt/base/detect_os.hpp
 O=/tmp/rg-mpt; mkdir -p $O; rm -f $O/*.o
 FL="-O2 -w -DNDEBUG -DLIBOPENMPT_BUILD -DMPT_WITH_MINIMP3 -DMPT_WITH_STBVORBIS -I$OM -I$OM/src -I$OM/common -I$OM/include"
 n=0

@@ -1,0 +1,35 @@
+diff --git a/src/devices/saa/saa.cpp b/src/devices/saa/saa.cpp
+index caad2c4..60cb14d 100644
+--- a/src/devices/saa/saa.cpp
++++ b/src/devices/saa/saa.cpp
+@@ -28,6 +28,9 @@
+ #include <numeric>
+ #include <utility>
+ 
++// Registro Gamer: cada escrita no chip, para virar VGM (tools/zx/rgzx.cpp)
++void (*rg_saa_log)(double us, int reg, int val) = nullptr;
++
+ namespace Devices::SAA
+ {
+   static_assert(Registers::TOTAL <= 8 * sizeof(uint_t), "Too many registers for mask");
+@@ -249,6 +252,7 @@ namespace Devices::SAA
+ 
+     void RenderData(DataChunk src) override
+     {
++      if (rg_saa_log) for (int k = 0; k < Registers::TOTAL; k++) if (src.Data.Mask >> k & 1) rg_saa_log((double)src.TimeStamp.Get(), k, src.Data.Data[k]);
+       Chunks.Add(std::move(src));
+     }
+ 
+diff --git a/src/module/players/track_model.h b/src/module/players/track_model.h
+index f9b9018..d1376b6 100644
+--- a/src/module/players/track_model.h
++++ b/src/module/players/track_model.h
+@@ -60,7 +60,7 @@ namespace Module
+   protected:
+     bool IsValid(uint_t index) const
+     {
+-      return static_cast<std::size_t>(index) + 1 < Offsets.size();
++      return index < Offsets.size() && index + 1 < Offsets.size();   // Registro Gamer: NO_INDEX + 1 dava a volta em 32 bits
+     }
+ 
+     std::vector<uint32_t> Offsets = {0};
