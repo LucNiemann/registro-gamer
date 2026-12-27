@@ -171,6 +171,33 @@ Formatos raros (rg-raros.wasm e rg-zx.wasm no site; os mesmos motores no program
     Coupé, com o fmt, de Victor Zverovich (MIT). O rg-zx.wasm transforma a música num VGM (tools/zx, com zxtune.patch).
   GoatTracker 2 — Lasse Öörni (GPL 2 ou posterior, https://github.com/joelricci/goattracker2, cópia do 2.76): o gt2reloc, que monta o
     .sid a partir do .sng (rg-goat.wasm, tools/goat).
+  ProTrekkr — Franck Charlet e outros (BSD de 2 cláusulas, https://github.com/hitchhikr/protrekkr), pela versão do rePlayer, de Arnaud
+    Nény (https://github.com/arnaud-neny/rePlayer); MP3 pelo minimp3, de lieff (CC0). rg-ptk.wasm, tools/rgx/rgy_ptk.cpp. Licença:
+    BSD 2-Clause License
+
+    Copyright (C) 2008-2025 Franck Charlet.
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice, this
+      list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   libxmp e libopenmpt: os mesmos de cima.
   Texto da licença MIT, para o nuade (Copyright (c) 2026 Daniel Collin) e o NostalgicPlayer (Copyright (c) 2023 Thomas Neumann):
     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
