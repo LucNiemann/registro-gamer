@@ -2031,7 +2031,7 @@ body.mini #rexp{display:none!important}
   function online(){   // carrega o rg-online.js uma vez
     if(!onPronto) onPronto=new Promise(function(ok,ruim){
       if(window.RGOnline) return ok(window.RGOnline);
-      var sc=document.createElement('script'); sc.src=PLAYER+'rg-online.js?v=6'; sc.async=true;
+      var sc=document.createElement('script'); sc.src=PLAYER+'rg-online.js?v=7'; sc.async=true;
       sc.onload=function(){ if(window.RGOnline) ok(window.RGOnline); else ruim(new Error('rg-online.js')); }; sc.onerror=function(){ onPronto=null; ruim(new Error('rg-online.js')); };
       (document.head||document.documentElement).appendChild(sc);
     }).then(function(o){

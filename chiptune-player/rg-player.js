@@ -134,7 +134,7 @@
     var ON = 'https://online.rg/', online = null;
     if (of) window.fetch = function (input, init) {
       if (typeof input === 'string' && input.indexOf(ON) === 0) {
-        if (!online) online = window.RGOnline ? Promise.resolve() : loadScript(BASE + 'rg-online.js?v=6');
+        if (!online) online = window.RGOnline ? Promise.resolve() : loadScript(BASE + 'rg-online.js?v=7');
         return online.then(function () { return window.RGOnline.ler(input); }).then(function (b) { return new Response(b); }, function (e) { online = null; throw new Error(String(e && e.message || e)); });
       }
       if (typeof input === 'string' && input.indexOf(LOCAL) === 0) input = localUrl(input);

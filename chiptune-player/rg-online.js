@@ -12,7 +12,8 @@
   'use strict';
   if (window.RGOnline) return;
   var T = null;
-  try { for (var w = window; ; w = w.parent) { if (w.__TAURI__ && w.__TAURI__.core) { T = w.__TAURI__; break; } if (w === w.parent) break; } } catch (e) {}
+  // vale a da janela de fora: no Android o iframe do player também tem uma, mas a resposta do programa só chega na principal
+  try { for (var w = window; ; w = w.parent) { if (w.__TAURI__ && w.__TAURI__.core) T = w.__TAURI__; if (w === w.parent) break; } } catch (e) {}
   var O = window.RGOnline = { nativo: !!T, nome: 'Online Archive' }, BASE = 'https://online.rg/';
   function pt() { try { return !(window.rgI18n && window.rgI18n.lang && window.rgI18n.lang() === 'en'); } catch (e) { return true; } }
   function tr(a, b) { return typeof window.rgT === 'function' ? window.rgT(a, b) : pt() ? a : b; }
