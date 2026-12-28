@@ -8,13 +8,15 @@ NUADE = ('aam adsc amc aon aon4 aon8 aps ash ast avp bd bds bfc bp bp2 bp3 bsi b
          'ems emsv6 fc3 fc4 fred fw glue gm gray hd hot is is10 is20 jam jb jc jcb jcbo jd jmf jo jpn jpnd jt kh kim lme ma max mc mco mcr mcmd_org mg mii mk2 mkii mkiio ml mm4 mm8 mmdc mok mon '
          'mon_old mso mth mug mug2 mw osp pap powt psa pt pvp qc qpa rh rho riff rjp rk rkb s-c sa sas sb scn scr scumm sct sd2 sdr sg sid1 sid2 sj sjs sm sm1 sm2 sm3 smn smpro smus snk snx sonic '
          'spl ss st sun syn synmod thm tiny tme tmk tpu trc tro tron tronic vss wb zm sndmon').split()
+# rgn.cpp: FMP do PC-98, Euphony do FM Towns, SGC, PreTracker SC68, Hippel COSO e Quartet do Atari ST, Magnetic Fields Packer (o TFMX do Atari ST é .tfmx, como o do Amiga)
+NOVOS = 'opi ovi ozi eup sgc prt sc68 hst 4v 4q mfp'.split()
 # nomes que também são de outra coisa (md, dat, ps, tf...): só valem na frente do nome (md.musica)
 SO_PREFIXO = 'md dat ps tf tw two one ex sc'.split()
 ZX = 'asc as0 ayc ftc gtr psc pt1 pt2 sqt stc st1 st3 ts tfc tfd tf0 cop'.split()
-SUFIXOS = OMPT + XMP + TFMX + NUADE + ZX
+SUFIXOS = OMPT + XMP + TFMX + NUADE + NOVOS + ZX
 # nome no jeito do Amiga: o tipo vem antes (mdat.turrican, mod.musica)
-PREFIXOS = [x for x in dict.fromkeys(TFMX + NUADE + XMP + SO_PREFIXO + 'gmc puma unic mod med okt okta ahx thx hvl fc fc13 fc14 smod digi sfx mmd0 mmd1 mmd2 mmd3 dbm'.split()) if len(x) > 1]
-RAROS = XMP + TFMX + NUADE + SO_PREFIXO
+PREFIXOS = [x for x in dict.fromkeys(TFMX + NUADE + NOVOS + XMP + SO_PREFIXO + 'gmc puma unic mod med okt okta ahx thx hvl fc fc13 fc14 smod digi sfx mmd0 mmd1 mmd2 mmd3 dbm'.split()) if len(x) > 1]
+RAROS = XMP + TFMX + NUADE + NOVOS + SO_PREFIXO
 if __name__ == '__main__':
     import collections
     print([k for k, v in collections.Counter(SUFIXOS).items() if v > 1], len(SUFIXOS), len(PREFIXOS))

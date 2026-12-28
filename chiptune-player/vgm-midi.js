@@ -154,7 +154,7 @@ var RGSID = (function () {
 
   // ───── memória do C64 (RAM + E/S: SID, CIA, VIC) ─────
   function Mem(log) {
-    this.ram = new Uint8Array(0x10000); this.sid = new Uint8Array(32); this.log = log; this.t = 0;
+    this.ram = new Uint8Array(0x10000); this.sid = new Uint8Array(32); this.log = log; this.t = 0; this.s2 = 0; this.s3 = 0;
     this.ciaLat = 0x4025; this.ciaCtl = 0; this.raster = 0;
   }
   Mem.prototype.io = function () { var b = this.ram[1] & 7; return b !== 0 && b !== 4 && (b & 4); };   // E/S visível em $D000-$DFFF
@@ -171,7 +171,8 @@ var RGSID = (function () {
   };
   Mem.prototype.wr = function (a, v) {
     if (a >= 0xD000 && a < 0xE000 && this.io()) {
-      if (a >= 0xD400 && a < 0xD800) { var r = a & 31; if (r < 25) { this.sid[r] = v; this.log(r, v); } return; }
+      if (a >= 0xD400 && a < 0xD800) { var r = a & 31, a5 = a & 0xFFE0; if (r < 25) { if (this.s2 && a5 === this.s2) { this.log(r | 32, v); return; } if (this.s3 && a5 === this.s3) { this.log(r | 64, v); return; } this.sid[r] = v; this.log(r, v); } return; }
+      if (a >= 0xDE00 && (this.s2 && (a & 0xFFE0) === this.s2 || this.s3 && (a & 0xFFE0) === this.s3)) { if ((a & 31) < 25) this.log((a & 31) | ((a & 0xFFE0) === this.s2 ? 32 : 64), v); return; }
       if (a === 0xDC04) { this.ciaLat = (this.ciaLat & 0xFF00) | v; return; }
       if (a === 0xDC05) { this.ciaLat = (this.ciaLat & 0xFF) | (v << 8); return; }
       if (a === 0xDC0E) { this.ciaCtl = v; return; }
@@ -199,6 +200,9 @@ var RGSID = (function () {
       if (r === 0x18) { if (v === last18 || tt - t18 < 0.002) return; last18 = v; t18 = tt; }
       if (L.length < 4e6) L.push(tt, 20, r, v);
     });
+    // PSID v3 e v4: o endereço do 2º e do 3º SID (de $D420 a $D7E0; de $DE00 a $DFE0)
+    var ends = function (o, v) { var x = ver >= v && dataO > o ? b[o] : 0; return x && !(x & 1) && (x >= 0x42 && x <= 0x7E || x >= 0xE0 && x <= 0xFE) ? 0xD000 | x << 4 : 0; };
+    mem.s2 = ends(0x7A, 3); mem.s3 = ends(0x7B, 4);
     mem.ram.set(b.subarray(p, Math.min(b.length, p + 0x10000 - load)), load);
     // ROM do KERNAL não existe: rotinas de saída de interrupção viram "PLA TAY PLA TAX PLA RTI"
     // (só onde a música não tem código: o player do Sidplayer, no MUS, fica em $E000-$EC95)
@@ -1488,15 +1492,23 @@ var RGFMT_MAKE = function (api) {
     var hlt = function (o) { return o >= 2 && ((b[o - 2] << 8) | b[o - 1]) === 0x14F; };
     return hlt(v1) && hlt(v2) && hlt(v3) ? v3 : -1;
   }
-  function musToPSID(b) {
+  var SIDPLAYER2 = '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';   // o da 2ª parte (.str): toca no segundo SID, em $D500
+  function musToPSID(b, st) {   // st: a segunda parte (.str), se houver; ou as duas já juntas em b
     var v3 = musDetecta(b); if (v3 < 0) return null;
-    var pl = typeof atob === 'function' ? Uint8Array.from(atob(SIDPLAYER1), function (c) { return c.charCodeAt(0); }) : new Uint8Array(Buffer.from(SIDPLAYER1, 'base64'));
+    var n1 = b.length;
+    if (!(st && musDetecta(st) >= 0)) { st = null; var f1 = v3; while (f1 < b.length && b[f1]) f1++; f1++; if (f1 + 8 < b.length && musDetecta(b.subarray(f1)) >= 0) n1 = f1; }   // (coladas numa só: a 2ª começa depois do texto)
+    if (st) { var bj = new Uint8Array(b.length + st.length); bj.set(b); bj.set(st, b.length); b = bj; }
+    var de64 = function (t) { return typeof atob === 'function' ? Uint8Array.from(atob(t), function (c) { return c.charCodeAt(0); }) : new Uint8Array(Buffer.from(t, 'base64')); }, est = n1 < b.length, pl = de64(SIDPLAYER1);
     var dest = pl[0] | (pl[1] << 8), code = pl.subarray(2);
     if (0x0900 + b.length > dest) return null;   // (não cabe antes do player)
-    var mem = new Uint8Array(dest + code.length - 0x0900);
+    var pl2 = est ? de64(SIDPLAYER2) : null, de2 = est ? pl2[0] | (pl2[1] << 8) : 0, mem = new Uint8Array(est ? de2 + pl2.length - 2 - 0x0900 : dest + code.length - 0x0900);
     mem.set(b, 0); mem.set(code, dest - 0x0900);
     for (var k = 0; k < 12; k++) mem[dest - 0x0900 + 0x424 - 29 + k] = 0xEA;   // leituras inúteis do SID viram NOP (como o libsidplayfp)
     mem[dest - 0x0900 + 0xC6E] = 0x02; mem[dest - 0x0900 + 0xC70] = 0x09;   // o player aponta para os dados ($0902)
+    if (est) {
+      mem.set(pl2.subarray(2), de2 - 0x0900); for (k = 0; k < 12; k++) mem[de2 - 0x0900 + 0x424 - 29 + k] = 0xEA;
+      mem[de2 - 0x0900 + 0xC6E] = (0x0902 + n1) & 0xFF; mem[de2 - 0x0900 + 0xC70] = (0x0902 + n1) >> 8;
+    }
     // créditos: linhas em PETSCII depois da 3ª voz
     var linhas = [], q = v3, cur = '';
     while (q < b.length && b[q]) { var ch = b[q++]; if (ch === 0x0D) { linhas.push(cur.trim()); cur = ''; } else if (ch === 0x9D) cur = cur.slice(0, -1); else if (ch >= 0x20 && ch < 0x60) cur += String.fromCharCode(ch); else if ((ch >= 0xC1 && ch <= 0xDA) || (ch >= 0x61 && ch <= 0x7A)) cur += String.fromCharCode((ch & 0x1F) + 0x40); }   // (como o libsidplayfp: maiúsculas; 0x9D apaga)
@@ -1506,6 +1518,7 @@ var RGFMT_MAKE = function (api) {
     h.set([0x50, 0x53, 0x49, 0x44, 0, 2, 0, 0x7C, 0x09, 0x00, 0xEC, 0x60, 0xEC, 0x80, 0, 1, 0, 1, 0, 0, 0, 1]);
     str(0x16, linhas[0] || ''); str(0x36, linhas[1] || ''); str(0x56, linhas[2] || '');
     h[0x77] = 0x14;   // PAL, 6581
+    if (est) { h[5] = 3; h.set([0xFC, 0x90, 0xFC, 0x96], 0x0A); h[0x7A] = 0x50; h[0x77] = 0x54; }   // dois SID
     var out = new Uint8Array(0x7C + mem.length); out.set(h); out.set(mem, 0x7C);
     return out;
   }
@@ -1923,10 +1936,21 @@ var RGFMT_MAKE = function (api) {
       // formatos raros do Amiga (rg-raros.wasm: nuade e TFMX): o que cada voz da Paula tocou, em comandos próprios:
       // 0xEA v0 v1 v2 v3 (valor) · 0xEF cc op il ih: op 1 = taxa (Hz x 256) · 3 = volume (0-65535) · 4 = liga com a amostra n · 5 = cala
       var asmp = []; for (i = 0; i + 3 < R.tab.length; i += 4) asmp.push({ off: R.tab[i], len: R.tab[i + 1], ls: R.tab[i + 2], le: R.tab[i + 3] });
+      var CKP = {}, LGP = {}, ligaP = function (c, off, hz) { if (!LGP[c]) { LGP[c] = 1; V.clock(off, CKP[c] || hz); if (c === 112) { V.h[0x28] = CKP[115] ? 3 : 9; V.h[0x2A] = CKP[115] ? 15 : 16; } } };
       for (i = 0; i < n; i++) {
         if (R.loopAt >= 0 && V.lp == null && L[i * 4] >= R.loopAt - 1e-4) { V.at(R.loopAt); V.laco(); }
         var cP = L[i * 4 + 1], vP = L[i * 4 + 2], xP = L[i * 4 + 3] >>> 0;
         V.at(L[i * 4]);
+        if (cP >= 109) {   // formatos com chip de som (FMP, Euphony, SGC, TFMX do Atari ST...): 109 = relógio; os outros, escritas no chip
+          if (cP === 109) CKP[vP] = xP;
+          else if (cP === 110) { ligaP(110, 0x48, 7987200); V.put(vP >= 256 ? 0x57 : 0x56, vP & 255, xP & 255); }
+          else if (cP === 111) { ligaP(111, 0x2C, 8000000); V.put(vP >= 256 ? 0x53 : 0x52, vP & 255, xP & 255); }
+          else if (cP === 112) { ligaP(112, 0x0C, 3579545); V.put(vP ? 0x4F : 0x50, xP & 255); }
+          else if (cP === 113) { ligaP(113, 0x10, 3579545); V.put(0x51, vP & 255, xP & 255); }
+          else if (cP === 114) { ligaP(114, 0x74, 2000000); V.h[0x78] = 0x10; V.put(0xA0, vP & 15, xP & 255); }
+          continue;
+        }
+        if (cP === 99) { V.put(0xEF, vP, 6, xP, 0); continue; }
         if (cP === 95 || cP === 96) { V.put(0xEA, xP, xP >> 8, xP >> 16, xP >>> 24); V.put(0xEF, vP, cP === 95 ? 1 : 3, 0, 0); }
         else if (cP === 97) V.put(0xEF, vP, 4, xP, xP >> 8);
         else if (cP === 98) V.put(0xEF, vP, 5, 0, 0);
@@ -1935,7 +1959,7 @@ var RGFMT_MAKE = function (api) {
       // passo da música: quase sempre 50 Hz (o quadro do Amiga); com o relógio próprio (CIA) fica a grade de costume
       var c50 = 0, cT = 0; for (i = 0; i < n; i++) if (L[i * 4 + 1] === 97 || L[i * 4 + 1] === 96) { var f50 = L[i * 4] * 50; cT++; if (Math.abs(f50 - Math.round(f50)) < 0.12) c50++; }
       if (cT && c50 / cT > 0.8) V.hz = 50;
-      var paula = { blob: R.blob, smp: asmp, oito: false };
+      var paula = { blob: R.blob, smp: asmp, oito: false, chip: R.chipPcm | 0 };
       for (i = 0; i < n; i++) if (L[i * 4 + 1] === 97 && L[i * 4 + 2] > 3) { paula.oito = true; break; }
     } else if (kind === 'gsf') {
       // Game Boy Advance: os 4 canais "de Game Boy" viram o Game Boy do VGM; os canais de sample do driver MP2K vêm em comandos próprios:
@@ -1973,7 +1997,7 @@ var RGFMT_MAKE = function (api) {
       var gba = { blob: R.blob, smp: gsmp, pcm: pcmF };
       info.system = info.system || 'Game Boy Advance';
     } else if (kind === 'sid') {
-      for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 20) continue; V.at(L[i * 4]); V.put(0xDA, 0, L[i * 4 + 2], L[i * 4 + 3]); }
+      for (i = 0; i < n; i++) { if (L[i * 4 + 1] !== 20) continue; V.at(L[i * 4]); V.put(0xDA, L[i * 4 + 2] >> 5, L[i * 4 + 2] & 31, L[i * 4 + 3]); }
       info.system = 'Commodore 64 (SID ' + (R.info.model || '6581') + ')';
     } else if (kind === 'ay') {
       V.clock(0x74, 1773400);
@@ -2181,25 +2205,30 @@ var RGFMT_MAKE = function (api) {
     var ip = M._rgx_info(0) >> 3, h = M.HEAPF64, dur = h[ip + 3] > 0 ? h[ip + 1] + h[ip + 2] : h[ip];
     var secs = Math.min(300, dur > 0 ? dur / 1000 : 180), cnt = M._rgx_notes(0, secs);
     var L = new Float64Array(M.HEAPF64.buffer, M._rgx_notes_log(), cnt * 4).slice();
-    var kt = /\.kt$/i.test(name || ''), chip = kt ? 'klystrack' : 'HivelyTracker', B = new Builder(kt ? 'KT' : 'HVL'), off = kt ? 12 : 23;
+    var kt = /\.kt$/i.test(name || ''), pk8 = /\.(ptk|ntk)$/i.test(name || ''), chip = pk8 ? 'ProTrekkr' : kt ? 'klystrack' : 'HivelyTracker', B = new Builder(pk8 ? 'PTK' : kt ? 'KT' : 'HVL'), off = pk8 ? 12 : kt ? 12 : 23, solta = [];
     var notas = [], ult = {}, k;
     for (k = 0; k < cnt; k++) {
-      var ch = L[k * 4 + 1], ins = L[k * 4 + 3] || ult[ch] || 0; ult[ch] = ins;
+      if (pk8 && L[k * 4 + 2] < 0) { solta.push({ t: L[k * 4], ch: L[k * 4 + 1] }); continue; }
+      var ch = L[k * 4 + 1], ins = pk8 ? (L[k * 4 + 3] < 128 || L[k * 4 + 3] > 511 ? L[k * 4 + 3] : ult[ch] || 0) : L[k * 4 + 3] || ult[ch] || 0; ult[ch] = ins;
       notas.push({ t: L[k * 4], ch: ch, n: L[k * 4 + 2] + off, ins: ins });
     }
     // o fim de cada nota: a próxima do mesmo canal
     var porCanal = {};
     notas.forEach(function (x) { (porCanal[x.ch] = porCanal[x.ch] || []).push(x); });
     Object.keys(porCanal).forEach(function (c) { var l = porCanal[c]; for (var i = 0; i < l.length; i++) l[i].fim = i + 1 < l.length ? l[i + 1].t : secs; });
+    solta.forEach(function (s) { var l = porCanal[s.ch] || []; for (var i = l.length - 1; i >= 0; i--) if (l[i].t <= s.t + 1e-6) { if (s.t < l[i].fim && s.t > l[i].t) l[i].fim = s.t; break; } });
     // primeira vez de cada instrumento
     var prim = {};
+    // (ProTrekkr: canal = canal * 8 + subcanal; melhor a vez em que a nota soa sozinha no canal, e mais comprida)
+    if (pk8) notas.forEach(function (x, i) { x.so = true; for (var j = i - 1; j >= 0 && j > i - 40; j--) { var y = notas[j]; if (y.ch !== x.ch && y.ch >> 3 === x.ch >> 3 && y.fim > x.t + 0.01) { x.so = false; y.so = false; } } });
+    if (pk8) notas.forEach(function (x) { var p = prim[x.ins], q = function (z) { return (z.so ? 10 : 0) + Math.min(3, z.fim - z.t) - z.t / 200; }; if (!p || q(x) > q(p)) prim[x.ins] = x; }); else
     notas.forEach(function (x) { if (!prim[x.ins]) prim[x.ins] = x; });
     var pedidos = {};
-    Object.keys(prim).forEach(function (ins) { var x = prim[ins]; (pedidos[x.ch] = pedidos[x.ch] || []).push(x); });
+    Object.keys(prim).forEach(function (ins) { var x = prim[ins]; var cq = pk8 ? x.ch >> 3 : x.ch; (pedidos[cq] = pedidos[cq] || []).push(x); });
     var tbs = {};
     Object.keys(pedidos).forEach(function (c) {
       var l = pedidos[c].sort(function (a, z) { return a.t - z.t; }), segs = [], tot = 0;
-      l.forEach(function (x) { var a = x.t, z = Math.min(x.fim, x.t + 2); if (z - a < 0.05) z = a + 0.05; segs.push(a, z); x.ns = Math.round((z - a) * 44100); tot += x.ns + 2; });
+      l.forEach(function (x) { var a = x.t, z = Math.min(x.fim, x.t + (pk8 ? 6 : 2)); if (z - a < 0.05) z = a + 0.05; if (pk8 && segs.length && a < segs[segs.length - 1]) segs[segs.length - 1] = a, l[l.indexOf(x) - 1].ns = Math.round((a - segs[segs.length - 2]) * 44100); segs.push(a, z); x.ns = Math.round((z - a) * 44100); tot += x.ns + 2; });
       var sp = M._malloc(segs.length * 8), op = M._malloc(tot * 4);
       M.HEAPF64.set(segs, sp >> 3);
       M._rgx_solo(0, +c, sp, l.length, op);
@@ -2209,13 +2238,13 @@ var RGFMT_MAKE = function (api) {
         var d = all.slice(pos, pos + x.ns); pos += x.ns;
         var pk = 0; for (var i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
         if (pk > 0.0001) for (var j = 0; j < d.length; j++) d[j] /= pk;
-        tbs[x.ins] = { tb: pcmTimbre(B, chip, 'i' + x.ins, d, 44100, -1, x.n, 'Instrumento ' + x.ins, null, x.n), pk: pk };
+        tbs[x.ins] = { tb: pcmTimbre(B, chip, 'i' + x.ins, d, 44100, -1, x.n, (x.ins > 511 ? 'TB-303 ' + ((x.ins >> 5 & 1) + 1) + ' \u00b7 sequ\u00eancia ' + ((x.ins & 31) + 1) : 'Instrumento ' + x.ins), null, x.n), pk: pk };
       });
     });
     notas.forEach(function (x) {
       var T = tbs[x.ins]; if (!T) return;
-      var ch = chip + ' · Canal ' + (x.ch + 1);
-      notaOn(B, chip, ch, 'Canal ' + (x.ch + 1), x.t * SR, x.n, Math.min(1, T.pk * 1.5 + 0.2), 64, T.tb);
+      var cn = 'Canal ' + (pk8 ? (x.ch >> 3) + 1 + (x.ch & 7 ? '.' + ((x.ch & 7) + 1) : '') : x.ch + 1), ch = chip + ' · ' + cn;
+      notaOn(B, chip, ch, cn, x.t * SR, x.n, Math.min(1, T.pk * 1.5 + 0.2), 64, T.tb);
       notaOff(B, ch, x.fim * SR);
     });
     fixChans(B);
@@ -2228,7 +2257,7 @@ var RGFMT_MAKE = function (api) {
     if (EXT_XMPMOD.test(e)) return parseXmpMod(M, b, name);
     if (e === 'org') return parseOrg(M, b);
     if (e === 'ptcop' || e === 'pttune') return parsePxt(M, b, name);
-    if (/^(hvl|ahx|thx|kt)$/.test(e)) return parseSynth(M, b, name);
+    if (/^(hvl|ahx|thx|kt|ptk|ntk)$/.test(e)) return parseSynth(M, b, name);
     return null;
   }
 
@@ -3509,24 +3538,27 @@ var RGVGM = (function () {
     }
     // ── SID do Commodore 64 (vem de .sid): 3 vozes com triângulo, serra, pulso de largura variável e ruído, e envelope ADSR ──
     // (comando próprio 0xDA 00 rr dd; o envelope roda dentro do chip, então é refeito aqui quadro a quadro)
-    var sid = null, SID_ATK = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000];
+    var sid = null, sids = [], SID_ATK = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000];
     var SAW32 = []; for (var sw2 = 0; sw2 < 32; sw2++) SAW32.push(Math.round(sw2 * 15 / 31));
-    function sidInit() {
-      sid = { clock: (opts && opts.sidClock) || 985248, r: new Uint8Array(32), ch: [], env: [] };
-      for (var k = 0; k < 3; k++) { var pc = new PSGChan(col, 'Voz ' + (k + 1), 'SID', REC); mchan(pc.id, pc.chip, pc.label, 'psg'); sid.ch.push(pc); chans.push(pc); sid.env.push({ lvl: 0, st: 'rel' }); }
+    function sidInit(q) {   // q: 0, ou 1 e 2 (músicas com dois ou três SID)
+      var nq = q ? 'SID #' + (q + 1) : 'SID', sid = { clock: (opts && opts.sidClock) || 985248, r: new Uint8Array(32), ch: [], env: [] };
+      for (var k = 0; k < 3; k++) { var pc = new PSGChan(col, 'Voz ' + (k + 1), nq, REC); mchan(pc.id, pc.chip, pc.label, 'psg'); sid.ch.push(pc); chans.push(pc); sid.env.push({ lvl: 0, st: 'rel' }); }
+      return sid;
     }
-    function sidWrite(a, d) {
-      if (!sid) sidInit();
+    function sidWrite(q, a, d) {
+      if (!sids[0]) sid = sids[0] = sidInit(0);
+      if (q > 2) return; if (!sids[q]) { while (sids.length <= q) sids.push(sidInit(sids.length)); }
+      var S = sids[q];
       a &= 31; if (a > 24) return;
       var v = Math.floor(a / 7);
       if (v < 3 && a % 7 === 4) {
-        var old = sid.r[a];
-        if ((d & 1) && !(old & 1)) { sid.env[v].st = 'atk'; sid.ch[v].trig = true; }
-        else if (!(d & 1) && (old & 1)) sid.env[v].st = 'rel';
+        var old = S.r[a];
+        if ((d & 1) && !(old & 1)) { S.env[v].st = 'atk'; S.ch[v].trig = true; }
+        else if (!(d & 1) && (old & 1)) S.env[v].st = 'rel';
       }
-      sid.r[a] = d;
+      S.r[a] = d;
     }
-    function sidFrame() {
+    function sidFrame(sid) {
       var dt = FRAME / 44100 * 1000, master = (sid.r[0x18] & 15) / 15;
       for (var v = 0; v < 3; v++) {
         var o = v * 7, R = sid.r, e = sid.env[v], pc = sid.ch[v], ad = R[o + 5], sr = R[o + 6];
@@ -4410,23 +4442,27 @@ var RGVGM = (function () {
     // ── Paula do Amiga (vem do rg-raros.wasm): 4 vozes de sample; os formatos com 7 ou 8 vozes ocupam uma segunda Paula ──
     var paus = null, PAUB = opts && opts.paula;
     function pauCmd(c, op, id) {
-      if (!paus) { var q1 = pcmChanSet('Paula', 4, 'Canal'), q2 = PAUB && PAUB.oito ? pcmChanSet('Paula #2', 4, 'Canal') : []; paus = { ch: q1.concat(q2), on: new Uint8Array(8), fr: new Float64Array(8), vol: new Float64Array(8), fim: new Float64Array(8) }; }
-      if (c > 7 || !paus.ch[c]) return;
+      if (!paus) {   // (o PPZ8 do PC-98 vai no C140 e o RF5C68 do FM Towns nele mesmo: esses têm posição por voz)
+        var pk = PAUB && PAUB.chip || 0, qn = pk === 1 ? pcmChanSet('RF5C68', 8, 'Canal') : pk === 2 ? pcmChanSet('C140', 24, 'Canal') : pcmChanSet('Paula', 4, 'Canal').concat(PAUB && PAUB.oito ? pcmChanSet('Paula #2', 4, 'Canal') : []);
+        paus = { nome: ['Paula', 'RF5C68', 'C140'][pk], ch: qn, on: new Uint8Array(24), fr: new Float64Array(24), vol: new Float64Array(24), pan: new Uint8Array(24).fill(64), fim: new Float64Array(24) };
+      }
+      if (!paus.ch[c]) return;
       if (op === 1) { paus.fr[c] = GBA_V / 256; if (paus.on[c] && paus.fr[c] > 0) paus.ch[c].setRate(paus.fr[c]); }
       else if (op === 3) { paus.vol[c] = GBA_V / 65535; if (paus.on[c]) paus.ch[c].setVol(paus.vol[c]); }
       else if (op === 4) {
         var S = PAUB && PAUB.smp[id]; if (!S || !S.len) return;
-        var rate = paus.fr[c] || 8287, s = pcmSample('Paula', 'a' + id, function () {
+        var rate = paus.fr[c] || 8287, s = pcmSample(paus.nome, 'a' + id, function () {
           var n = S.ls >= 0 ? Math.min(S.len, S.le) : S.len, o = new Float32Array(n); for (var i = 0; i < n; i++) o[i] = ((PAUB.blob[S.off + i] << 24) >> 24) / 128;
           return { data: o, loop: S.ls >= 0 && S.ls < n ? S.ls : -1 };
         }, rate);
         if (!s) return;
         if (paus.on[c]) paus.ch[c].keyOff();
         if (s.base == null && s.loop >= 0 && !s.loopTried) loopPitch(s);
-        paus.ch[c].keyOn(s, rate, paus.vol[c], 64); paus.on[c] = 1; paus.fim[c] = S.ls >= 0 ? 1e15 : t + S.len / rate * 44100;
+        paus.ch[c].keyOn(s, rate, paus.vol[c], paus.pan[c]); paus.on[c] = 1; paus.fim[c] = S.ls >= 0 ? 1e15 : t + S.len / rate * 44100;
       } else if (op === 5) { if (paus.on[c]) { paus.ch[c].keyOff(); paus.on[c] = 0; } }
+      else if (op === 6) paus.pan[c] = id & 127;
     }
-    function pauFrame() { for (var c = 0; c < 8; c++) if (paus.on[c] && t >= paus.fim[c]) { paus.ch[c].keyOff(paus.fim[c]); paus.on[c] = 0; } }
+    function pauFrame() { for (var c = 0; c < paus.ch.length; c++) if (paus.on[c] && t >= paus.fim[c]) { paus.ch[c].keyOff(paus.fim[c]); paus.on[c] = 0; } }
     var gbas = null, GBAB = opts && opts.gba, GBA_V = 0;
     function gbaDecode(S) {
       var buf = GBAB.blob, o = S.off, out, i;
@@ -5876,7 +5912,7 @@ var RGVGM = (function () {
         if (vsu) vsuFrame();
         if (vrc6) vrc6Frame();
         if (sdsp) sdspFrame();
-        if (sid) sidFrame();
+        sids.forEach(sidFrame);
         PSX1.frame(); if (PSX2) PSX2.frame();
         if (scsps) satFrame();
         if (aicas) aicaFrame();
@@ -5960,7 +5996,7 @@ var RGVGM = (function () {
         if (c === 0xEA) { GBA_V = (b[p + 1] | (b[p + 2] << 8) | (b[p + 3] << 16) | (b[p + 4] << 24)) >>> 0; p += 5; continue; }   // GBA: driver MP2K (vindo de GSF)
         if (c === 0xEF) { pauCmd(b[p + 1], b[p + 2], b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }   // Paula do Amiga (rg-raros.wasm)
         if (c === 0xEB) { gbaCmd(b[p + 1], b[p + 2], b[p + 3] | (b[p + 4] << 8)); p += 5; continue; }
-        if (c === 0xDA) { sidWrite(b[p + 2], b[p + 3]); p += 4; continue; }                                    // SID do C64 (comando próprio, vindo de .sid) // N163 (comando próprio, vindo de NSF)
+        if (c === 0xDA) { sidWrite(b[p + 1], b[p + 2], b[p + 3]); p += 4; continue; }                                    // SID do C64 (comando próprio, vindo de .sid) // N163 (comando próprio, vindo de NSF)
         if (c === 0xC7) { if (vsu && !(b[p + 1] & 0x80)) vsuWrite((b[p + 1] << 8) | b[p + 2], b[p + 3]); p += 4; continue; }
         if (c === 0x5D) { if (ymz) ymzWrite(b[p + 1], b[p + 2]); p += 3; continue; }
         if (c === 0xD0) { var op4 = b[p + 1] & 0x7F; if (opl4 && !(b[p + 1] & 0x80)) { if (op4 < 2) oplWrite(opl.ymf278b, op4, b[p + 2], b[p + 3]); else if (op4 === 2) opl4Write(b[p + 2], b[p + 3]); } p += 4; continue; }
@@ -6156,7 +6192,7 @@ var RGVGM = (function () {
     Object.keys(fm).forEach(function (k) { if (fm[k].used) chips.push(fm[k].chip); });
     Object.keys(opl).forEach(function (k) { if (opl[k].used) chips.push(opl[k].chip); });
     if (sn) chips.push('SN76489'); if (sn2) chips.push('SN76489 #2'); if (nes) chips.push('NES APU'); if (fds && col.list.some(function (tt) { return tt.chip === 'NES FDS'; })) chips.push('NES FDS'); if (gb) chips.push('Game Boy');
-    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); if (sid) chips.push('SID'); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (aicas) chips.push('AICA'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (paus) { chips.push('Paula'); if (paus.ch.length > 4) chips.push('Paula #2'); } if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); rgcLista.forEach(function (o) { chips.push(o.d.nome); }); if (x1) chips.push('X1-010');
+    if (huc) chips.push('HuC6280'); if (scc) chips.push(scc.plus ? 'K052539' : 'K051649'); if (vrc6) chips.push('VRC6'); if (n163) chips.push('N163'); if (sdsp) chips.push('S-DSP'); sids.forEach(function (x, q) { chips.push(q ? 'SID #' + (q + 1) : 'SID'); }); if (PSX1.ativo()) chips.push('SPU'); if (PSX2 && PSX2.ativo()) chips.push('SPU #2'); if (scsps) chips.push('SCSP'); if (aicas) chips.push('AICA'); if (ndss) chips.push('NDS'); if (gbas) chips.push('GBA'); if (paus) { if (chips.indexOf(paus.nome) < 0) chips.push(paus.nome); if (paus.nome === 'Paula' && paus.ch.length > 4) chips.push('Paula #2'); } if (vsu) chips.push('VSU'); if (ws) chips.push('WonderSwan'); if (mikey) chips.push('Mikey'); if (opx && Object.keys(opx.rec).length) chips.push('YMF271'); if (opx && Object.keys(opx.pcm).length) chips.push('YMF271'); if (saa) chips.push('SAA1099'); if (pokey) chips.push('Pokey'); rgcLista.forEach(function (o) { chips.push(o.d.nome); }); if (x1) chips.push('X1-010');
     [[oki, 'OKIM6295'], [oki58, 'OKIM6258'], [spcm, 'SegaPCM'], [k53, 'K053260'], [rf, 'RF5C68'], [rf2, 'RF5C164'], [c352, 'C352'], [qs, 'QSound'], [ymz, 'YMZ280B'], [opl4, 'YMF278B'], [ga20, 'GA20'], [x1, 'X1-010'], [c140, c140 && c140.type === 2 ? 'C219' : 'C140'], [k539, 'K054539'], [mpcm, 'MultiPCM'], [es6, 'ES5506'], [es5, 'ES5505'], [es3, 'ES5503'], [upd, 'uPD7759'], [scsp, 'SCSP']].forEach(function (x) {
       if (x[0] && x[0].ch.some(function (c) { return c.seen || c.nDrum || c.nTone; })) chips.push(x[1]);
     }); if (ay) chips.push(ayName); if (ay2) chips.push(ayName + ' #2');
@@ -7404,12 +7440,12 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     function addSys(def, chipName) {
       if (L.sys.length >= 32 || L.names.length + def.ch.length > 128) return null;
       var base = L.names.length;
-      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', ayR: def.ayR || 0, fm: def.fm || null, opl: def.opl || null, key: chipName ? chipName.replace(/ #2$/, '') : 'reserva' });
-      def.ch.forEach(function (c) { L.names.push(c.n + (chipName && / #2$/.test(chipName) ? ' #2' : '')); L.shorts.push(c.s); L.fam.push(typeof c.f === 'string' ? FAM[c.f] : c.f); });
+      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', ayR: def.ayR || 0, fm: def.fm || null, opl: def.opl || null, key: chipName ? chipName.replace(/ #[23]$/, '') : 'reserva' });
+      def.ch.forEach(function (c) { L.names.push(c.n + (chipName && / #[23]$/.test(chipName) ? chipName.slice(-3) : '')); L.shorts.push(c.s); L.fam.push(typeof c.f === 'string' ? FAM[c.f] : c.f); });
       return base;
     }
     order.forEach(function (chip) {
-      var base = chip.replace(/ #2$/, ''), cl = byChip[chip], labels = cl.map(function (c) { return c.label; });
+      var base = chip.replace(/ #[23]$/, ''), cl = byChip[chip], labels = cl.map(function (c) { return c.label; });
       var def = SYSDEF(base, labels, res);
       if (!def) { cl.forEach(function (c) { fb.push(c); }); L.missing.push(chip); return; }
       // canais que o sistema do Furnace não tem (ex.: PCM do WonderSwan) vão para a reserva

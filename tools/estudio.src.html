@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="rg-skins.js?v=2"></script>
-<script src="rg-import-raros.js?v=2"></script>
+<script src="rg-import-raros.js?v=3"></script>
 <script>
 (function () { // modo computador ou celular: escolha salva, senão detecta pelo tipo de tela
   var m = null; try { m = localStorage.getItem('rgStudioMode'); } catch (e) {}
@@ -834,15 +834,15 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
     // formatos raros (rg-import-raros.js): ZX Spectrum e Sam Coupé viram VGM; os do OpenMPT, IT; os do Amiga, as notas da Paula
     var RI = window.RGRAROSIMP;
     if (RI && (RI.tipo(nm) || RI.psmZx(u8, nm))) return Promise.all([RI.psmZx(u8, nm) ? RI.zx(u8, nm) : RI.le(u8, nm, function (n) { return sibling(path, n); }, 0), 0]).then(function (a) {
-      var x = a[0]; if (x.como) return parseSong(path + (/\.sid$/.test(x.como) ? '.sid' : '.pt3'), x.u8 || u8);
-      return Promise.resolve().then(function () { var r = RGVGM.parse(x.u8, { events: true, pcm: true, name: x.name, rip: x.rip }); if (x.formato) r.format = x.formato; return r; });
+      var x = a[0]; if (x.como) return parseSong(path + /\.[a-z0-9]+$/i.exec(x.como)[0], x.u8 || u8);
+      return Promise.resolve().then(function () { var r = RGVGM.parse(x.u8, { events: true, pcm: true, name: x.name, rip: x.rip, rgx: x.rgx }); if (x.formato) r.format = x.formato; return r; });
     });
     // MO3: vira IT (OpenMPT) e segue como IT
     if (/\.mo3$/i.test(nm) || (u8.length > 4 && u8[0] === 0x4D && u8[1] === 0x4F && u8[2] === 0x33)) return loadMo3().then(function (M) {
       var r = RGVGM.parse(mo3ParaIt(M, u8), { events: true, pcm: true, name: nm.replace(/\.mo3$/i, '.it') }); r.format = 'MO3'; return r;
     });
     // MUS do Sidplayer (Commodore 64): vira PSID com o player do Sidplayer e segue como SID
-    if (/\.mus$/i.test(nm) && RGVGM.fmt.musDetecta(u8) >= 0) return ripParse(path, RGVGM.fmt.musToPSID(u8), nm).then(function (r) { r.format = 'MUS'; return r; });
+    if (/\.mus$/i.test(nm) && RGVGM.fmt.musDetecta(u8) >= 0) return (RI ? RI.str(u8, nm, function (n) { return sibling(path, n); }) : Promise.resolve(u8)).then(function (u) { return ripParse(path, RGVGM.fmt.musToPSID(u), nm); }).then(function (r) { r.format = 'MUS'; return r; });
     // MDX (Sharp X68000)
     if (/\.mdx$/i.test(nm)) {
       var I = RGVGM.fmt.mdxInfo(u8) || { title: '', pdx: '' };
@@ -1635,7 +1635,7 @@ html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0;--acd:#c8d8f0}
   function openLocalFiles(files) {
     var fuis = Array.prototype.filter.call(files, function (f) { return /\.fui$/i.test(f.name); });
     if (fuis.length) { openFui(fuis); if (fuis.length === files.length) return; }
-    var LIB_RE = /^(?:smpl|smp|sam)\.|\.(pdx|psflib|psf2lib|gsflib|2sflib|usflib|snsflib|ssflib|dsflib|qsflib|ncsflib|smpl|sam|smp|ins|instr|ss)$/i;   // bibliotecas dos PSF: ficam guardadas, mas não viram música da lista
+    var LIB_RE = /^(?:smpl|smp|sam)\.|\.(pdx|psflib|psf2lib|gsflib|2sflib|usflib|snsflib|ssflib|dsflib|qsflib|ncsflib|smpl|sam|smp|ins|instr|ss|set|str|fmb|pmb|pvi|pzi|p86|ppz|pps|ppc)$/i;   // bibliotecas dos PSF: ficam guardadas, mas não viram música da lista
     var list = Array.prototype.filter.call(files, function (f) { return VGM_RE.test(f.name) || LIB_RE.test(f.name); });
     if (!list.some(function (f) { return VGM_RE.test(f.name); }) && list.length) { list.forEach(function (f) { f.arrayBuffer().then(function (ab) { local['local:lib:' + f.name] = { name: f.name, file: ab, u8: new Uint8Array(ab), lib: true }; }); }); toast(T('Biblioteca guardada: abra agora a música','Library kept: now open the song')); return; }
     if (!list.length) { toast(T('O Chiptune Studio abre arquivos VGM, XGM, NSF, GBS, SPC, SID, PSF, KSS, SAP, HES, AY, S98, MOD, S3M, XM, IT, MIDI e módulos do Furnace, DefleMask, FamiTracker, VGM Music Maker e BambooTracker.','Chiptune Studio opens VGM, XGM, NSF, GBS, SPC, SID, PSF, KSS, SAP, HES, AY, S98, MOD, S3M, XM, IT, MIDI and Furnace, DefleMask, FamiTracker, VGM Music Maker and BambooTracker modules.')); return; }
@@ -2919,7 +2919,7 @@ var AY8930_DUTY = ['3,1%', '6,3%', '12,5%', '25%', '50%', '75%', '87,5%', '93,8%
   }
   function mineIdx(t0) {
     var t = t0 || cur.timbre; if (!t || !voices || !voices.groups) return [];
-    var chipBase = t.chip.replace(/ #2$/, '').replace(/ SSG$/, ''), toks = CHIPTOK[chipBase] || [chipBase.toLowerCase()];
+    var chipBase = t.chip.replace(/ #[23]$/, '').replace(/ SSG$/, ''), toks = CHIPTOK[chipBase] || [chipBase.toLowerCase()];
     var want = {}; t.chanList.forEach(function (c) { want[canon(c)] = 1; });
     var out = [];
     voices.groups.forEach(function (g) {

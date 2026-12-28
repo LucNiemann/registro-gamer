@@ -1,6 +1,6 @@
 // Registro Gamer — ProTrekkr / NoiseTrekker (.ptk): o tocador do próprio ProTrekkr (Franck Charlet, Juan Antonio Arguelles Rius e
 // outros; BSD de 2 cláusulas), na versão sem janelas do rePlayer (Arnaud Nény, MIT). Um wasm à parte (rg-ptk.wasm), porque ele reserva 26 MB.
-// Sintetizadores, TB-303 e efeitos são calculados na hora: toca, mas não há registro de chip para importar no Tracker.
+// Sintetizadores, TB-303 e efeitos são calculados na hora: não há registro de chip; a importação usa as notas e grava cada instrumento tocando sozinho.
 // Copyright (C) 2026 Luc Niemann — SPDX-License-Identifier: GPL-3.0-or-later
 #include "rgx_eng.h"
 #include <algorithm>
@@ -22,12 +22,16 @@ void Unpack_MP3(Uint8* o, short* dst, int no, int nd, int) {
   for (int i = 0; i < nd; i++) dst[i] = (size_t)(i + pula) < v.size() ? v[i + pula] : 0;
 }
 static bool iniciado = false;
+void (*rg_ptk_nota)(int, int, int, int) = nullptr;
+std::vector<double> RGY_NOTAS; static double TNOTA = 0;   // [t, canal * 8 + subcanal, nota (-1: solta), instrumento]
+static void anotaNota(int c, int s, int n, int i) { if (n > 120 || c > 15 || s > 7) return; if (RGY_NOTAS.size() < 4000000) RGY_NOTAS.insert(RGY_NOTAS.end(), { TNOTA, (double)(c * 8 + s), n == 120 ? -1.0 : (double)n, (double)i }); }
+static int BLOCO = 1024;
 class PtkEng : public Eng {
   std::vector<uint8_t> d; double dur = 0; bool fim = false; uint32_t mudo = 0; float gan[32]; double fase = 1; float a[2] = { 0, 0 }, b[2] = { 0, 0 }; float bl[1024 * 2]; int bp = 0, bn = 0;
   void aplica() { for (int i = 0; i < MAX_TRACKS && i < 32; i++) Chan_Mute_State[i] = (mudo >> i & 1) || gan[i] <= 0; }
   bool carrega() { if (Mod_Memory) { free(Mod_Memory); Mod_Memory = nullptr; } done = 0; return Load_Ptk(ReplayerFile(d.data(), d.size())); }
   void amostra(float* x) {
-    if (bp == bn) { memset(bl, 0, sizeof bl); done = 0; bn = (int)Mixer((Uint8*)bl, 1024); if (bn <= 0 || bn > 1024) bn = 1024; bp = 0; }
+    if (bp == bn) { memset(bl, 0, sizeof bl); done = 0; bn = (int)Mixer((Uint8*)bl, BLOCO); if (bn <= 0 || bn > BLOCO) bn = BLOCO; TNOTA += bn / 44100.0; bp = 0; }
     x[0] = bl[bp * 2]; x[1] = bl[bp * 2 + 1]; bp++;
   }
 public:
@@ -54,9 +58,10 @@ public:
   std::string author() override { return txt(artist, 20); }
   std::string system() override { return "ProTrekkr"; }
 };
+int rgy_notas(Eng* e, double seg) { RGY_NOTAS.clear(); TNOTA = 0; BLOCO = 64; e->start(0); e->mute(0); TNOTA = 0; rg_ptk_nota = anotaNota; int16_t b[128]; for (long q = (long)(seg * RATE); q > 0; q -= 64) e->render(b, 64); rg_ptk_nota = nullptr; BLOCO = 1024; e->start(0); return (int)(RGY_NOTAS.size() / 4); }
 Eng* rgy_ptk(const uint8_t* d, int n) { if (!PtkEng::eh(d, n)) return nullptr; auto* e = new PtkEng(); if (e->abrir(d, n)) return e; delete e; return nullptr; }
 // o que a rgy_api.cpp pede
 int rgy_tipo(const std::string& e) { return e == "ptk" || e == "ntk"; }
 bool rgy_pacote(const uint8_t*&, int&, bool&) { return false; }
-PaulaRip PR;
+PaulaRip PR; std::vector<uint8_t> RGY_MOD;
 Eng* rgy_abrir(const std::string&, const std::string&, const uint8_t* d, int n, std::string&) { return rgy_ptk(d, n); }

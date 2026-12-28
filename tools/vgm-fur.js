@@ -333,12 +333,12 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     function addSys(def, chipName) {
       if (L.sys.length >= 32 || L.names.length + def.ch.length > 128) return null;
       var base = L.names.length;
-      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', ayR: def.ayR || 0, fm: def.fm || null, opl: def.opl || null, key: chipName ? chipName.replace(/ #2$/, '') : 'reserva' });
-      def.ch.forEach(function (c) { L.names.push(c.n + (chipName && / #2$/.test(chipName) ? ' #2' : '')); L.shorts.push(c.s); L.fam.push(typeof c.f === 'string' ? FAM[c.f] : c.f); });
+      L.sys.push({ id: def.id, n: def.ch.length, vol: 1, pan: 0, fr: 0, name: def.name, flags: def.flags || '', ayR: def.ayR || 0, fm: def.fm || null, opl: def.opl || null, key: chipName ? chipName.replace(/ #[23]$/, '') : 'reserva' });
+      def.ch.forEach(function (c) { L.names.push(c.n + (chipName && / #[23]$/.test(chipName) ? chipName.slice(-3) : '')); L.shorts.push(c.s); L.fam.push(typeof c.f === 'string' ? FAM[c.f] : c.f); });
       return base;
     }
     order.forEach(function (chip) {
-      var base = chip.replace(/ #2$/, ''), cl = byChip[chip], labels = cl.map(function (c) { return c.label; });
+      var base = chip.replace(/ #[23]$/, ''), cl = byChip[chip], labels = cl.map(function (c) { return c.label; });
       var def = SYSDEF(base, labels, res);
       if (!def) { cl.forEach(function (c) { fb.push(c); }); L.missing.push(chip); return; }
       // canais que o sistema do Furnace não tem (ex.: PCM do WonderSwan) vão para a reserva

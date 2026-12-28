@@ -48,6 +48,10 @@ struct PaulaRip {
   void troca(int v);                                                // chegou na fila
   void olha();                                                      // ondas que o tocador reescreve no lugar viram amostra nova
   void cala(int v); void taxa(int v, double hz); void volume(int v, double x);
+  // os formatos com chip de som: [t, código, registrador, valor]: 109 relógio (chip, Hz), 110 YM2608, 111 YM2612, 112 SN76489
+  // (1 = estéreo do Game Gear), 113 YM2413, 114 YM2149; e a posição (99: 0-127) das vozes de amostra
+  int chipPcm = 0;   // onde vão as vozes de amostra: 0 Paula, 1 RF5C68, 2 C140
+  void reg(int cod, int a, int d); void pan(int v, int p);
 };
 extern PaulaRip PR;
 struct RipEng { virtual bool rip(int track, double seg) = 0; virtual ~RipEng() {} };   // motores que sabem anotar em PR

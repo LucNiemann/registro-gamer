@@ -42,3 +42,20 @@ RGX_API const int8_t* rgx_rip_bloco() { return PR.bloco.data(); }
 RGX_API int rgx_rip_bloco_n() { return (int)PR.bloco.size(); }
 RGX_API double* rgx_rip_tab() { return PR.tab.data(); }
 RGX_API int rgx_rip_tab_n() { return (int)(PR.tab.size() / 4); }
+RGX_API int rgx_rip_chips() { for (size_t i = 1; i < PR.log.size(); i += 4) if (PR.log[i] >= 110) return 1; return 0; }   // escreveu em algum chip de som
+RGX_API int rgx_rip_chip() { return PR.chipPcm; }
+extern "C" void rg_ym_log(int, int) {}   // (gancho do ym2149c: aqui quem anota é o próprio motor)
+extern std::vector<uint8_t> RGY_MOD;
+RGX_API int rgx_mod_n() { return (int)RGY_MOD.size(); }
+RGX_API const uint8_t* rgx_mod() { return RGY_MOD.data(); }
+// ProTrekkr: as notas, e um canal sozinho (os trechos [início, fim) em segundos viram as amostras dos instrumentos)
+extern std::vector<double> RGY_NOTAS; int rgy_notas(Eng*, double);
+RGX_API int rgx_notes(int, double seg) { return E ? rgy_notas(E.get(), seg) : 0; }
+RGX_API double* rgx_notes_log() { return RGY_NOTAS.data(); }
+RGX_API int rgx_solo(int t, int ch, const double* seg, int nseg, float* out) {
+  if (!E || nseg <= 0) return -1; E->start(t); E->mute(~(1u << ch)); int16_t b[512]; long pos = 0, fim = (long)(seg[nseg * 2 - 1] * RATE) + 1; int si = 0; long o = 0;
+  while (pos < fim && si < nseg) { E->render(b, 256);
+    for (int i = 0; i < 256 && si < nseg; i++, pos++) { long a = (long)(seg[si * 2] * RATE), z = (long)(seg[si * 2 + 1] * RATE); while (si < nseg && pos >= z) { si++; if (si < nseg) { a = (long)(seg[si * 2] * RATE); z = (long)(seg[si * 2 + 1] * RATE); } }
+      if (si < nseg && pos >= a && pos < z) out[o++] = (b[2 * i] + b[2 * i + 1]) / 65536.0f; } }
+  E->mute(0); E->start(t); return (int)o;
+}

@@ -83,9 +83,9 @@
   var EXT_OMPT = /\.(mptm|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst|667|dsym|fmt|gtk|gt2|symmod|fst|itp|pt36|sfx2|stk|oxm|mdz|mdr|s3z|xmz|itz|mptmz|uax|cba|etx|gmc|puma|tcb|unic|rtm)$/i;
   // formatos raros (tools/formatos/listas.py): rg-raros.wasm (nuade e TFMX do Amiga, libxmp) e rg-zx.wasm (trackers do ZX
   // Spectrum e do Sam Coup\u00e9, que viram VGM). No Amiga o tipo costuma vir na frente do nome: mdat.turrican
-  var EXT_RAROS = /\.(xmf|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|md|dat|ps|tf|tw|two|one|ex|sc)$/i;
+  var EXT_RAROS = /\.(xmf|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|opi|ovi|ozi|eup|sgc|prt|sc68|hst|4v|4q|mfp|md|dat|ps|tf|tw|two|one|ex|sc)$/i;
   var EXT_ZX = /\.(asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop)$/i;
-  var PRE_AMIGA = /^(mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|md|dat|ps|tf|tw|two|one|ex|sc|gmc|puma|unic|mod|med|okt|okta|ahx|thx|hvl|fc|fc13|fc14|smod|digi|sfx|mmd0|mmd1|mmd2|mmd3|dbm)\./i;
+  var PRE_AMIGA = /^(mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|opi|ovi|ozi|eup|sgc|prt|sc68|hst|4v|4q|mfp|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|md|dat|ps|tf|tw|two|one|ex|sc|gmc|puma|unic|mod|med|okt|okta|ahx|thx|hvl|fc|fc13|fc14|smod|digi|sfx|mmd0|mmd1|mmd2|mmd3|dbm)\./i;
   // motor rgx (rg-extra.wasm): AdLib (AdPlug), Atari ST (YM, SNDH), AY (PT3, VTX, PSG), PC-98 (PMD), HivelyTracker, PxTone, Organya, klystrack
   var EXT_RGX = /\.(mmf|pv|com|sv|prg|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|wsr|spu)$/i;
   var EXT_BYTEBEAT = /\.bytebeat$/i;   // fórmula de bytebeat (texto) — avaliada numa página isolada
@@ -1590,8 +1590,8 @@
   // rg-raros.wasm (tools/rgx/rgy.cpp): as mesmas funções do rg-extra, para os formatos raros
   var rarosPromise = null;
   function loadRaros() {
-    if (!rarosPromise) rarosPromise = loadScript(BASE + 'rg-raros.js?v=1').then(function () {
-      return RGRAROS({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } });
+    if (!rarosPromise) rarosPromise = loadScript(BASE + 'rg-raros.js?v=2').then(function () {
+      return RGRAROS({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } });
     }).catch(function (e) { rarosPromise = null; throw e; });
     return rarosPromise;
   }
@@ -2238,17 +2238,41 @@
   // o tipo na frente do nome (Amiga): mdat.turrican vale como turrican.mdat para escolher o motor
   function nomeComTipo(n) {
     var m = PRE_AMIGA.exec(n.split('\uff5c').pop()); if (!m) return n;   // (arquivo de pasta do aparelho: pasta\uff5cnome)
-    return EXT_CHIP.test(n) || EXT_FUR.test(n) || EXT_AHX.test(n) || EXT_OMPT.test(n) || EXT_RGX.test(n) || EXT_RAROS.test(n) || EXT_ZX.test(n) ? n : n + '.' + m[1].toLowerCase();
+    return /\.(sunvox|gbr|ptk|ntk)$/i.test(n) || EXT_CHIP.test(n) || EXT_FUR.test(n) || EXT_AHX.test(n) || EXT_OMPT.test(n) || EXT_RGX.test(n) || EXT_RAROS.test(n) || EXT_ZX.test(n) ? n : n + '.' + m[1].toLowerCase();
   }
   // extensões usadas por mais de um formato: se o motor de costume não abrir, tentam-se os outros, pelo conteúdo
   var OUTROS = { ftm: ['ompt', 'raros'], ims: ['ompt'], psm: ['zx'], stp: ['zx'], sng: ['goat', 'raros'], mus: ['raros'], ptm: ['raros'], psf: ['raros'], okt: ['raros'], okta: ['raros'], med: ['raros'], sfx: ['raros'], fc: ['raros'], fc13: ['raros'], fc14: ['raros'],
     smod: ['raros'], mod: ['ompt', 'raros'], ts: ['pt3'], unic: ['raros'], gmc: ['raros'], puma: ['raros'], ice: ['raros'], abk: ['raros'], emod: ['raros'] };
   // GoatTracker (.sng): o rg-goat.wasm monta o .sid com o tocador do próprio GoatTracker, e o motor do SID toca
   function loadPtk() {
-    return loadScript(BASE + 'rg-ptk.js?v=1').then(function () {
-      if (!loadPtk.m) loadPtk.m = RGPTK({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } });
+    return loadScript(BASE + 'rg-ptk.js?v=2').then(function () {
+      if (!loadPtk.m) loadPtk.m = RGPTK({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } });
       return loadPtk.m;
     }).catch(function (e) { loadPtk.m = null; throw e; });
+  }
+  // SunVox: a biblioteca do próprio SunVox (o som sai pronto, sem canais separados)
+  function loadSunvox() {
+    return loadScript(BASE + 'rg-sunvox.js?v=1').then(function () {
+      if (!loadSunvox.m) loadSunvox.m = RGSUNVOX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f.replace(/^.*\//, '').replace(/^sunvox\.wasm$/, 'rg-sunvox.wasm') + '?v=1'; } });
+      return loadSunvox.m;
+    }).catch(function (e) { loadSunvox.m = null; throw e; });
+  }
+  // GBR (Game Boy): os bancos do cartucho com os endereços da música → GBS, que o motor do Game Boy toca
+  function gbrParaGbs(b) {
+    if (b.length < 0x4020 || b[0] !== 71 || b[1] !== 66 || b[2] !== 82 || b[3] !== 70) return b;
+    var rom = b.slice(0x20), p = (b[7] & 1) || !(b[7] & 2) ? 10 : 12;
+    if (rom.length <= 0x8000 && b[5] === 1 && b[6] === 0) { var x = rom.slice(0, 0x4000); rom.copyWithin(0, 0x4000); rom.set(x, 0x4000); }
+    var o = new Uint8Array(0x70 + rom.length - 0x400);
+    o.set([71, 66, 83, 1, 255, 1, 0, 4, b[8], b[9], b[p], b[p + 1], 0xFE, 0xFF, p === 12 ? b[14] : 0, p === 12 ? b[15] | 4 : 0]); o.set(rom.subarray(0x400), 0x70); return o;
+  }
+  // o que muda no arquivo antes do motor: GBR vira GBS; o .mus estéreo do Sidplayer leva junto a segunda parte (.str)
+  function preparaBytes(b, real, url) {
+    if (/\.gbr$/i.test(real)) return gbrParaGbs(b);
+    if (!/\.mus$/i.test(real) || !musC64(b)) return b;
+    return baixarPdx(url, real.replace(/\.mus$/i, '.str')).then(function (s) {
+      if (!s || !musC64(s)) return b;
+      var o = new Uint8Array(b.length + s.length); o.set(b); o.set(s, b.length); return o;
+    }, function () { return b; });
   }
   function goatSid(b) {
     if (b.length < 100 || b[0] !== 71 || b[1] !== 84 || b[2] !== 83) return Promise.reject(new Error('Formato não suportado'));   // "GTS"
@@ -2264,6 +2288,7 @@
     });
     if (q === 'raros') return Promise.all([ensureRing(), loadRaros()]).then(function (a) { return makeRgxEngine(a[1], true); });
     if (q === 'ptk') return Promise.all([ensureRing(), loadPtk()]).then(function (a) { return makeRgxEngine(a[1], true); });   // ProTrekkr, NoiseTrekker
+    if (q === 'sunvox') return Promise.all([ensureRing(), loadSunvox()]).then(function (a) { return makeRgxEngine(a[1], true); });
     if (q === 'ompt') return Promise.all([ensureRing(), loadOmpt()]).then(function (a) { return makeOmptEngine(a[1]); });
     if (q === 'pt3') return Promise.all([ensureRing(), loadRgx()]).then(function (a) { return makeRgxEngine(a[1]); });
     return Promise.all([ensureRing(), loadChipCore()]).then(function (a) { return makeChipEngine(a[1], a[2], 'vgm', 'zx' + ext); });
@@ -2271,6 +2296,7 @@
   // Cria o motor certo para o formato e carrega o arquivo (usado para tocar e para medir o volume)
   function openEngine(url, sub, stale, nativo) {
     var name = nomeComTipo(fileName(url)), real = fileName(url).split('\uff5c').pop(), ext = (name.split('.').pop() || '').toLowerCase();
+    if (ext === 'gbr') { name += '.gbs'; ext = 'gbs'; }
     var wtype = null;
     for (var k in EXT_WOTHKE) if (EXT_WOTHKE[k].test(name)) wtype = k;
 
@@ -2310,6 +2336,8 @@
       enginePromise = motorDe('raros', ext);
     } else if (/\.(ptk|ntk)$/i.test(name)) {
       enginePromise = motorDe('ptk', ext);
+    } else if (/\.sunvox$/i.test(name)) {
+      enginePromise = motorDe('sunvox', ext);
     } else if (EXT_OMPT.test(name)) {
       enginePromise = Promise.all([ensureRing(), loadOmpt()]).then(function (a) { return makeOmptEngine(a[1]); });
     } else if (EXT_AUDIO.test(name)) {
@@ -2333,8 +2361,10 @@
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.arrayBuffer();
       }).then(function (buf) {
+        return preparaBytes(new Uint8Array(buf), real, url);
+      }).then(function (buf) {
         if (stale()) throw 'stale';
-        bytes = new Uint8Array(buf);
+        bytes = buf;
         return engine.load(bytes, EXT_RAROS.test(name) ? real : name, url, sub);
       });
     }).catch(function (err) {
@@ -2440,7 +2470,7 @@
     sap: 'POKEY', gym: 'YM2612|SEGA PSG', mmf: 'YMU759', ahx: 'Paula', thx: 'Paula', hvl: 'Paula', sv: 'Supervision', pv: 'PV-1000', com: 'Dave' };
   var EXT_PLACA = { usf: ['Nintendo 64', 'RCP'], miniusf: ['Nintendo 64', 'RCP'], mid: ['', 'General MIDI'], midi: ['', 'General MIDI'], rmi: ['', 'General MIDI'], smf: ['', 'General MIDI'], xmi: ['', 'General MIDI'],
     v2m: ['', 'V2'], org: ['', 'Organya'], ptcop: ['', 'PxTone'], pttune: ['', 'PxTone'], kt: ['', 'klystrack'], bytebeat: ['', 'Bytebeat'] };
-  var EXT_PCM = /^(ptk|ntk|mod|s3m|xm|it|mptm|mo3|med|mmd[0-3]|mtm|669|okta?|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|c67|sfx|mms|m15|nst|xmf|667|dsym|fmt|gtk|gt2|symmod|fst|itp|pt36|sfx2|stk|oxm|mdz|mdr|s3z|xmz|itz|mptmz|uax|cba|etx|gmc|puma|tcb|unic|rtm|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb)$/;
+  var EXT_PCM = /^(ptk|ntk|sunvox|mod|s3m|xm|it|mptm|mo3|med|mmd[0-3]|mtm|669|okta?|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|c67|sfx|mms|m15|nst|xmf|667|dsym|fmt|gtk|gt2|symmod|fst|itp|pt36|sfx2|stk|oxm|mdz|mdr|s3z|xmz|itz|mptmz|uax|cba|etx|gmc|puma|tcb|unic|rtm|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb)$/;
 
   // chips dos bytes do arquivo que o motor não detalha: expansões do NSF, modelo do SID
   function chipsDosBytes(ext, b, nomes) {

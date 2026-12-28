@@ -12,6 +12,7 @@
 extern "C" {
 #include "nuade/nuade.h"
 #include "nuade_test.h"
+extern void (*rg_ml_voz)(int, bool, const float*, unsigned, const float*, unsigned, int, float);   // musicline_render.c
 extern float rg_nuade_ganho[32];   // nuade_mixer.c (alteracoes/nuade-volumes.patch)
 }
 
@@ -43,7 +44,7 @@ bool rgy_pacote(const uint8_t*& d, int& n, bool& fim) {
 static std::string ESTA;   // nome da própria música (alguns tocadores conferem se ela existe)
 static std::vector<uint8_t> ESTA_D;
 static const std::vector<uint8_t>* acha(const char* url) {
-  std::string b = low(base(url)); if (b == low(ESTA)) return &ESTA_D;
+  if (*url == 1) return &ESTA_D; std::string b = low(base(url)); if (b == low(ESTA)) return &ESTA_D;
   auto it = ARQ.find(b); return it == ARQ.end() ? nullptr : &it->second;
 }
 const std::vector<uint8_t>* rgy_acha(const char* nome) { return acha(nome); }
@@ -62,17 +63,25 @@ static const NuadeIo IO = { NUADE_IO_API_VERSION, nullptr, io_existe, io_le, io_
 
 // ───────────────────────── importação: as notas da Paula ─────────────────────────
 PaulaRip PR;
-namespace { struct Voz { int ev = -1; const int8_t* d = nullptr; std::vector<int8_t> am; int laco = -1, fim = 0; bool resolvida = false, liga = false; std::vector<int8_t> fl; const int8_t* fd = nullptr; const int8_t* dl = nullptr; double hz = 0, vol = -1; }; Voz VZ[32]; std::map<std::string, int> JA; }
-void PaulaRip::comeca() { log.clear(); bloco.clear(); tab.clear(); JA.clear(); for (auto& v : VZ) v = Voz(); t = 0; ativo = true; }
+namespace { struct Voz { int ev = -1; const int8_t* d = nullptr; std::vector<int8_t> am; int laco = -1, fim = 0; bool resolvida = false, liga = false; std::vector<int8_t> fl; const int8_t* fd = nullptr; const int8_t* dl = nullptr; double hz = 0, vol = -1; }; Voz VZ[32]; std::map<std::string, int> JA; std::vector<std::pair<std::vector<int8_t>, std::pair<int, int>>> TD; }
+void PaulaRip::comeca() { log.clear(); bloco.clear(); tab.clear(); JA.clear(); TD.clear(); for (auto& v : VZ) v = Voz(); t = 0; ativo = true; chipPcm = 0; }
 static void fecha(Voz& v) {   // a amostra da nota só se conhece quando a fila diz onde é o laço
   if (v.ev < 0) return; std::string k((const char*)v.am.data(), v.am.size()); k += "|" + std::to_string(v.laco) + "|" + std::to_string(v.fim);
   auto it = JA.find(k); int id;
   if (it != JA.end()) id = it->second;
-  else { id = (int)JA.size(); JA[k] = id; PR.tab.insert(PR.tab.end(), { (double)PR.bloco.size(), (double)v.am.size(), (double)v.laco, (double)v.fim }); PR.bloco.insert(PR.bloco.end(), v.am.begin(), v.am.end()); }
+  else if (TD.size() >= 250) {   // o Tracker guarda até 256 amostras: passou disso, vale a mais parecida das que já existem
+    double melhor = 1e30; id = 0; size_t n = v.am.size();
+    for (size_t i = 0; i < TD.size(); i++) { auto& q = TD[i]; double e = 0; size_t m = std::min(n, q.first.size()); if (!m) continue; for (size_t j = 0; j < m; j++) { int x = v.am[j] - q.first[j]; e += x * x; }
+      e = e / m + 4000.0 * std::fabs(std::log((double)n / q.first.size())) + ((v.laco < 0) != (q.second.first < 0) ? 1e5 : 0); if (e < melhor) { melhor = e; id = (int)i; } }
+    JA[k] = id;
+  }
+  else { id = (int)TD.size(); JA[k] = id; TD.push_back({ v.am, { v.laco, v.fim } }); PR.tab.insert(PR.tab.end(), { (double)PR.bloco.size(), (double)v.am.size(), (double)v.laco, (double)v.fim }); PR.bloco.insert(PR.bloco.end(), v.am.begin(), v.am.end()); }
   PR.log[v.ev * 4 + 3] = id; v.ev = -1;
 }
 void PaulaRip::termina() { for (auto& v : VZ) fecha(v); ativo = false; }
 static void grava(int c, int v, double x) { PR.log.insert(PR.log.end(), { PR.t, (double)c, (double)v, x }); }
+void PaulaRip::reg(int cod, int a, int d) { if (log.size() < 24000000) log.insert(log.end(), { t, (double)cod, (double)a, (double)d }); }
+void PaulaRip::pan(int v, int p) { grava(99, v, p); }
 static bool mudo(const int8_t* d, unsigned n) { for (unsigned i = 0; i < n; i++) if (d[i]) return false; return true; }
 void PaulaRip::toca(int v, const int8_t* d, unsigned n, bool repete) {
   if (v < 0 || v > 31 || !d || !n) return; Voz& z = VZ[v]; fecha(z); if (log.size() > 8000000) return;
@@ -113,6 +122,24 @@ void PaulaRip::olha() {
 void PaulaRip::cala(int v) { if (v < 0 || v > 31 || !VZ[v].liga) return; grava(98, v, 0); VZ[v].liga = false; }
 void PaulaRip::taxa(int v, double hz) { if (v < 0 || v > 31 || hz <= 0 || fabs(hz - VZ[v].hz) < hz * 1e-5) return; VZ[v].hz = hz; grava(95, v, floor(hz * 256 + .5)); }
 void PaulaRip::volume(int v, double x) { if (v < 0 || v > 31) return; x = x < 0 ? 0 : x > 1 ? 1 : x; if (x == VZ[v].vol) return; VZ[v].vol = x; grava(96, v, floor(x * 65535 + .5)); }
+
+// MusicLine e PreTracker: as ondas são float; aqui viram 8 bits num lugar fixo, e o resto é como na Paula
+void rgy_voz_float(int v, bool nova, const float* a, unsigned na, const float* r, unsigned nr, double hz, float vol) {
+  static std::vector<int8_t> A[8], B[8]; static const float *fa[8], *fr[8]; static bool noB[8]; const unsigned M = 300000;
+  if (v < 0 || v > 7) return; if (A[v].empty()) { A[v].assign(M, 0); B[v].assign(M, 0); }
+  auto conv = [&](int8_t* o, const float* f, unsigned n) { for (unsigned i = 0; i < n; i++) { float x = f[i] * 128.f; o[i] = (int8_t)(x > 127 ? 127 : x < -128 ? -128 : lrintf(x)); } };
+  if (hz > 0) PR.taxa(v, hz);
+  PR.volume(v, vol);
+  if (na > M) na = M; if (nr > M / 2) nr = M / 2;
+  if (nova && a && na) {
+    fa[v] = a; int64_t o = r ? r - a : -1; bool dentro = r && o >= 0 && o <= (int64_t)na && o + nr <= M; unsigned t = dentro ? std::max(na, (unsigned)o + nr) : na;
+    conv(A[v].data(), a, t); PR.toca(v, A[v].data(), na, false); fr[v] = r; noB[v] = !dentro;
+    if (dentro) PR.fila(v, A[v].data() + o, nr); else if (r) { conv(B[v].data(), r, nr); PR.fila(v, B[v].data(), nr); PR.troca(v); }
+  } else if (r && nr) {
+    if (r == fr[v]) conv(noB[v] ? B[v].data() : A[v].data() + (r - fa[v]), r, nr);
+    else { fr[v] = r; noB[v] = true; conv(B[v].data(), r, nr); PR.fila(v, B[v].data(), nr); PR.troca(v); }
+  }
+}
 
 // ───────────────────────── nuade (formatos do Amiga) ─────────────────────────
 // O misturador do nuade pega a amostra mais próxima, sem filtro: tocar 4x mais rápido e fazer a média tira os chiados
@@ -182,10 +209,12 @@ public:
     }
   }
   static const int RIPR = 44100;
+  static void mlVoz(int v, bool nova, const float* a, unsigned na, const float* r, unsigned nr, int per, float vol) { rgy_voz_float(v, nova, a, na, r, nr, per > 0 ? 3546895.0 / per : 0, vol / 64.0f); }
   bool rip(int t, double seg) override {
-    PR.comeca(); nuade_set_voice_observer(s, ouve, nullptr); bool ok = nuade_start(s, faixa(t), RIPR); float x[256 * 2]; long q = (long)(seg * RIPR);
-    while (ok && q > 0) { memset(x, 0, sizeof x); auto r = nuade_render(s, x, nullptr, 256); if (r.flags & NuadeRenderFlags_Ended || !r.frames) break; q -= r.frames; PR.t = seg - (double)q / RIPR; PR.olha(); }
-    nuade_set_voice_observer(s, nullptr, nullptr); PR.termina(); start(t); return ok;
+    const std::string id = nuade_player(s)->id; bool ml = id == "musicline"; nuade_set_hq_mode(s, id == "artofnoise");   // Art Of Noise de 8 vozes: cada voz por si, sem a mistura do tocador
+    PR.comeca(); if (ml) rg_ml_voz = mlVoz; nuade_set_voice_observer(s, ouve, nullptr); bool ok = nuade_start(s, faixa(t), RIPR); float x[256 * 2]; long q = (long)(seg * RIPR);
+    while (ok && q > 0) { memset(x, 0, sizeof x); auto r = nuade_render(s, x, nullptr, ml ? 64 : 256); if (r.flags & NuadeRenderFlags_Ended || !r.frames) break; q -= r.frames; PR.t = seg - (double)q / RIPR; PR.olha(); }
+    nuade_set_voice_observer(s, nullptr, nullptr); rg_ml_voz = nullptr; nuade_set_hq_mode(s, false); PR.termina(); start(t); return ok;
   }
   int voices() override { return std::min(32, (int)inf->voice_count); }
   std::string group() override { return "Paula"; }
@@ -232,7 +261,7 @@ public:
   void mute(uint32_t m) override { mudo = m; if (toca) aplica(); }
   void ganho(int i, float g) override { if (!ini) aplica(); if (i >= 0 && i < 32) { gan[i] = g; if (toca) aplica(); } }
   std::string title() override { std::string o; for (const char* v = mi.mod->name; *v; v++) if ((unsigned char)*v >= 0x20 && (unsigned char)*v < 0x80) o += *v; return o; }
-  std::string system() override { return mi.mod->type; }
+  std::string sis; std::string system() override { return sis.empty() ? mi.mod->type : sis; }
   bool ended() override { return fim; }
 };
 #endif
@@ -249,11 +278,37 @@ static const char* EXT_XMP = " xmf emod abk fnk liq mgt coco arch musx rtm "
   "titanics tp1 tp2 tp3 unic2 wn xann zen crb icb ";
 static const char* EXT_TFMX = " mdat tfx tfmx tfmxpro tfhd hip hipc hip7 s7g sog soc mcmd ";
 static bool tem(const char* l, const std::string& e) { return !e.empty() && strstr(l, (" " + e + " ").c_str()); }
-int rgy_tipo(const std::string& e) { return tem(EXT_NUADE, e) ? 1 : tem(EXT_XMP, e) ? 2 : tem(EXT_TFMX, e) ? 3 : 0; }
+extern const char* RGN_EXT; Eng* rgn_abrir(const std::string& nome, const std::string& ext, const uint8_t* d, int n);   // rgn.cpp
+int rgy_tipo(const std::string& e) { return tem(RGN_EXT, e) ? 4 : tem(EXT_NUADE, e) ? 1 : tem(EXT_XMP, e) ? 2 : tem(EXT_TFMX, e) ? 3 : 0; }
+
+std::vector<double> RGY_NOTAS; int rgy_notas(Eng*, double) { return 0; }   // (só o ProTrekkr usa: rgy_ptk.cpp)
+std::vector<uint8_t> RGY_MOD;   // o módulo comum em que a música virou (a importação lê dele)
+// Magnetic Fields Packer (mfp.x + smp.x): vira um MOD comum
+static bool mfpMod(const std::string& nome, const uint8_t* d, int n, std::vector<uint8_t>& o) {
+  if (n < 400 || d[249] != 0x7F || d[248] != (d[378] << 8 | d[379]) || !d[248] || d[248] > 127) return false; auto w = [&](int a) { return d[a] << 8 | d[a + 1]; };
+  for (int i = 0; i < 31; i++) if (d[i * 8 + 2] & 0xF0 || d[i * 8 + 3] > 64 || w(i * 8) > 0x7FFF || w(i * 8 + 4) > w(i * 8)) return false;
+  int len = d[248], tab = 382, pats = tab + w(378) * 8; if (pats >= n) return false;
+  std::string b = nome, s; size_t p = b.find('.'); if (low(b.substr(0, 4)) == "mfp.") s = "smp" + b.substr(3); else s = b.substr(0, b.find_last_of('.')) + ".smp"; (void)p;
+  const std::vector<uint8_t>* a = acha(s.c_str()); size_t h = s.find_last_of('-'); std::string s2 = h == std::string::npos ? "" : s.substr(0, h) + ".set"; if (!a && !s2.empty()) a = acha(s2.c_str()); if (!a) { falta(s); if (!s2.empty()) falta(s2); }
+  o.assign(20, 0); for (int i = 0; i < 31; i++) { o.insert(o.end(), 22, 0); o.insert(o.end(), d + i * 8, d + i * 8 + 8); }
+  o.push_back((uint8_t)len); o.push_back(0x7F); for (int i = 0; i < 128; i++) o.push_back((uint8_t)(i < len ? i : 0)); for (char c : { 'M', len > 64 ? '!' : '.', 'K', len > 64 ? '!' : '.' }) o.push_back((uint8_t)c);
+  size_t base = o.size(); o.resize(base + (size_t)len * 1024, 0);
+  for (int i = 0; i < len; i++) for (int c = 0; c < 4; c++) {
+    int t = pats + w(tab + i * 8 + c * 2); auto g = [&](int x) { return t + x < n ? (int)d[t + x] : 0; };
+    for (int r = 0; r < 64; r++) { int k = g(g(g(g(r >> 4) + (r >> 2 & 3)) + (r & 3)) * 2); int e = g(g(g(r >> 4) + (r >> 2 & 3)) + (r & 3)) * 2; (void)k; for (int y = 0; y < 4; y++) o[base + (size_t)i * 1024 + r * 16 + c * 4 + y] = (uint8_t)g(e + y); }
+  }
+  if (a) { size_t q = 0; for (int i = 0; i < 31; i++) { size_t l = (size_t)w(i * 8) * 2; for (size_t k = 0; k < l; k++) o.push_back(q + k < a->size() ? (*a)[q + k] : 0); q += l; } }
+  return true;
+}
 
 Eng* rgy_abrir(const std::string& nome, const std::string& ext0, const uint8_t* d, int n, std::string& erro) {
   std::string ext = ext0; if (!rgy_tipo(ext) && nome.find('.') != std::string::npos) ext = low(nome.substr(0, nome.find('.')));   // no Amiga o tipo vem na frente: mdat.musica
-  FALTA.clear(); FALTA_TXT.clear(); ESTA = nome.empty() ? "musica" : nome; ESTA_D.assign(d, d + n);
+  RGY_MOD.clear(); FALTA.clear(); FALTA_TXT.clear(); ESTA = nome.empty() ? "musica" : nome; ESTA_D.assign(d, d + n);
+  static std::vector<uint8_t> mfp; if ((ext == "mfp" || low(nome.substr(0, 4)) == "mfp.") && mfpMod(ESTA, d, n, mfp)) {
+    if (!FALTA_TXT.empty() && !PACOTE_FIM) { erro = "FALTA:" + FALTA_TXT; return nullptr; }
+    auto* p = new XmpEng(); if (p->abrir(mfp.data(), (int)mfp.size())) { p->sis = "Amiga (Magnetic Fields Packer)"; RGY_MOD = mfp; return p; } delete p; return nullptr;
+  }
+  if (Eng* r = rgn_abrir(ESTA, ext, d, n)) { if (!FALTA_TXT.empty() && !PACOTE_FIM) { delete r; erro = "FALTA:" + FALTA_TXT; return nullptr; } return r; }
   if (tem(EXT_TFMX, ext) || (n > 4 && !memcmp(d, "TFMX", 4)) || (n > 4 && !memcmp(d, "TFHD", 4))) {
     Eng* t = rgy_tfmx(ESTA, d, n);
     if (!FALTA_TXT.empty() && !PACOTE_FIM) { delete t; erro = "FALTA:" + FALTA_TXT; return nullptr; }

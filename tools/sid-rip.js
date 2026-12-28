@@ -152,7 +152,7 @@ var RGSID = (function () {
 
   // ───── memória do C64 (RAM + E/S: SID, CIA, VIC) ─────
   function Mem(log) {
-    this.ram = new Uint8Array(0x10000); this.sid = new Uint8Array(32); this.log = log; this.t = 0;
+    this.ram = new Uint8Array(0x10000); this.sid = new Uint8Array(32); this.log = log; this.t = 0; this.s2 = 0; this.s3 = 0;
     this.ciaLat = 0x4025; this.ciaCtl = 0; this.raster = 0;
   }
   Mem.prototype.io = function () { var b = this.ram[1] & 7; return b !== 0 && b !== 4 && (b & 4); };   // E/S visível em $D000-$DFFF
@@ -169,7 +169,8 @@ var RGSID = (function () {
   };
   Mem.prototype.wr = function (a, v) {
     if (a >= 0xD000 && a < 0xE000 && this.io()) {
-      if (a >= 0xD400 && a < 0xD800) { var r = a & 31; if (r < 25) { this.sid[r] = v; this.log(r, v); } return; }
+      if (a >= 0xD400 && a < 0xD800) { var r = a & 31, a5 = a & 0xFFE0; if (r < 25) { if (this.s2 && a5 === this.s2) { this.log(r | 32, v); return; } if (this.s3 && a5 === this.s3) { this.log(r | 64, v); return; } this.sid[r] = v; this.log(r, v); } return; }
+      if (a >= 0xDE00 && (this.s2 && (a & 0xFFE0) === this.s2 || this.s3 && (a & 0xFFE0) === this.s3)) { if ((a & 31) < 25) this.log((a & 31) | ((a & 0xFFE0) === this.s2 ? 32 : 64), v); return; }
       if (a === 0xDC04) { this.ciaLat = (this.ciaLat & 0xFF00) | v; return; }
       if (a === 0xDC05) { this.ciaLat = (this.ciaLat & 0xFF) | (v << 8); return; }
       if (a === 0xDC0E) { this.ciaCtl = v; return; }
@@ -197,6 +198,9 @@ var RGSID = (function () {
       if (r === 0x18) { if (v === last18 || tt - t18 < 0.002) return; last18 = v; t18 = tt; }
       if (L.length < 4e6) L.push(tt, 20, r, v);
     });
+    // PSID v3 e v4: o endereço do 2º e do 3º SID (de $D420 a $D7E0; de $DE00 a $DFE0)
+    var ends = function (o, v) { var x = ver >= v && dataO > o ? b[o] : 0; return x && !(x & 1) && (x >= 0x42 && x <= 0x7E || x >= 0xE0 && x <= 0xFE) ? 0xD000 | x << 4 : 0; };
+    mem.s2 = ends(0x7A, 3); mem.s3 = ends(0x7B, 4);
     mem.ram.set(b.subarray(p, Math.min(b.length, p + 0x10000 - load)), load);
     // ROM do KERNAL não existe: rotinas de saída de interrupção viram "PLA TAY PLA TAX PLA RTI"
     // (só onde a música não tem código: o player do Sidplayer, no MUS, fica em $E000-$EC95)
