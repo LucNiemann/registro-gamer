@@ -1226,3 +1226,9 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
   a 0,1 dB no player. .fur salvo e reaberto: VGM idêntico. 325 projetos .fur/.dmf com VGM idêntico ao motor anterior. 120 .tfm estragados de propósito: nenhuma queda.
 - Ondas (pulso com PWM, serra, triângulo, seno) testadas só trocando os instrumentos da Kaminari. Deslizes e vibrato são em Hz no original: aproximados.
   Ficam de fora os efeitos 40 (velocidade do PWM) e FF (escrita direta). Abrir o VGM com esse truque não recupera as amostras.
+
+## SN76489 com amostras, segunda parte (28/12/2026)
+- rgDac liga sozinho quando se cria, escolhe ou toca um instrumento de amostra e só o SN76489 poderia tocá-lo (DivEngine::rgEnableSmsSamples); sistemas prontos do Master System e do Game Gear com a opção ligada. Com a opção desligada, o canal deixa de se oferecer para instrumento de amostra (antes a nota do Mega Drive podia cair no PSG).
+- VGM: amostra (com o volume aplicado) uma vez só num bloco de dados (banco 0x3E) e tocada por stream (0x90-0x95); o reset do ruído também. Kaminari: 4,8 MB -> 219 KB, mesma energia por faixa de frequência. "Direct stream" ligado mantém o jeito antigo, escrita por escrita (para player de hardware sem stream).
+- Editor de samples: a onda saía preta no WebGL 1 (textura fora de potência de dois sem CLAMP_TO_EDGE).
+- Abrir de volta no Tracker/Studio o VGM com esse truque ainda não recupera as amostras.

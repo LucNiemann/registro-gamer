@@ -445,6 +445,8 @@ A	src/engine/rgplay.cpp
 A	src/engine/rgsampletools.cpp
 A	src/engine/rgsampletools.h
 M	src/engine/s98Ops.cpp
+M	src/engine/safeWriter.cpp
+M	src/engine/safeWriter.h
 M	src/engine/song.cpp
 M	src/engine/song.h
 M	src/engine/sysDef.cpp
@@ -458,6 +460,7 @@ M	src/gui/cursor.cpp
 M	src/gui/dataList.cpp
 M	src/gui/debug.cpp
 M	src/gui/debugWindow.cpp
+M	src/gui/doAction.cpp
 M	src/gui/editControls.cpp
 M	src/gui/editing.cpp
 M	src/gui/effectList.cpp
@@ -468,11 +471,13 @@ M	src/gui/fontzlib.cpp
 M	src/gui/gui.cpp
 M	src/gui/gui.h
 M	src/gui/guiConst.cpp
+M	src/gui/insEdit.cpp
 M	src/gui/insEdit/amiga.cpp
 M	src/gui/insEdit/insTabFM.cpp
 M	src/gui/newFilePicker.cpp
 M	src/gui/orders.cpp
 M	src/gui/pattern.cpp
+M	src/gui/piano.cpp
 M	src/gui/presets/gameConsoles.cpp
 M	src/gui/render/renderGL.cpp
 A	src/gui/rgPianoRoll.cpp
