@@ -1,0 +1,7 @@
+// Registro Gamer — rg-mais.wasm: Sound Club 1 e 2 (bbmp/misc)
+// Copyright (C) 2026 Luc Niemann — SPDX-License-Identifier: GPL-3.0-or-later
+#include "bbmp/misc/sclub_cr.cpp"
+#include "rgm.h"
+namespace misc { std::string fromCp437(const std::string& s) { return s; } std::string fromLatin1(const std::string& s) { return s; } std::string field(const void* p, size_t n) { const char* c = (const char*)p; size_t k = 0; while (k < n && c[k]) k++; while (k && c[k - 1] == ' ') k--; return std::string(c, k); } void header(const Info&) {} int fail(const std::string&) { return 1; } bool emit(const int16_t*, size_t) { return false; } std::vector<uint8_t> readFile(const char*) { return {}; } }
+struct WClub : MEng { std::unique_ptr<misc::Song> s; std::unique_ptr<misc::DataFiles> f; std::unique_ptr<misc::Player> p; bool open(const Bytes& d, const std::string&, int, int rate, MInfo& i, std::string& err) override { setenv("BBMP_SOUNDCLUB_DATA", "/m/song", 1); p.reset(); s.reset(new misc::Song); f.reset(new misc::DataFiles); try { misc::load(d, *s, *f); } catch (const misc::Refusal& r) { err = r.why; return false; } i.type = s->version == 1 ? "Sound Club" : "Sound Club 2"; i.title = s->title; i.dur = misc::duration_ms(*s) / 1000.0; p.reset(new misc::Player(*s, rate)); return !p->ended(); } size_t render(int16_t* o, size_t n) override { int k = p->render(o, (int)n); return k > 0 ? (size_t)k : 0; } };
+MEng* rgm_sclub() { return new WClub; }

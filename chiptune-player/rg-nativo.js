@@ -82,6 +82,8 @@
     // XGM (SGDK): o leitor (rg-xgm.js) refaz o driver e entrega um VGM, que é o que o motor nativo recebe; uma música por vez
     var raro = /^(p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|opi|ovi|ozi|eup|sgc|prt|sc68|hst|4v|4q|mfp|md|dat|ps|tf|tw|two|one|ex|sc)$/.test(ext0) && !/^(p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb)$/.test(ext0);   // vários arquivos: h.comAcompanhantes
     var xg = /^(xg(m|c|z|2|m2)|asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop)$/.test(ext0), ext1 = xg ? 'vgm' : ext0, xgo = null, xgT = 0;
+    // S98 e DRO: o motor não diz a duração; sai da soma das esperas
+    function duracao(r, b) { var d = r.durInfo || {}; return r.cls === 'vgm' && !(d.totalMs > 0) && b && h.duracaoLog && h.duracaoLog(b) || d; }
     function xgVgm(data, sub) { return (xgo ? Promise.resolve(xgo) : h.xgm(data, ext0)).then(function (o) { xgo = o; xgT = Math.max(0, Math.min(sub || 0, o.n - 1)); return o.vgm(xgT); }); }
     function subN(sub) { return xg ? 0 : Math.max(0, sub || 0); }
     var eng = {
@@ -142,7 +144,7 @@
         return pdxP.then(function () {
           return raro ? h.comAcompanhantes(eng._bloco || data, String(path || 'musica'), url, abre) : abre(data);
         }).then(function (r) {
-          info = r; base = r.durInfo || {}; eng.cls = r.cls; eng._nome = path;
+          info = r; base = duracao(r, data); eng.cls = r.cls; eng._nome = path;
           eng._pos = 0; eng._at = performance.now(); eng._fim = false; eng._pausado = false;
           cmd({ op: 'volume', level: N.vol });
           if (N.eq) cmd({ op: 'eq', on: !!N.eq.on, pre: +N.eq.pre || 0, bands: N.eq.bands || [] });
@@ -230,7 +232,7 @@
         }
         eng._pos = 0; eng._at = performance.now(); eng._fim = false;
         return cmd({ op: 'sub', index: i, loops: 1 }).then(function (r) {
-          if (r && r.ok) { var vm = info && info.voices && info.voices.mask; info = r; base = r.durInfo || base; if (vm) info.voices.mask = vm; if (eng._ganho) eng.setVoiceGain(eng._ganho); }
+          if (r && r.ok) { var vm = info && info.voices && info.voices.mask; info = r; base = r.durInfo ? duracao(r, dados) : base; if (vm) info.voices.mask = vm; if (eng._ganho) eng.setVoiceGain(eng._ganho); }
         });
       },
       title: function () { return (psf ? tags.title : info && info.title) || ''; },

@@ -1,10 +1,11 @@
 // Registro Gamer — rg-zx.wasm: músicas de tracker do ZX Spectrum e do Sam Coupé viram VGM (com o laço e as etiquetas)
 // Quem lê os arquivos é o ZXTune (Vitamin/CAIG, LGPL 3): cada quadro da música vira as escritas no chip.
-//   AY-3-8910: ASC, AYC, FTC, GTR, PSC, PSM, PT1, PT2, SQT, ST1, ST3, STC, STP, TS (dois chips: TurboSound)
+//   AY-3-8910: ASC, AYC, FTC, GTR, PSC, PSM, PT1, PT2, SQT, ST1, ST3, STC, STP, TS (dois chips: TurboSound), VT2 (rgzx_vt2.cpp)
 //   2x YM2203 (TurboFM): TFC, TFD, TF0, TFE        SAA1099: COP (E-Tracker)
 // O VGM toca e é importado pelo Tracker/Studio pelos caminhos que já existem.
 // Copyright (C) 2026 Luc Niemann — SPDX-License-Identifier: GPL-3.0-or-later
 #include "module/players/aym/all.h"
+#include "rgzx_vt2.h"
 #include "module/players/aym/aym_properties_helper.h"
 #include "module/players/tfm/all.h"
 #include "module/players/saa/etracker.h"
@@ -15,6 +16,7 @@
 #include "binary/container_factories.h"
 #include "parameters/container.h"
 #include "make_ptr.h"
+#include "error_tools.h"
 #include <emscripten.h>
 #include <cstring>
 #include <string>
@@ -63,11 +65,12 @@ static Ay abreAy(const uint8_t* d, size_t n, const std::string& ext) {
 // etiquetas com os nomes do ZXTune
 static const char* T_TIT = "Title"; static const char* T_AUT = "Author"; static const char* T_PRG = "Program";
 
-static bool converteAy(std::vector<Ay> m) {
+static bool converteAy(std::vector<Ay> m, const Vt2* vt = nullptr) {
   Vgm v; int n = (int)m.size(); std::vector<AYM::DataIterator::Ptr> it; uint_t total = 0, laco = 0; double quadro = 0.02;
   for (auto& a : m) { it.push_back(a.c->CreateDataIterator(AYM::TrackParameters::Create(a.p, (uint_t)(it.size())))); auto i = a.c->GetInformation(); if (i.Total > total) { total = i.Total; laco = i.Loop; quadro = a.c->GetFrameDuration().Get() / 1e6; } }
+  if (vt) quadro = 1 / vt->quadros;
   if (!total || total > 50 * 60 * 40) return false;
-  Parameters::IntType clk = 1773400, tipo = 0; Parameters::FindValue(*m[0].p, Parameters::ZXTune::Core::AYM::Clockrate::Key, clk); Parameters::FindValue(*m[0].p, Parameters::ZXTune::Core::AYM::Chip::Key, tipo);
+  Parameters::IntType clk = 1773400, tipo = 0; Parameters::FindValue(*m[0].p, Parameters::ZXTune::Core::AYM::Clockrate::Key, clk); Parameters::FindValue(*m[0].p, Parameters::ZXTune::Core::AYM::Chip::Key, tipo); if (vt) { clk = (Parameters::IntType)vt->relogio; tipo = 1; }
   std::vector<std::vector<int>> ult(n, std::vector<int>(16, -1));
   for (int c = 0; c < n; c++) { v.d.insert(v.d.end(), { 0xA0, (uint8_t)(7 | (c ? 0x80 : 0)), 0x3F }); ult[c][7] = 0x3F; }
   for (uint_t q = 0; q < total; q++) {
@@ -78,7 +81,7 @@ static bool converteAy(std::vector<Ay> m) {
     }
     v.espera(quadro);
   }
-  v.fecha((uint32_t)clk | (n > 1 ? 0x40000000u : 0), tipo != 0, 0, 0, txt(*m[0].p, T_TIT), txt(*m[0].p, T_AUT), clk == 1000000 ? "Amstrad CPC" : "ZX Spectrum", txt(*m[0].p, T_PRG));
+  v.fecha((uint32_t)clk | (n > 1 ? 0x40000000u : 0), tipo != 0, 0, 0, vt ? vt->titulo : txt(*m[0].p, T_TIT), vt ? vt->autor : txt(*m[0].p, T_AUT), clk == 1000000 ? "Amstrad CPC" : "ZX Spectrum", txt(*m[0].p, T_PRG));
   return true;
 }
 static bool converteTfm(const uint8_t* d, size_t n) {
@@ -121,6 +124,9 @@ static bool converteCop(const uint8_t* d, size_t n) {
 static bool tenta(const uint8_t* d, size_t n, std::string e) {
   if (e == "cop") return converteCop(d, n);
   if (e == "tfc" || e == "tfd" || e == "tf0" || e == "tfe") return converteTfm(d, n);
+  if (n > 8 && (e == "vt2" || !memcmp(d, "[Module]", 8))) { auto v = abreVt2(d, n); if (v.empty()) return false; std::vector<Ay> m; for (auto& x : v) m.push_back({ std::move(x.c), x.p }); return converteAy(std::move(m), &v[0]); }   // Vortex Tracker II em texto
+  // os nomes do Modland
+  if (e == "st11" || e == "st13") e = "st1"; else if (e == "stp2") e = "stp"; else if (e == "zxs") e = "stc";
   // TurboSound: dois módulos juntos, com o rodapé (tipo, tamanho, tipo, tamanho, "02TS")
   if (n > 16 && !memcmp(d + n - 4, "02TS", 4)) {
     const uint8_t* r = d + n - 16; uint32_t a = r[4] | r[5] << 8, b = r[10] | r[11] << 8;
@@ -130,6 +136,6 @@ static bool tenta(const uint8_t* d, size_t n, std::string e) {
   Ay x = abreAy(d, n, e); return x.c && converteAy({ x });
 }
 extern "C" {
-EMSCRIPTEN_KEEPALIVE int zx_vgm(const uint8_t* d, int n, const char* ext) { S.clear(); return tenta(d, (size_t)n, ext) ? (int)S.size() : 0; }
+EMSCRIPTEN_KEEPALIVE int zx_vgm(const uint8_t* d, int n, const char* ext) { S.clear(); try { return tenta(d, (size_t)n, ext) ? (int)S.size() : 0; } catch (const std::exception& e) { ERRO = e.what(); } catch (const Error& e) { ERRO = e.ToString(); } catch (...) { ERRO = "?"; } fprintf(stderr, "%s\n", ERRO.c_str()); return 0; }
 EMSCRIPTEN_KEEPALIVE const uint8_t* zx_dados() { return S.data(); }
 }

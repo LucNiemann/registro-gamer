@@ -61,7 +61,7 @@
   var NOSOUND_END_MS = 15000;       // faixa que nunca soou
   var DEFAULT_LEN_MS = 180000;      // duração padrão quando o arquivo não informa
 
-  var EXT_CHIP = /\.(asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop|vgm|vgz|gym|xgm|xgc|xgz|xg2|xgm2|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
+  var EXT_CHIP = /\.(asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop|vt2|stp2|st11|st13|zxs|s98|dro|vgm|vgz|gym|xgm|xgc|xgz|xg2|xgm2|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
   var EXT_WOTHKE = {
     psx: /\.(psf|minipsf)$/i,
     gsf: /\.(gsf|minigsf)$/i,
@@ -80,17 +80,25 @@
   var EXT_FUR = /\.(fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|fc|fc13|fc14|smod)$/i;
   var EXT_AHX = /\.(ahx|thx)$/i;
   // OpenMPT: só o libopenmpt toca certo (tempo moderno, swing...); e os outros módulos que só ele abre (MED, MTM, 669, OKT...)
-  var EXT_OMPT = /\.(mptm|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst|667|dsym|fmt|gtk|gt2|symmod|fst|itp|pt36|sfx2|stk|oxm|mdz|mdr|s3z|xmz|itz|mptmz|uax|cba|etx|gmc|puma|tcb|unic|rtm)$/i;
+  var EXT_OMPT = /\.(mptm|med|mmd0|mmd1|mmd2|mmd3|mtm|669|okt|okta|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|mo3|c67|sfx|mms|m15|nst|667|dsym|fmt|gtk|gt2|symmod|fst|itp|pt36|sfx2|stk|oxm|mdz|mdr|s3z|xmz|itz|mptmz|uax|cba|etx|gmc|puma|tcb|unic|rtm|as3m)$/i;
   // formatos raros (tools/formatos/listas.py): rg-raros.wasm (nuade e TFMX do Amiga, libxmp) e rg-zx.wasm (trackers do ZX
-  // Spectrum e do Sam Coup\u00e9, que viram VGM). No Amiga o tipo costuma vir na frente do nome: mdat.turrican
-  var EXT_RAROS = /\.(xmf|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|opi|ovi|ozi|eup|sgc|prt|sc68|hst|4v|4q|mfp|pac|ssmith|mtp|ntg|xrns|amad|fxm|skm|madk|bbsong|uni|md|dat|ps|tf|tw|two|one|ex|sc)$/i;
+  // Spectrum e do Sam Coupé, que viram VGM). No Amiga o tipo costuma vir na frente do nome: mdat.turrican
+  var EXT_RAROS = /\.(xmf|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|fuchs|mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|opi|ovi|ozi|eup|sgc|prt|sc68|hst|4v|4q|mfp|pac|ssmith|mtp|ntg|xrns|amad|fxm|skm|madk|bbsong|uni|md|dat|ps|tf|tw|two|one|ex|sc)$/i;
   // Arkos Tracker (rg-arkos), Psycle (rg-psycle), Delitracker Custom do Amiga (rg-uade); e o áudio dos consoles mais novos (rg-vgmstream)
-  var EXT_MAIS = /\.(aks|psy|cus|cust)$/i, MOTOR_MAIS = { aks: 'arkos', psy: 'psycle', cus: 'uade', cust: 'uade' };
+  var EXT_MAIS = /\.(snd|aks|psy|cus|cust|ymst|uds|lion|arp|jpo|jpold|fp|dh|pn|sjs|doda|cm|qts|hn|mtp2|dmu3|bsf|sho|smufi|tss|tsd|vt|kdm|buz|buz2|jxs|bmx|bmw|mxtx|axs|brt|t0ast|pmd|ixs|sn|sn2|mix|sks|128|chp|wyz|ned|mgb|omf|mxm|cym|strc|fls|fmf|ftf|d01|sig|lem|cal|vib|edl|mgs|mbm|mpk|opx)$/i, MOTOR_MAIS = { aks: 'arkos', psy: 'psycle', cus: 'uade', cust: 'uade' };
+  // formatos do Amiga que o rg-uade toca com o tocador de cada um; os que o rg-mais (bbmp) toca; os que viram outro formato antes
+  // de tocar, com os canais separados: pelo Arkos Tracker 3 (rg-at3) e pelo rg-mais
+  'ymst uds lion arp jpo jpold fp dh pn sjs doda cm qts hn mtp2 dmu3'.split(' ').forEach(function (x) { MOTOR_MAIS[x] = 'uade'; });
+  'snd bsf sho smufi tss tsd vt kdm buz buz2 jxs bmx bmw mxtx axs brt t0ast pmd ixs sn sn2 mix'.split(' ').forEach(function (x) { MOTOR_MAIS[x] = 'mais'; });
+  'sks 128 chp wyz'.split(' ').forEach(function (x) { MOTOR_MAIS[x] = 'at3'; });
+  'ned mgb omf mxm cym strc fls fmf ftf d01 sig lem cal vib edl mgs mbm mpk opx'.split(' ').forEach(function (x) { MOTOR_MAIS[x] = 'conv'; });
+  // o mesmo formato com outro nome (assim o Modland chama)
+  var APELIDO = { psid: 'sid', rsid: 'sid', emul: 'ay' };
   var EXT_VGMS = /\.(11k|2dx|2dx9|3do|9tav|a3c|aa3|aaf|aax|acb|acm|acx|adc|adm|adm2|adp|adpcm|adpcmx|ads|adw|adx|afc|afs2|agsc|ahv|aix|akb|amb|amx|as4|asbin|asd|asr|at3|at9|at9psv|atsl|atsl3|atsl4|atslx|atx|aud|audiopkg|aus|awa|awc|awd|awx|b1s|baa|baf|bao|baka|bcstm|bcwav|bcv|bdm|bfstm|bfwav|bg00|bgm|bgw|bigrp|bik|bika|binka|bkr|blk|bnm|bns|bnsf|brstm|brstmspm|brwav|brwsd|bsnd|btsnd|bvg|bwav|cads|ckb|ckd|cnk|cpk|csb|csmp|cvs|cwav|cwv|cxk|cxs|dcs|ddsp|de2|dmsg|dsp|dspw|dtk|dty|eas|emff|enm|eno|esf|ezw|flx|fsb|fwav|fwse|g1l|gbts|gca|gcub|gcw|ged|genh|gtd|gwb|gwm|h4m|hab|hbd|hca|his|hps|hsf|hvqm|hvg|hwx|hx2|hx3|hxc|hxd|hxg|hxx|hwas|hwb|hwd|iab|iadp|iap|idmsf|idsp|idvi|idwav|idxma|ikm|ilf|ilv|imc|is14|isb|isws|ivaud|ivag|ivb|ivs|ixa|k2sb|ka1a|kces|kcey|km9|kmx|kovs|kno|kns|koe|kraw|ktac|ktsl2asbin|ktss|kvs|kwa|laac|ladpcm|laif|laiff|laifc|lac3|lasf|lbin|ldat|ldt|lep|lflac|lmp2|lmp3|lmp4|lmpc|logg|lopus|lpcm|lps|lrmh|lsf|lstm|lwav|lwd|lwma|mc3|mca|mcadpcm|mdsp|mib|mio|mogg|mpdsp|mpds|msb|msd|msenc|msf|mss|msv|msvp|msx|mta2|mtaf|mtt|mups|musc|mwa|mwv|naac|ndp|nlsd|nps|nsa|nsopus|nub|nub2|nusnub|nus3audio|nus3bank|nwa|nwav|nxa|nxms|nxse|nxopus|ogg_|ogs|oma|omu|oor|opu|opusnsw|opusnx|opusx|pona|ps3|ps3audio|pwb|qwv|rpgmvo|rsd|rsf|rsnd|rsoundast|rsoundsnd|rsp|rstm|rvw|rvws|rwar|rwav|rws|rwsd|rwx|sab|sad|saf|sbk|sbv|scd|se3|sfa|sfl|sgd|shaa|shsa|skx|smh|sn0|snds|sngw|snr|sns|snu|snz|sod|soundstream|spk|spsd|spsis14|spsis22|spw|sre|srsa|ss2|ssm|ssp|sspr|sss|ste|ster|strm|sts_cp3|svag|svg|swag|swar|swav|swd|switch_audio|sxd|sxd2|sxd3|szd|szd1|szd3|tgq|tgv|thp|tsdse3|tsdse4|txtp|ue4opus|ueopus|ueba|ulw|um3|usm|utk|va3|vab|vag|vai|vam|vas|vbk|vbx|vgi|vgs|vgv|vm4|vms|vsf|vsv|waa|wad|waf|wavc|wavebatch|wavm|wavx|wb2|wbd|wbk|wem|wiive|wp2|wsd|wua|wv2|wv6|wxv|x360audio|xa|xa2|xa30|xai|xag|xau|xav|xma|xma2|xsh|xsf|xsnd|xsew|xss|xvag|xwav|xwb|xopus|xwc|xwm|xwma|xws|xwv|ydsp|ymf|zic|zsd|zsm|zwv|vgmstream)$/i;
   // extensões de outros formatos que também são áudio de console: se o motor de costume não abrir, tenta o vgmstream
   var TAMBEM_VGMS = /^(abk|ahx|aifc?|ams|asf|ast|awb|caf|dbm|gsf|hd|imf|mad|med|mon|mus|musx|nst|ogg|oga|rac|rad|raw|sap|sfx|sm[1-3]|sng|spc|stm|stx|wave?|wb|wma|xms|xmf|sb|dsp|ads|opus)$/;
-  var EXT_ZX = /\.(asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop)$/i;
-  var PRE_AMIGA = /^(cust|cus|mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|opi|ovi|ozi|eup|sgc|prt|sc68|hst|4v|4q|mfp|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|md|dat|ps|tf|tw|two|one|ex|sc|gmc|puma|unic|mod|med|okt|okta|ahx|thx|hvl|fc|fc13|fc14|smod|digi|sfx|mmd0|mmd1|mmd2|mmd3|dbm)\./i;
+  var EXT_ZX = /\.(asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop|vt2|stp2|st11|st13|zxs)$/i;
+  var PRE_AMIGA = /^(cust|cus|uds|lion|arp|jpo|jpold|fp|dh|pn|doda|cm|qts|mtp2|dmu3|mdat|tfx|tfmx|tfmxpro|tfhd|hip|hipc|hip7|s7g|sog|soc|mcmd|aam|adsc|amc|aon|aon4|aon8|aps|ash|ast|avp|bd|bds|bfc|bp|bp2|bp3|bsi|bss|bye|cin|core|dl|dl_deli|dln|dlm1|dlm2|dm|dm1|dm2|dmu|dmu2|dns|dp|dsc|dsr|dss|dum|dw|dwold|dz|dzp|ea|ems|emsv6|fc3|fc4|fred|fw|glue|gm|gray|hd|hot|is|is10|is20|jam|jb|jc|jcb|jcbo|jd|jmf|jo|jpn|jpnd|jt|kh|kim|lme|ma|max|mc|mco|mcr|mcmd_org|mg|mii|mk2|mkii|mkiio|ml|mm4|mm8|mmdc|mok|mon|mon_old|mso|mth|mug|mug2|mw|osp|pap|powt|psa|pt|pvp|qc|qpa|rh|rho|riff|rjp|rk|rkb|s-c|sa|sas|sb|scn|scr|scumm|sct|sd2|sdr|sg|sid1|sid2|sj|sjs|sm|sm1|sm2|sm3|smn|smpro|smus|snk|snx|sonic|spl|ss|st|sun|syn|synmod|thm|tiny|tme|tmk|tpu|trc|tro|tron|tronic|vss|wb|zm|sndmon|opi|ovi|ozi|eup|sgc|prt|sc68|hst|4v|4q|mfp|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb|md|dat|ps|tf|tw|two|one|ex|sc|gmc|puma|unic|mod|med|okt|okta|ahx|thx|hvl|fc|fc13|fc14|smod|digi|sfx|mmd0|mmd1|mmd2|mmd3|dbm)\./i;
   // motor rgx (rg-extra.wasm): AdLib (AdPlug), Atari ST (YM, SNDH), AY (PT3, VTX, PSG), PC-98 (PMD), HivelyTracker, PxTone, Organya, klystrack
   var EXT_RGX = /\.(mmf|pv|com|sv|prg|hsc|sng|imf|wlf|adlib|a2m|a2t|amd|xms|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|mkj|cff|dmo|dtm|mtk|mtr|rad|rac|raw|sat|sa2|xad|bmf|lds|plx|rol|xmi|xsm|pis|msc|rix|mkf|jbm|got|sop|hsq|sqx|sdb|agd|ha2|wm|fmk|ym|sndh|pt3|vtx|psg|m|m2|mz|hvl|ptcop|pttune|org|kt|wsr|spu)$/i;
   var EXT_BYTEBEAT = /\.bytebeat$/i;   // fórmula de bytebeat (texto) — avaliada numa página isolada
@@ -815,7 +823,7 @@
   // trackers do ZX Spectrum e do Sam Coupé: rg-zx.wasm devolve um VGM; a mesma interface do leitor de XGM
   var zxPromise = null;
   function loadZx() {
-    if (!zxPromise) zxPromise = loadScript(BASE + 'rg-zx.js?v=1').then(function () { return RGZX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=1'; } }); }).then(function (M) {
+    if (!zxPromise) zxPromise = loadScript(BASE + 'rg-zx.js?v=2').then(function () { return RGZX({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + '?v=2'; } }); }).then(function (M) {
       return {
         tracks: function () { return 1; },
         toVgm: function (b, o) {
@@ -828,13 +836,14 @@
     }).catch(function (e) { zxPromise = null; throw e; });
     return zxPromise;
   }
-  function viraVgm(ext) { return /^xg(m|c|z|2|m2)$/.test(ext) ? 'xgm' : EXT_ZX.test('.' + ext) || ext === 'zxpsm' || ext === 'zxstp' ? 'zx' : ''; }
-  function leitorVgm(ext) { return viraVgm(ext) === 'zx' ? loadZx() : loadXgm(); }
+  var CONVS = {}, convN = 0;   // músicas convertidas em VGM (convEngine)
+  function viraVgm(ext) { return CONVS[ext] ? 'conv' : /^xg(m|c|z|2|m2)$/.test(ext) ? 'xgm' : EXT_ZX.test('.' + ext) || ext === 'zxpsm' || ext === 'zxstp' ? 'zx' : ''; }
+  function leitorVgm(ext) { return CONVS[ext] ? Promise.resolve(CONVS[ext]) : viraVgm(ext) === 'zx' ? loadZx() : loadXgm(); }
   function chipClassFor(ext) {
     if (ext === 'mdx') return 'mdx';
     if (ext === 'v2m') return 'v2m';
     if (ext === 'sid' || ext === 'mus') return 'sid';   // MUS = Compute's Sidplayer (Commodore 64), tocado pelo motor do SID
-    if (/^(vgm|vgz|gym|xgm|xgc|xgz|xg2|xgm2)$/.test(ext) || EXT_ZX.test('.' + ext) || ext === 'zxpsm' || ext === 'zxstp') return 'vgm';   // (XGM: vira VGM em rg-xgm.js)
+    if (/^(vgm|vgz|gym|s98|dro|xgm|xgc|xgz|xg2|xgm2)$/.test(ext) || EXT_ZX.test('.' + ext) || ext === 'zxpsm' || ext === 'zxstp') return 'vgm';   // (XGM: vira VGM em rg-xgm.js)
     if (/^(spc|nsf|nsfe|gbs|ay|hes)$/.test(ext)) return 'gme';
     if (/^(mod|s3m|xm|it|mptm)$/.test(ext)) return 'xmp';
     return 'midi';
@@ -846,6 +855,20 @@
       var tot = dv.getUint32(0x18, true), lo = dv.getUint32(0x1C, true), ls = dv.getUint32(0x20, true);
       var has = lo > 0 && ls > 0;
       return { hasLoop: has, totalMs: tot / 44.1, introMs: Math.max(0, (tot - ls) / 44.1), loopMs: ls / 44.1 };
+    } catch (e) { return null; }
+  }
+  // S98 e DRO: a duração (e o laço do S98) sai da soma das esperas
+  function duracaoLog(u8) {
+    try {
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), id = String.fromCharCode.apply(null, u8.subarray(0, 8)), ms;
+      if (id === 'DBRAWOPL') { ms = dv.getUint32(dv.getUint32(8, true) === 2 ? 16 : 12, true); return ms > 0 ? { hasLoop: false, totalMs: ms, introMs: 0, loopMs: 0 } : null; }
+      if (id.slice(0, 3) !== 'S98') return null;
+      var q = (dv.getUint32(4, true) || 10) * 1000 / (dv.getUint32(8, true) || 1000), p = dv.getUint32(0x14, true), lp = dv.getUint32(0x18, true), n = 0, em = -1;
+      while (p < u8.length) {
+        if (lp && p === lp) em = n; var c = u8[p++];
+        if (c === 0xFD) break; if (c === 0xFF) n++; else if (c === 0xFE) { var v = 0, k = 0, b; do { b = u8[p++]; v += (b & 127) * Math.pow(2, k); k += 7; } while (b & 128 && p < u8.length); n += v + 2; } else p += 2;
+      }
+      return n ? { hasLoop: em >= 0 && em < n, totalMs: n * q, introMs: em > 0 ? em * q : 0, loopMs: em >= 0 ? (n - em) * q : 0 } : null;
     } catch (e) { return null; }
   }
   function gunzipIfNeeded(u8) {
@@ -1028,7 +1051,7 @@
           p = memDados(data); e = M._rgm_vgm_open(p, data.length, SR); M._free(p);
           if (e) return Promise.reject(new Error('VGM não abriu (' + e + ')'));
           contarVozes();
-          return gunzipIfNeeded(data).then(function (raw) { vgm = readVgmHeader(raw); });
+          return gunzipIfNeeded(data).then(function (raw) { vgm = readVgmHeader(raw) || duracaoLog(raw); });
         }
         if (cls === 'gme') {
           p = memDados(data); e = M._rgm_gme_open(p, data.length, SR);
@@ -1381,16 +1404,16 @@
   // [vozes, grupos: [nome do chip, nome das vozes, primeira, quantas]...]
   var PSF_VOZES = {
     ssf: [32], dsf: [64, ['Dreamcast AICA', 'Canal ', 0, 64]], snsf: [8, ['Super Nintendo S-DSP', 'Voz ', 0, 8]], ncsf: [16], ds: [16, ['Nintendo DS SPU', 'Canal ', 0, 16]],
-    psf2: [48, ['PlayStation 2 SPU2 \u00b7 n\u00facleo 0', 'Voz ', 0, 24], ['PlayStation 2 SPU2 \u00b7 n\u00facleo 1', 'Voz ', 24, 24]], psf: [24, ['PlayStation SPU', 'Voz ', 0, 24]],
+    psf2: [48, ['PlayStation 2 SPU2 · núcleo 0', 'Voz ', 0, 24], ['PlayStation 2 SPU2 · núcleo 1', 'Voz ', 24, 24]], psf: [24, ['PlayStation SPU', 'Voz ', 0, 24]],
     qsf: [19, ['Capcom QSound', 'PCM ', 0, 16], ['Capcom QSound', 'ADPCM ', 16, 3]], usf_rg: [32, ['Nintendo 64 RSP', 'Voz ', 0, 32]],
-    gsf: [6, ['Direct Sound', ['PCM A', 'PCM B'], 4, 2], ['GB APU', ['Pulso 1', 'Pulso 2', 'Onda', 'Ru\u00eddo'], 0, 4]]
+    gsf: [6, ['Direct Sound', ['PCM A', 'PCM B'], 4, 2], ['GB APU', ['Pulso 1', 'Pulso 2', 'Onda', 'Ruído'], 0, 4]]
   };
   function makeSnsfEngine(M, P) {
     P = P || 'snsf';
     var F = { begin: M['_' + P + '_begin'], add: M['_' + P + '_add_psf'], start: M['_' + P + '_start'], render: M['_' + P + '_render'] };
     var ssf = P === 'ssf', dc = P === 'dsf', ps2 = P === 'psf2', n64 = P === 'usf_rg', VZ = PSF_VOZES[P], nVoz = VZ[0], mask = [], ganho = [], vistas = 0;
     for (var q = 0; q < nVoz; q++) { mask.push(true); ganho.push(1); }
-    var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [], nivel = (P === 'gsf' ? 0.76 : 1) / 32768;   // GSF: o n\u00edvel do motor antigo (os volumes medidos continuam valendo)
+    var tags = {}, durMs = 0, fadeMs = FADE_MS, frames = 0, buf = 0, files = [], nivel = (P === 'gsf' ? 0.76 : 1) / 32768;   // GSF: o nível do motor antigo (os volumes medidos continuam valendo)
     function fetchBytes(u) {
       return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' (' + fileName(u) + ')'); return r.arrayBuffer(); })
         .then(function (a) { return new Uint8Array(a); });
@@ -1635,12 +1658,12 @@
     function aplica() { var b = 0; for (var i = 0; i < mask.length && i < 32; i++) if (!mask[i]) b |= (1 << i); M._rgx_mute(b >>> 0); for (i = 0; i < ganho.length && i < 32; i++) M._rgx_gain(i, ganho[i]); }
     return {
       kind: 'ring',
-      load: function (data, path, url) {
+      load: function (data, path, url, sub_, fica) {   // fica: os arquivos de apoio já foram postos
         // arquivos de apoio da mesma pasta (bancos de instrumentos): o MUS/IMS do AdLib usa o .snd/.tim/.tbr de mesmo nome
         // ou timbres.snd (e os .bnk no IMS); o ROL, standard.bnk. os que não existem ficam de fora
-        M._rgx_clear_files();
+        if (!fica) M._rgx_clear_files();
         if (raro) return comAcompanhantes(data, fileName(path || 'musica'), url, function (b) {
-          var nm = rgxStr(M, fileName(path || 'musica').slice(-200)), p = M._malloc(b.length); M.HEAPU8.set(b, p); M._rgx_clear_files();
+          var nm = rgxStr(M, fileName(path || 'musica').slice(-200)), p = M._malloc(b.length); M.HEAPU8.set(b, p); if (!fica) M._rgx_clear_files();
           var r = M._rgx_open(nm, p, b.length, SR); M._free(p); M._free(nm);
           if (r) throw new Error(M.UTF8ToString(M._rgx_str(4)) || 'Formato não suportado');
           if (!buf) buf = M._malloc(CHUNK * 4);
@@ -2228,7 +2251,7 @@
     return {
       pos: function () { if (cur && cur.engine.kind === 'native') { reportPosition(); } },
       fim: function () { var t = cur; if (t && t.engine.kind === 'native' && !t.endedSent) { t.endedSent = true; status('Fim', ''); send({ type: 'ended' }); } },
-      mdxNomePdx: mdxNomePdx, baixarPdx: baixarPdx, comAcompanhantes: comAcompanhantes, psgPorUltimo: psgPorUltimo,
+      mdxNomePdx: mdxNomePdx, duracaoLog: duracaoLog, baixarPdx: baixarPdx, comAcompanhantes: comAcompanhantes, psgPorUltimo: psgPorUltimo,
       // XGM: { n: quantas músicas, vgm(i): o VGM da música i }
       xgm: function (data, ext) {
         return Promise.all([leitorVgm(ext), gunzipIfNeeded(data)]).then(function (a) {
@@ -2246,7 +2269,7 @@
     return /\.(sunvox|gbr|ptk|ntk)$/i.test(n) || EXT_CHIP.test(n) || EXT_FUR.test(n) || EXT_AHX.test(n) || EXT_OMPT.test(n) || EXT_RGX.test(n) || EXT_RAROS.test(n) || EXT_ZX.test(n) || EXT_MAIS.test(n) || EXT_VGMS.test(n) ? n : n + '.' + m[1].toLowerCase();
   }
   // extensões usadas por mais de um formato: se o motor de costume não abrir, tentam-se os outros, pelo conteúdo
-  var OUTROS = { ftm: ['ompt', 'raros'], ims: ['ompt'], psm: ['zx'], stp: ['zx'], sng: ['goat', 'raros'], mus: ['raros'], ptm: ['raros'], psf: ['raros'], okt: ['raros'], okta: ['raros'], med: ['raros'], sfx: ['raros'], fc: ['raros'], fc13: ['raros'], fc14: ['raros'],
+  var OUTROS = { ftm: ['ompt', 'raros'], ims: ['ompt'], psm: ['zx'], stp: ['zx'], sng: ['goat', 'raros', 'conv', 'sam', 'mais'], mus: ['raros', 'conv'], dtm: ['mais'], dsm: ['conv'], fmt: ['conv'], ym: ['mais'], bgm: ['conv'], snd: ['vgms'], aks: ['at3'], buz: ['mais'], ptm: ['raros'], psf: ['raros'], okt: ['raros'], okta: ['raros'], med: ['raros'], sfx: ['raros'], fc: ['raros'], fc13: ['raros'], fc14: ['raros'],
     smod: ['raros'], mod: ['ompt', 'raros'], ts: ['pt3'], unic: ['raros'], gmc: ['raros'], puma: ['raros'], ice: ['raros'], abk: ['raros'], emod: ['raros'], mad: ['raros'] };
   // GoatTracker (.sng): o rg-goat.wasm monta o .sid com o tocador do próprio GoatTracker, e o motor do SID toca
   function loadPtk() {
@@ -2263,7 +2286,7 @@
     }).catch(function (e) { loadSunvox.m = null; throw e; });
   }
   // motores com as funções rgx_*, carregados quando a primeira música deles toca
-  var MAIS = { vgms: ['rg-vgmstream', 'RGVGMSTREAM', 1], arkos: ['rg-arkos', 'RGARKOS', 1], psycle: ['rg-psycle', 'RGPSYCLE', 1], uade: ['rg-uade', 'RGUADE', 1] };
+  var MAIS = { vgms: ['rg-vgmstream', 'RGVGMSTREAM', 1], arkos: ['rg-arkos', 'RGARKOS', 1], psycle: ['rg-psycle', 'RGPSYCLE', 1], uade: ['rg-uade', 'RGUADE', 2], mais: ['rg-mais', 'RGMAIS', 1], at3: ['rg-at3', 'RGAT3', 1] };
   function loadMais(q) {
     var m = MAIS[q], v = '?v=' + m[2]; if (m.p) return m.p;
     m.p = loadScript(BASE + m[0] + '.js' + v).then(function () { return self[m[1]]({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + f + v; } }); });
@@ -2292,7 +2315,41 @@
       M.FS.writeFile('/m.sng', b); M._gt_sid(); return M.FS.readFile('/m.sid');
     });
   }
+  function vizinhoDe(url) { return function (n) { return baixarPdx(url, n); }; }
+  function uadeEngine(M) {
+    var e = makeRgxEngine(M, true), abre = e.load;
+    e.load = function (b, nome, url, sub) { nome = fileName(nome || 'musica'); return RGCOMUM.abreUade(M, nome, vizinhoDe(url), function () { return abre.call(e, b, nome, url, sub); }); };
+    return e;
+  }
+  function maisEngine(M) {
+    var e = makeRgxEngine(M, true), abre = e.load;
+    e.load = function (b, nome, url, sub) {
+      nome = fileName(nome || 'musica'); var ext = (nome.split('.').pop() || '').toLowerCase();
+      return RGCOMUM.comApoio(M, ext, nome, vizinhoDe(url), function () { return ''; }).then(function () { return abre.call(e, b, nome, url, sub, true); });
+    };
+    return e;
+  }
+  // música que vira outro formato antes de tocar (rg-comum.js)
+  function convEngine(q, ext) {
+    var f = { kind: 'ring', stop: function () { if (f.rgReal && f.rgReal.stop) f.rgReal.stop(); }, load: function (b, nome, url, sub) {
+      nome = fileName(nome || 'musica'); if ((nome.split('.').pop() || '').toLowerCase() !== ext) nome += '.' + ext;
+      return Promise.all([loadMais(q === 'at3' ? 'at3' : 'mais').then(function (M) { return RGCOMUM.converte(M, q, ext, b, nome, vizinhoDe(url)); }), ensureRing()]).then(function (a) {
+        var c = a[0], x = c.ext, d = c.faz(0);
+        return (/^(vgm|nsf|gbs)$/.test(x) ? loadChipCore() : x === 'd00' ? loadRgx() : loadOmpt()).then(function (m) {
+          var e;
+          if (x === 'vgm') { var id = 'conv' + ++convN; delete CONVS['conv' + (convN - 4)]; CONVS[id] = { tracks: function () { return c.n; }, toVgm: function (z, o) { var v = c.faz(o.track || 0); if (!v) throw new Error('Formato não suportado'); return v; } }; e = makeChipEngine(m, null, 'vgm', id); }
+          else e = /^(nsf|gbs)$/.test(x) ? makeChipEngine(m, null, 'gme', x) : x === 'd00' ? makeRgxEngine(m) : makeOmptEngine(m);
+          f.rgReal = e; e.rgConv = d; e.rgExt = x; return e.load(d, nome + '.' + x, url, x === 'vgm' || x === 'nsf' || x === 'gbs' ? sub : 0);
+        });
+      });
+    } };
+    return f;
+  }
   function motorDe(q, ext) {
+    if (q === 'conv' || q === 'at3') return Promise.resolve(convEngine(q, ext));
+    if (q === 'uade') return Promise.all([ensureRing(), loadMais(q)]).then(function (a) { return uadeEngine(a[1]); });
+    if (q === 'mais') return Promise.all([ensureRing(), loadMais(q)]).then(function (a) { return maisEngine(a[1]); });
+    if (q === 'sam') { q = 'zx'; ext = 'cop'; }   // música do E-Tracker (Sam Coupé) com o nome .sng
     if (q === 'goat') return Promise.all([ensureRing(), loadChipCore()]).then(function (a) {
       var e = makeChipEngine(a[1], a[2], 'sid', 'sid'), abre = e.load;
       e.load = function (b, n, u, s) { return goatSid(b).then(function (x) { e.rgConv = x; return abre.call(e, x, n + '.sid', u, s); }); };
@@ -2310,6 +2367,7 @@
   function openEngine(url, sub, stale, nativo) {
     var name = nomeComTipo(fileName(url)), real = fileName(url).split('\uff5c').pop(), ext = (name.split('.').pop() || '').toLowerCase();
     if (ext === 'gbr') { name += '.gbs'; ext = 'gbs'; }
+    if (APELIDO[ext]) { ext = APELIDO[ext]; name += '.' + ext; }
     var wtype = null;
     for (var k in EXT_WOTHKE) if (EXT_WOTHKE[k].test(name)) wtype = k;
 
@@ -2382,7 +2440,7 @@
       }).then(function (buf) {
         if (stale()) throw 'stale';
         bytes = buf;
-        return engine.load(bytes, EXT_RAROS.test(name) || EXT_VGMS.test(name) ? real : name, url, sub);
+        return engine.load(bytes, EXT_RAROS.test(name) || EXT_VGMS.test(name) || (EXT_MAIS.test(name) && MOTOR_MAIS[ext]) ? real : name, url, sub);
       });
     }).catch(function (err) {
       // programa: o motor nativo não abriu este arquivo → toca pelo motor do site (WebAssembly)
@@ -2403,6 +2461,9 @@
           if (stale()) throw 'stale';
           engine = makeRgxEngine(a[1]);
           return engine.load(bytes, name, url, sub);
+        }).catch(function (x) {   // nem do Sidplayer nem do AdLib: FAC SoundTracker (MSX), First Samurai...
+          if (x === 'stale') throw x;
+          return motorDe('conv', ext).then(function (e2) { if (stale()) throw 'stale'; engine = e2; return engine.load(bytes, real, url, sub); }).catch(function (y) { if (y === 'stale') throw y; return motorDe('raros', ext).then(function (e3) { engine = e3; return engine.load(bytes, real, url, sub); }); }).catch(function (y) { throw y === 'stale' ? y : x; });
         });
       }
       // .dsf que não é do Dreamcast (não começa com PSF): é áudio DSD, toca pelo tocador de áudio
@@ -2415,13 +2476,14 @@
         });
       }
       // Módulo que o libxmp não abre (ex.: variantes do StarTrekker): tenta o libopenmpt
-      if (err !== 'stale' && bytes && (OUTROS[ext] || TAMBEM_VGMS.test(ext))) {
-        var fila = (OUTROS[ext] || []).slice(), prim = err; if (TAMBEM_VGMS.test(ext)) fila.push('vgms');
+      var amiga = PRE_AMIGA.test(ext + '.') && !MOTOR_MAIS[ext];   // formato do Amiga que o motor de costume não abriu: o tocador original, pelo UADE
+      if (err !== 'stale' && bytes && (OUTROS[ext] || TAMBEM_VGMS.test(ext) || amiga)) {
+        var fila = (OUTROS[ext] || []).slice(), prim = err; if (TAMBEM_VGMS.test(ext)) fila.push('vgms'); if (amiga) fila.push('uade');
         return (function prox() {
           var q = fila.shift(); if (!q) throw prim;
           try { if (engine && engine.stop) engine.stop(); } catch (x) {}
-          return motorDe(q, ext).then(function (e2) { if (stale()) throw 'stale'; engine = e2; e2.rgExt = q === 'zx' ? 'zx' + ext : q === 'ompt' ? 'mod' : q === 'pt3' ? 'pt3' : q === 'goat' ? 'sid' : ''; return engine.load(bytes, q === 'pt3' ? name + '.pt3' : q === 'raros' || q === 'vgms' ? real : name, url, sub); })
-            .catch(function (x) { if (x === 'stale') throw x; return prox(); });
+          return motorDe(q, ext).then(function (e2) { if (stale()) throw 'stale'; engine = e2; e2.rgExt = q === 'zx' ? 'zx' + ext : q === 'ompt' ? 'mod' : q === 'pt3' ? 'pt3' : q === 'goat' ? 'sid' : q === 'sam' ? 'zxcop' : ''; return engine.load(bytes, q === 'pt3' ? name + '.pt3' : /^(raros|vgms|uade|mais|conv|at3)$/.test(q) ? real : name, url, sub); })
+            .catch(function (x) { if (x === 'stale') throw x; if (/^(Sem internet|Falta o)/.test(x && x.message || '')) prim = x; return prox(); });
         })();
       }
       if (err === 'stale' || !bytes || !EXT_MOD_FALLBACK.test(name)) throw err;
@@ -2431,7 +2493,7 @@
         engine = makeOmptEngine(a[1]);
         return engine.load(bytes, name, url, sub);
       });
-    }).then(function () { if (bytes) engine.rgBytes = engine.rgConv || bytes; return engine; });
+    }).then(function () { if (engine.rgReal) engine = engine.rgReal; if (bytes) engine.rgBytes = engine.rgConv || bytes; return engine; });
   }
 
   // ───────────────────────── plataforma e chips da música ─────────────────────────
@@ -2485,9 +2547,11 @@
   var EXT_DO_CHIP = { spc: 'S-DSP', snsf: 'S-DSP', minisnsf: 'S-DSP', gbs: 'DMG', gsf: 'DMG|Direct Sound', minigsf: 'DMG|Direct Sound', psf: 'PlayStation', minipsf: 'PlayStation', spu: 'PlayStation', psf2: 'SPU2', minipsf2: 'SPU2',
     ssf: 'SCSP', minissf: 'SCSP', dsf: 'AICA', minidsf: 'AICA', '2sf': 'Nintendo DS', mini2sf: 'Nintendo DS', ncsf: 'Nintendo DS', minincsf: 'Nintendo DS', qsf: 'QSound', miniqsf: 'QSound', hes: 'HuC6280', wsr: 'WonderSwan',
     sap: 'POKEY', gym: 'YM2612|SEGA PSG', mmf: 'YMU759', ahx: 'Paula', thx: 'Paula', hvl: 'Paula', sv: 'Supervision', pv: 'PV-1000', com: 'Dave' };
-  var EXT_PLACA = { usf: ['Nintendo 64', 'RCP'], miniusf: ['Nintendo 64', 'RCP'], mid: ['', 'General MIDI'], midi: ['', 'General MIDI'], rmi: ['', 'General MIDI'], smf: ['', 'General MIDI'], xmi: ['', 'General MIDI'],
+  var EXT_PLACA = { bsf: ['Game Boy Advance', 'DMG'], mgb: ['Game Boy', 'DMG'], sho: ['Super Nintendo (Mario Paint)', 'PCM'], vt: ['VIC-20', 'VIC'], snd: ['PC', 'PC Speaker'], mix: ['Atari ST', 'YM2149 (PCM)'], mxtx: ['Amiga', 'Paula'], pmd: ['P/ECE', 'PCM'],
+    smufi: ['', 'Picatune'], tss: ['', 'TSS'], tsd: ['', 'TSS'], buz: ['', 'Buzzic'], buz2: ['', 'Buzzic'], axs: ['', 'AXS'], brt: ['', 'BeRoTracker'], t0ast: ['', '0ok'], bmx: ['', 'Buzz'], bmw: ['', 'Buzz'],
+    usf: ['Nintendo 64', 'RCP'], miniusf: ['Nintendo 64', 'RCP'], mid: ['', 'General MIDI'], midi: ['', 'General MIDI'], rmi: ['', 'General MIDI'], smf: ['', 'General MIDI'], xmi: ['', 'General MIDI'],
     v2m: ['', 'V2'], org: ['', 'Organya'], ptcop: ['', 'PxTone'], pttune: ['', 'PxTone'], kt: ['', 'klystrack'], bytebeat: ['', 'Bytebeat'] };
-  var EXT_PCM = /^(ptk|ntk|pac|ssmith|mtp|ntg|xrns|skm|madk|psy|uni|sunvox|mod|s3m|xm|it|mptm|mo3|med|mmd[0-3]|mtm|669|okta?|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|c67|sfx|mms|m15|nst|xmf|667|dsym|fmt|gtk|gt2|symmod|fst|itp|pt36|sfx2|stk|oxm|mdz|mdr|s3z|xmz|itz|mptmz|uax|cba|etx|gmc|puma|tcb|unic|rtm|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb)$/;
+  var EXT_PCM = /^(kdm|jxs|ixs|sn|sn2|fuchs|as3m|ptk|ntk|pac|ssmith|mtp|ntg|xrns|skm|madk|psy|uni|sunvox|mod|s3m|xm|it|mptm|mo3|med|mmd[0-3]|mtm|669|okta?|stm|stx|stp|ult|far|dbm|digi|psm|amf|ams|dsm|gdm|mdl|ptm|umx|mt2|ice|st26|wow|j2b|plm|c67|sfx|mms|m15|nst|xmf|667|dsym|fmt|gtk|gt2|symmod|fst|itp|pt36|sfx2|stk|oxm|mdz|mdr|s3z|xmz|itz|mptmz|uax|cba|etx|gmc|puma|tcb|unic|rtm|p40|p41|p50|p61|pm10|pm18|emod|abk|fnk|liq|mgt|coco|arch|musx|ac1d|di|eu|fcm|fuzz|fuz|gv|hrt|kris|krs|ksm|np1|np2|np3|nru|ntp|p10|p18a|p20|p40a|p40b|p41a|p4x|p50a|p5x|p60|p60a|p61a|p6x|pha|pm10c|pm18a|pm20|pm40|pmz|polk|pp10|pp20|pp21|pp30|ppk|pr1|pr2|pru1|pru2|prun|prun1|prun2|pwr|pyg|pygmy|skyt|snt|star|stpk|stim|tdd|titanics|tp1|tp2|tp3|unic2|wn|xann|zen|crb)$/;
 
   // chips dos bytes do arquivo que o motor não detalha: expansões do NSF, modelo do SID
   function chipsDosBytes(ext, b, nomes) {
@@ -2530,6 +2594,7 @@
       var o = '?' + n; if (!cont[o]) { cont[o] = 0; ids.push(o); tela[o] = n.replace(/\s*#\d+$/, ''); } cont[o]++;
     });
     if (/^(tfc|tfd|tf0)$/.test(ext) && cont.OPN) cont.OPN = 2;      // TurboFM: dois YM2203 (o motor conta o SSG à parte)
+    if (ext === 's98' && (cont.OPNA || cont.OPN) && cont.AY) { delete cont.AY; ids = ids.filter(function (d) { return d !== 'AY'; }); }   // o SSG é parte do OPN/OPNA
     if (cont.SPU2) cont.SPU2 = 1;      // os dois núcleos são o mesmo chip
     if (!ids.length) return { plat: '', chips: '' };
     var fim = ids.filter(function (d) { return /^(PSG|SN|AY|DAC)$/.test(d); });   // o PSG por último: YM2612 + SN76489

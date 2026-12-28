@@ -5,10 +5,12 @@
 (function () {
   'use strict';
   var ZX = /\.(@ZX@)$/i, OMPT = /\.(@OMPT@)$/i, RAROS = /\.(@RAROS@)$/i, PRE = /^(@PRE@)\./i;
+  // tocados pelo UADE com o tocador de cada formato; convertidos pelo Arkos Tracker 3; e pelo rg-mais (rg-comum.js)
+  var UADE = /\.(@UADE@)$/i, PREU = /^(@PREU@)\./i, AT3 = /\.(@AT3@)$/i, CONV = /\.(@CONV@)$/i, APELIDO = { psid: 'sid', rsid: 'sid', emul: 'ay', as3m: 's3m' };
   var CONHECIDOS = /\.(mod|s3m|xm|it|mptm|vgm|vgz|nsf|spc|sid|fur|dmf|med|okt|ahx|hvl)$/i, V = 1, prom = {};
   function base(n) { return String(n || '').split(/[\/\\]/).pop(); }
   function tipo(n) {
-    n = base(n); if (/\.(ptk|ntk)$/i.test(n)) return 'ptk'; if (/\.(xrns|bbsong)$/i.test(n)) return 'solo'; if (/\.psy$/i.test(n)) return 'psy'; if (/\.aks$/i.test(n)) return 'aks'; if (/\.(cus|cust)$|^(cus|cust)\./i.test(n)) return 'uade'; if (/\.gbr$/i.test(n)) return 'gbr'; if (ZX.test(n)) return 'zx'; if (OMPT.test(n)) return 'ompt'; if (RAROS.test(n)) return 'raros';
+    n = base(n); if (/\.(ptk|ntk)$/i.test(n)) return 'ptk'; if (/\.(xrns|bbsong)$/i.test(n)) return 'solo'; if (/\.psy$/i.test(n)) return 'psy'; if (/\.aks$/i.test(n)) return 'aks'; if (/\.(cus|cust)$|^(cus|cust)\./i.test(n)) return 'uade'; if (/\.gbr$/i.test(n)) return 'gbr'; if (/\.(psid|rsid|emul|as3m)$/i.test(n)) return 'apelido'; if (AT3.test(n)) return 'at3'; if (CONV.test(n)) return 'conv'; if (UADE.test(n) || !CONHECIDOS.test(n) && PREU.test(n)) return 'uade'; if (ZX.test(n)) return 'zx'; if (OMPT.test(n)) return 'ompt'; if (RAROS.test(n)) return 'raros';
     return !CONHECIDOS.test(n) && PRE.test(n) ? 'raros' : null;
   }
   function carrega(arq, nome, v) {
@@ -20,9 +22,22 @@
     });
     return prom[arq];
   }
+  function comum() {
+    if (window.RGCOMUM) return Promise.resolve(window.RGCOMUM);
+    return prom.comum || (prom.comum = new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'rg-comum.js?v=1'; sc.onload = function () { ok(window.RGCOMUM); }; sc.onerror = function () { prom.comum = null; no(new Error('não consegui carregar o leitor')); }; document.head.appendChild(sc); }));
+  }
+  // o formato vira outro que o leitor já conhece: VGM, NSF, GBS, D00, MOD, XM ou DSM (este, pelo OpenMPT)
+  function conv(q, u8, n, ext, vizinho, trk) {
+    return Promise.all([comum(), q === 'at3' ? carrega('rg-at3', 'RGAT3', 1) : carrega('rg-mais', 'RGMAIS', 1)]).then(function (a) {
+      return a[0].converte(a[1], q, ext, u8, n, function (x) { return Promise.resolve().then(function () { return vizinho(x); }).catch(function () { return null; }); });
+    }).then(function (c) {
+      var d = c.ext === 'vgm' && trk > 0 && trk < c.n ? c.faz(trk) : c.faz(0);
+      return c.ext === 'dsm' ? ompt(d).then(function (v) { if (!v) throw new Error('formato não suportado'); return { u8: v, name: n + '.it', formato: ext.toUpperCase() }; }) : /^(nsf|gbs|d00)$/.test(c.ext) ? { u8: d, como: n + '.' + c.ext } : { u8: d, name: n + '.' + c.ext, formato: ext.toUpperCase() };
+    });
+  }
   function txt(M, s) { var n = M.lengthBytesUTF8(s) + 1, p = M._malloc(n); M.stringToUTF8(s, p, n); return p; }
   function zx(u8, ext) {
-    return carrega('rg-zx', 'RGZX', 1).then(function (M) {
+    return carrega('rg-zx', 'RGZX', 2).then(function (M) {
       var p = M._malloc(u8.length), e = txt(M, ext), n = 0; M.HEAPU8.set(u8, p);
       try { n = M._zx_vgm(p, u8.length, e); } catch (x) { prom['rg-zx'] = null; }
       M._free(p); M._free(e); return n ? M.HEAPU8.slice(M._zx_dados(), M._zx_dados() + n) : null;
@@ -36,7 +51,7 @@
   }
   // música em vários arquivos: o motor responde "FALTA:nomes" e eles são pedidos a vizinho(nome) → Promise<Uint8Array>
   function raros(u8, nome, vizinho, trk, qual) {
-    return (qual ? carrega('rg-uade', 'RGUADE', 1) : carrega('rg-raros', 'RGRAROS', 3)).then(function (M) {
+    return (qual ? carrega('rg-uade', 'RGUADE', 2) : carrega('rg-raros', 'RGRAROS', 3)).then(function (M) {
       var tem = [], ped = {}, volta = 0, enc = new TextEncoder();
       function bloco(fim) {
         var l = [[enc.encode(nome), u8]].concat(tem), n = 5; l.forEach(function (x) { n += 8 + x[0].length + x[1].length; });
@@ -52,7 +67,8 @@
         return fila.reduce(function (pr, x) { ped[x.toLowerCase()] = 1; return pr.then(function () { return vizinho(x); }).then(function (a) { if (a) tem.push([enc.encode(base(x)), a]); }, function () {}); }, Promise.resolve())
           .then(function () { return abre(bloco(tem.length === antes || ++volta > 5)); });
       }
-      return abre(u8).then(function (ok) {
+      // no UADE o tocador de cada formato (e o arquivo que falta) é buscado e a música, aberta de novo
+      return (qual ? comum().then(function (C) { return C.abreUade(M, nome, function (x) { return Promise.resolve(vizinho(x)).catch(function () { return null; }); }, function () { return abre(u8).then(function (ok) { if (!ok) throw new Error('formato não suportado'); return ok; }); }); }) : abre(u8)).then(function (ok) {
         if (!ok) return null;
         if (M._rgx_mod_n()) { var md = M.HEAPU8.slice(M._rgx_mod(), M._rgx_mod() + M._rgx_mod_n()), sm = M.UTF8ToString(M._rgx_str(2)); M._rgx_close(); return { mod: md, formato: sm.replace(/^.*\((.*)\)$/, '$1') }; }
         trk = trk > 0 && trk < M._rgx_tracks() ? trk : 0;
@@ -75,15 +91,17 @@
     }
     if (t === 'solo' || t === 'psy') return (t === 'psy' ? carrega('rg-psycle', 'RGPSYCLE', 1) : carrega('rg-raros', 'RGRAROS', 3)).then(function (M) { return { u8: u8, name: n, rgx: M, formato: ext.toUpperCase() }; });   // Renoise, Beepola e Psycle: também pelas notas
     if (t === 'aks') return carrega('rg-arkos', 'RGARKOS', 1).then(function (M) {   // Arkos Tracker: os registradores de cada PSG viram um VGM
-      var nm = txt(M, n), p = M._malloc(u8.length); M.HEAPU8.set(u8, p); var r = M._rgx_open(nm, p, u8.length, 44100); M._free(nm); M._free(p); if (r) erro();
+      var nm = txt(M, n), p = M._malloc(u8.length); M.HEAPU8.set(u8, p); var r = M._rgx_open(nm, p, u8.length, 44100); M._free(nm); M._free(p); if (r) return conv('at3', u8, n, 'aks', vizinho, trk);
       var f = trk > 0 && trk < M._rgx_tracks() ? trk : 0; if (f) M._rgx_set_track(f); var d = M.HEAPF64[M._rgx_info(f) >> 3], ti = M.UTF8ToString(M._rgx_str(0));
       return M.vgm(f, Math.min(300, d > 0 ? d / 1000 : 180)).then(function (v) { M._rgx_close(); return { u8: v, name: (ti && !/^new song$/i.test(ti) ? ti : n.replace(/\.aks$/i, '')) + '.vgm', formato: 'AKS' }; });
     });
-    if (t === 'uade') return raros(u8, n, vizinho, trk, true).then(function (r) { return r && r.kind ? { u8: u8, name: n, rip: r, formato: 'CUS' } : erro(); });
+    if (t === 'uade') return raros(u8, n, vizinho, trk, true).then(function (r) { return r && r.kind ? { u8: u8, name: n, rip: r, formato: /^cust?$/i.test(ext) ? 'CUS' : ext.length < 6 ? ext.toUpperCase() : 'AMIGA' } : erro(); });
+    if (t === 'apelido') return Promise.resolve({ como: n + '.' + APELIDO[ext.toLowerCase()] });
+    if (t === 'at3' || t === 'conv') return conv(t, u8, n, ext.toLowerCase(), vizinho, trk);
     if (t === 'gbr') { var g = gbr(u8); return g ? Promise.resolve({ u8: g, como: n + '.gbs' }) : Promise.reject(new Error('formato não suportado')); }
     if (t === 'zx') return zx(u8, ext.toLowerCase()).then(function (v) { return v ? { u8: v, name: n + '.vgm', formato: ext.toUpperCase() } : /^ts$/i.test(ext) ? { como: n + '.pt3' } : erro(); });   // TurboSound com dois PT3: o leitor de PT3
     if (t === 'ompt') return ompt(u8).then(function (v) { return v ? { u8: v, name: n + '.it', formato: ext.toUpperCase() } : raros(u8, n, vizinho, trk).then(function (r) { return r && r.kind ? { u8: u8, name: n, rip: r, formato: r.formato } : erro(); }); });
-    return raros(u8, n, vizinho, trk).then(function (r) {
+    return raros(u8, n, vizinho, trk).then(function (r) { return r || raros(u8, n, vizinho, trk, true); }).then(function (r) {   // o que o motor de costume não abre: o tocador original, pelo UADE
       if (!r) erro(); if (r.mod) return { u8: r.mod, name: n + (String.fromCharCode.apply(null, r.mod.subarray(0, 15)) === 'Extended Module' ? '.xm' : '.mod'), formato: r.formato }; if (r.mistura) erro('este formato (' + r.sis + ') mistura as vozes por programa: toca no player, mas ainda não dá para importar');
       return { u8: u8, name: n, rip: r, formato: r.formato };
     });

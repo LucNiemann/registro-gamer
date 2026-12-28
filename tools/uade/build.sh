@@ -23,7 +23,7 @@ r('		    cdp->wlen = cdp->len;\n','		    cdp->wlen = cdp->len; { extern void rg_
 open(f,'w',encoding='latin1').write(s)
 P
 sed -i 's/^struct uade_sample_data sample_data;/extern &/' $B/u/include/uade.h
-cp $U/uaerc $U/uade.conf $U/eagleplayer.conf $U/song.conf $B/rg/; cp $U/amigasrc/score/score $B/rg/amigasrc/score/
+cp $U/uaerc $U/uade.conf $U/eagleplayer.conf $U/song.conf $B/rg/; sed -i 's/^SonicArranger[ \t].*/SonicArranger\t\tprefixes=sa,sonic,sa-p,lion,sa_old/; s/^MajorTom[ \t].*/MajorTom\t\tprefixes=hn,mtp2,thn,arp/; s/^YM-2149[ \t].*/YM-2149\t\t\tprefixes=ym,ymst/; s/prefixes=dmu2,mug2/prefixes=dmu2,mug2,dmu3/' $B/rg/eagleplayer.conf; echo '# fim' >> $B/rg/eagleplayer.conf; cp $U/amigasrc/score/score $B/rg/amigasrc/score/
 S=$B/u; F=$S/frontends/common
 for f in $S/{newcpu,memory,custom,cia,audio,compiler,cpustbl,missing,sd-sound,md-support,cfgfile,fpp,readcpu,cpudefs,cpuemu1,cpuemu2,cpuemu3,cpuemu4,cpuemu5,cpuemu6,cpuemu7,cpuemu8,uade,unixatomic,ossupport,uademain,sinctable,text_scope}.c $F/{effects,uadeconf,support,songinfo,songdb,amifilemagic,eagleplayer,md5,unixwalkdir,vplist}.c; do
   case $f in *sd-sound.c) [ -s $f ] || continue;; esac; [ -f $f ] && echo "$f"; done | xargs -P${J:-3} -I{} sh -c 'emcc -O2 -w -std=gnu89 -DNDEBUG -include standalonesupport.h -Wno-int-conversion -D_GNU_SOURCE -I'$S' -I'$S'/include -I'$F' -c {} -o '$B'/o/$(basename {} .c).o'

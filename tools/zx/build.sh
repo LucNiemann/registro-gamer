@@ -13,6 +13,6 @@ L=$(cd $S; for p in module/players/aym module/players/tfm module/players/saa mod
   formats/chiptune/saa formats/chiptune/common binary/src binary/format parameters/src strings/src sound/impl tools/src l10n/stub; do ls src/$p/*.cpp; done | grep -v 'resampler.cpp\|ayemul.cpp')
 L="$L 3rdparty/fmt/src/format.cc"
 for f in $L; do o=$O/$(echo $f | tr '/.' '__').o; [ $o -nt $S/$f ] || echo "em++ $F -c $S/$f -o $o"; done | xargs -P${J:-3} -d '\n' -I{} sh -c '{}'
-em++ $F rgzx.cpp $O/*.o -sMODULARIZE=1 -sEXPORT_NAME=RGZX -sALLOW_MEMORY_GROWTH=1 -sDISABLE_EXCEPTION_CATCHING=0 -sENVIRONMENT=web,worker,node \
+em++ $F -I$A rgzx.cpp rgzx_vt2.cpp $O/*.o -sMODULARIZE=1 -sEXPORT_NAME=RGZX -sALLOW_MEMORY_GROWTH=1 -sDISABLE_EXCEPTION_CATCHING=0 -sENVIRONMENT=web,worker,node \
   -sEXPORTED_FUNCTIONS=_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,stringToUTF8,lengthBytesUTF8 -o ../../chiptune-player/rg-zx.js
 ls -la ../../chiptune-player/rg-zx.*

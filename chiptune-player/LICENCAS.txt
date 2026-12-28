@@ -396,3 +396,26 @@ rg-raros.wasm (acréscimos)
 furnace.wasm e rg-furnace.wasm (acréscimo)
   SnoozeTracker (.tfm, e o jeito de tocar amostras e ondas no SN76489) — código próprio, a partir do SnoozeTracker de
   Erik Thomasson Forsberg (tEFFx), MIT. https://github.com/tEFFx/SnoozeTracker
+
+rg-mais.wasm (os formatos que faltavam: NerdTracker 2, Gameboy Tracker, VIC-TRACKER, BoyScout, Shroom, Picatune, TSS, Westwood SND,
+Ken's, Buzzic, JayTrax, Buzz, AXS, BeRoTracker, Synder, 0ok, P/ECE, iXalance, DigiTrekker, Sound Club, MaxTrax, Digi-Mix, FAC,
+SCC-Musixx, Flash Tracker, AY STRC, EdLib, Onyx, Cubic Tiny XM, DSIK 1, os do AdLib e os do MSX)
+  bbmp — GPL 3 ou posterior, Copyright (C) 2026 Tobias Karlsson. https://github.com/creep-ltx/bbmp
+  com partes de: Mariopants (Brad Smith; mudado), T'SoundSystem (BSD, Takashi Toyoshima), VIC-TRACKER (BSD, Daniel Kahlin),
+  GBSoundSystem (MIT), ScummVM (GPL 3, MaxTrax), BmxPlay (domínio público, Joric), StSound (BSD, Arnaud Carré), libkss (ISC,
+  Mitsutaka Okazaki), Ay_Emul (Sergey Bulba, Flash Tracker), blast e zlib (Mark Adler, Jean-loup Gailly)
+  MGSDRV (C) Ain./Gigamix; MoonBlaster (C) Moonsoft. Os sons do Shroom (Mario Paint) são feitos por síntese aqui, não vêm do jogo.
+  As rotinas do MuSICA, do MPK e do OPLLDRV não vão junto: vêm do projeto da libkss (github.com/digital-sound-antiques/
+  kss-drivers) na hora de tocar.
+
+rg-ned.bin (rotina de tocar do NerdTracker 2)
+  Copyright Michel Iwaniec (Bananmos) — uso livre, só não comercial. Arquivo à parte, lido na hora de tocar um .ned.
+
+rg-at3.wasm (Starkos, Arkos Tracker 1, SoundTrakker 128, ChipNSFX, WYZTracker)
+  Arkos Tracker 3 — MIT, Copyright (c) Julien Névo. https://bitbucket.org/JulienNevo/arkostracker3
+  JUCE — juce_core: ISC; juce_events, juce_data_structures e juce_audio_basics: AGPL 3. Copyright (c) Raw Material Software.
+  Código e jeito de montar: tools/at3, no repositório registro-gamer.
+
+rg-uade.wasm (acréscimo): os formatos do Amiga que precisam do tocador original pedem o tocador ao projeto oficial do UADE
+  (gitlab.com/uade-music-player/uade) na hora de tocar; nenhum vai junto. Cada um é do autor dele.
+rg-zx.wasm (acréscimo): .vt2 do Vortex Tracker II (Sergey Bulba), pelo leitor do ZXTune, com o conserto do texto como no bbmp.
