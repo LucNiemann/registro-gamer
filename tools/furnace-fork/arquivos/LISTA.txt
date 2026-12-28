@@ -356,6 +356,7 @@ A	src/engine/fileOps/btm.cpp
 M	src/engine/fileOps/dmf.cpp
 M	src/engine/fileOps/fc.cpp
 M	src/engine/fileOps/fileOpsCommon.cpp
+M	src/engine/fileOps/fileOpsCommon.h
 M	src/engine/fileOps/ftm.cpp
 M	src/engine/fileOps/fur.cpp
 M	src/engine/fileOps/it.cpp
@@ -363,6 +364,7 @@ M	src/engine/fileOps/json.cpp
 M	src/engine/fileOps/midi.cpp
 M	src/engine/fileOps/mod.cpp
 M	src/engine/fileOps/s3m.cpp
+A	src/engine/fileOps/snooze.cpp
 M	src/engine/fileOps/tfm.cpp
 A	src/engine/fileOps/vge.cpp
 M	src/engine/fileOps/xm.cpp

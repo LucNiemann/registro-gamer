@@ -392,3 +392,7 @@ rg-raros.wasm (acréscimos)
   Skale Tracker: conversor próprio, pela documentação de lpreiner/skale-skm-format (CC BY 4.0)
   MONOTONE: tocador próprio, pelo código de Jim Leonard (Trixter)
   AY Amadeus / Fuxoft AY Language e PlayerPRO: leitores próprios
+
+furnace.wasm e rg-furnace.wasm (acréscimo)
+  SnoozeTracker (.tfm, e o jeito de tocar amostras e ondas no SN76489) — código próprio, a partir do SnoozeTracker de
+  Erik Thomasson Forsberg (tEFFx), MIT. https://github.com/tEFFx/SnoozeTracker

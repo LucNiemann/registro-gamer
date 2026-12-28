@@ -1212,3 +1212,17 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Conferência (tools/testes/voz, 3 gravações reais em inglês): prévia e motor dão a mesma diferença para a gravação (5,1 a 5,3 dB por banda; nas vogais
   3,6 a 4,6 dB). VGM e .xgm com registros idênticos. Um reconhecedor simples (PocketSphinx) acerta só palavras soltas: soa como robô, não como gravação.
 - Não testado: voz em português e o console real.
+
+## SnoozeTracker: SN76489 com amostras e wavetables nos 4 canais (2026-12-28)
+- Fonte: https://github.com/tEFFx/SnoozeTracker (MIT, Erik Thomasson Forsberg). Opção `rgDac` no sistema SN76489 ("Amostras e wavetables em todos os
+  canais"), desligada por padrão: com instrumento Amostra Genérica (amostra ou wavetable de 32x16) o canal de tom fica no período 1 e o volume vira o DAC.
+- Canal de ruído: o registro é reescrito antes de sair o primeiro 1, então a saída fica parada em 0. Só soa nos emuladores de saída bipolar (libvgm e
+  quase todo player de VGM); no MAME, no Nuked e no console fica mudo. O nosso motor soma meio volume para soar igual ao VGM. O SnoozeTracker reescreve
+  o registro a cada amostra (6,6 milhões de escritas); aqui é a cada ~4,6 ms, com o mesmo som e VGM 7 vezes menor.
+- VGM: fillStream também fora do modo direto (vgmOps.cpp), 44100 Hz. `.tfm`: fileOps/snooze.cpp lê o NRBF do .NET; separado do TFM Music Maker pelo conteúdo.
+  Nas amostras o SnoozeTracker pula o primeiro valor das tabelas e um ciclo da nota no começo da amostra (repetido na importação).
+- Studio: rgf_vgm devolve XM (tipo 2) quando a música é toda de amostras.
+- Conferência (Kaminari, .tfm x .vgz do autor): mesma duração, atraso fixo de 14 ms, correlação média de 0,974 / 0,987 / 0,980 / 0,986 nos 4 canais, volume
+  a 0,1 dB no player. .fur salvo e reaberto: VGM idêntico. 325 projetos .fur/.dmf com VGM idêntico ao motor anterior. 120 .tfm estragados de propósito: nenhuma queda.
+- Ondas (pulso com PWM, serra, triângulo, seno) testadas só trocando os instrumentos da Kaminari. Deslizes e vibrato são em Hz no original: aproximados.
+  Ficam de fora os efeitos 40 (velocidade do PWM) e FF (escrita direta). Abrir o VGM com esse truque não recupera as amostras.
