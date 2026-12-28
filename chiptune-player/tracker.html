@@ -213,7 +213,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     <li data-en="the result opens as a new project; save it (File → Save) to keep it.">o resultado abre como um projeto novo; salve (Arquivo → Salvar) para guardar.</li>
   </ul>
   <p class="trk" id="impTrkRow"><span><span data-en="Track:">Faixa:</span> <select id="impTrkSel" style="display:none;max-width:260px"></select><span id="impTrkNum"><button class="btn" id="impTrkM" type="button" style="padding:2px 10px">−</button> <input type="text" inputmode="numeric" id="impTrk" value="1" style="width:48px;text-align:center"> <button class="btn" id="impTrkP" type="button" style="padding:2px 10px">+</button> <span id="impTrkDe" style="opacity:.7"></span></span></span></p>
-  <div class="row"><button class="btn" id="impNo" data-en="Cancel">Cancelar</button><button class="btn pri" id="impGo" data-en="Choose file…">Escolher arquivo…</button></div>
+  <div class="row"><button class="btn" id="impNo" data-en="Cancel">Cancelar</button><button class="btn" id="impOn" title="Procurar a música nos acervos da internet (VGMRips, Modland, HVSC, JoshW...) e importar direto" data-en-title="Find the song in the online archives (VGMRips, Modland, HVSC, JoshW...) and import it directly" data-en="🌐 Online library">🌐 Biblioteca online</button><button class="btn pri" id="impGo" data-en="Choose file…">Escolher arquivo…</button></div>
 </div></div>
 <div class="imp voz" id="voz"><div class="box">
   <h3 data-en="🎙 Voice → chip (CSM)">🎙 Voz → chip (CSM)</h3>
@@ -397,10 +397,12 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     return subsP.then(function (j) { var dir = rel.split('/').slice(0, -1).join('/'), f = rel.split('/').pop(); return j && j[dir] && j[dir][f] ? j[dir][f] : null; });
   }
   function zInflate(u8) { var st = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate')); return new Response(st).arrayBuffer().then(function (ab) { return new Uint8Array(ab); }); }
+  var onBase = '';   // endereço da música do Online Archive que está sendo importada
   // arquivo vizinho (as _lib do PSF ficam na mesma pasta): do acervo, ou entre os abertos do aparelho
   function sibling(rel, name) {
     if (!rel) {
       var hit = localByName[name.toLowerCase()];
+      if (!hit && onBase) return RGOnlineJanela.vizinho(onBase, name);   // música do Online Archive: o vizinho está na pasta dela
       return hit ? Promise.resolve(hit) : Promise.reject(new Error(T('abra junto o arquivo ','also open the file ') + name));
     }
     var dir = rel.split('/').slice(0, -1).join('/');
@@ -686,7 +688,8 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   };
   // nome antigo (ainda chamado por outras partes)
   function vgmToFur(u8, name, delay) { chipToFur(u8, name, delay, '', -1); }
-  function openFiles(list, fhs) {
+  function openFiles(list, fhs, onl) {
+    if (!onl) onBase = '';
     try { window.rgEv = window.rgEv || function (g, a, d) { (window.rgEvQ = window.rgEvQ || []).push([g, a, d]); }; Array.prototype.forEach.call(list, function (f) { window.rgEv('tracker', 'abrir local', f.name); }); } catch (x) {}
     if (!ready) { alert(T('Espere o Tracker terminar de carregar.','Wait for the Tracker to finish loading.')); return; }
     Array.prototype.forEach.call(list, function (f, i) {
@@ -822,6 +825,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     $('impFn').textContent = name || '';
     $('impFn').style.display = name ? '' : 'none';
     $('impGo').textContent = u8 ? T('⤵ Importar', '⤵ Import') : T('Escolher arquivo…', 'Choose file…');
+    $('impOn').style.display = u8 ? 'none' : '';
     $('impTrkRow').style.display = u8 && sc.n !== 1 ? '' : 'none';
     $('imp').classList.add('show');
   }
@@ -842,7 +846,22 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     if (impData) { var d = impData; closeImport(); chipToFur(d.u8, d.name, 0, d.rel, trk); return; }
     $('impIn').value = ''; $('impIn').click();
   };
+  // Online Archive: os mesmos acervos do Chiptune Player; o que é chiptune importa, o que é projeto (.fur, .dmf, .ftm...) abre
+  $('impOn').onclick = function () {
+    if (!ready) { alert(T('Espere o Tracker terminar de carregar.', 'Wait for the Tracker to finish loading.')); return; }
+    closeImport();
+    RGOnlineJanela.abre({
+      aceita: function (n) { return isConv(n) || /\.(fur|dmf|ftm|0cc|dnm|eft|tfm|tfe|vge|btm|mod|s3m|xm|it|fc|fc13|fc14|smod)$/i.test(n); },
+      fechou: function () { $('canvas').focus(); },
+      escolhe: function (m) {
+        localByName = {}; onBase = m.url;
+        if (isConv(m.nome) && rgSubConta(m.u8, m.nome).n === 1) { localByName[m.nome.toLowerCase()] = m.u8; chipToFur(m.u8, m.nome, 0, '', -1); }
+        else openFiles([new File([m.u8], m.nome)], null, true);
+      }
+    });
+  };
   $('impIn').onchange = function () {
+    onBase = '';
     var fs = Array.prototype.slice.call(this.files || []); if (!fs.length) return;
     if (!ready) { alert(T('Espere o Tracker terminar de carregar.', 'Wait for the Tracker to finish loading.')); return; }
     var trk = Math.max(0, (parseInt($('impTrk').value, 10) || 1) - 1);
@@ -1216,6 +1235,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
 })();
 </script>
 <script src="rg-import-raros.js?v=3"></script>
+<script src="rg-online-janela.js?v=1"></script>
 <script src="vgm-midi.js?v=20261227a"></script>
 <script>document.write('<script src="furnace.js?v=' + window.RG_VER + '"><\/script>');</script>
 <script src="rg-stats.js" data-site="studio" async></script>

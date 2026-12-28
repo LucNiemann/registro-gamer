@@ -18,6 +18,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="rg-skins.js?v=2"></script>
 <script src="rg-import-raros.js?v=3"></script>
+<script src="rg-online-janela.js?v=1"></script>
 <script>
 (function () { // modo computador ou celular: escolha salva, senão detecta pelo tipo de tela
   var m = null; try { m = localStorage.getItem('rgStudioMode'); } catch (e) {}
@@ -11034,6 +11035,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     if (isLocal(path)) {
       var low = name.toLowerCase(), hit = null;
       Object.keys(local).forEach(function (k) { if (local[k].name.toLowerCase() === low) hit = local[k]; });
+      if (local[path] && local[path].on) return RGOnlineJanela.vizinho(local[path].on, name);   // do Online Archive: o vizinho está na pasta dela
       return hit ? Promise.resolve(new Uint8Array(hit.file.slice(0))) : Promise.reject(new Error(T('abra junto o arquivo ','also open the file ') + name));
     }
     var dir = path.split('/').slice(0, -1).join('/');
@@ -11943,7 +11945,20 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       if (c.type === 'dir') html += '<button class="it" data-dir="' + i + '"><span class="ico">📁</span><span class="nm">' + esc(c.name) + '</span><span class="ct">' + c.count + '</span></button>';
       else html += fileItem(c.path, c.name, false);
     });
+    if (stack.length === 1) html += '<button class="it" data-online="1"><span class="ico">🌐</span><span class="nm">Online Archive<span class="sub">' + T('VGMRips, Modland, HVSC, JoshW e outros','VGMRips, Modland, HVSC, JoshW and more') + '</span></span></button>';
     L.innerHTML = html;
+  }
+  // a música escolhida nos acervos da internet entra na lista de arquivos locais desta visita
+  function abreOnline() {
+    RGOnlineJanela.abre({
+      aceita: function (n) { return VGM_RE.test(n); },
+      escolhe: function (m) {
+        RGVGM.inflate(m.u8.slice()).then(function (u8) {
+          var path = 'local:' + (++localN) + ':' + m.nome;
+          local[path] = { name: m.nome, file: m.u8.buffer, u8: u8, on: m.url }; localOrder.unshift(path); showTab('pc'); selectSong(path, m.nome);
+        }).catch(function (e) { toast(T('Não consegui abrir: ','Could not open: ') + (e.message || e)); });
+      }
+    });
   }
   function fileItem(path, name, showDir) {
     var dir = path.split('/').slice(-2, -1)[0] || '';
@@ -12019,6 +12034,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
     if (b.dataset.dir != null) { stack.push(stack[stack.length - 1].children[+b.dataset.dir]); renderList(); $('list').scrollTop = 0; }
     else if (b.dataset.pl != null) { plOpen = +b.dataset.pl; renderList(); }
     else if (b.dataset.file) selectSong(b.dataset.file, b.dataset.name);
+    else if (b.dataset.online) abreOnline();
     else if (b.dataset.pcopen) { $('pcIn').value = ''; $('pcIn').click(); }
   });
   $('crumbs').addEventListener('click', function (e) {
