@@ -353,3 +353,42 @@ Mais formatos raros — 27 de dezembro de 2026
     THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+────────────────────────────────────────────────────────────────────────
+Formatos acrescentados em dezembro de 2026
+────────────────────────────────────────────────────────────────────────
+
+rg-vgmstream.wasm (áudio de consoles mais novos)
+  vgmstream — Copyright (c) 2008-2026 Adam Gashlin, Fastelbja, Ronny Elfert, bnnm, Christopher Snowhill,
+  NicknineTheEagle, bxaimc, Thealexbarney, CyberBotX e outros. Licença ISC. https://github.com/vgmstream/vgmstream
+  com FFmpeg (LGPL 2.1 ou posterior, sem partes GPL; https://ffmpeg.org), libogg, libvorbis e Speex (BSD, Xiph.Org),
+  mpg123 (LGPL 2.1; Michael Hipp, Thomas Orgis e outros) e LibAtrac9 (MIT, Copyright (c) 2018 Alex Barney).
+  Como remontar com outra versão destas bibliotecas: tools/vgmstream/build.sh, no repositório registro-gamer.
+
+rg-arkos.wasm (Arkos Tracker 2 e 3)
+  ym2149-rs — MIT, Copyright (c) 2025 YM2149 Contributors. https://github.com/slippyex/ym2149-rs
+  Arkos Tracker é de Julien Névo (Targhan).
+
+rg-psycle.wasm (Psycle)
+  Psycle e cpsycle — GPL 2 ou posterior, Copyright 2000-2023 members of the psycle project
+  (http://psycle.sourceforge.net), com as máquinas nativas de Arguru, Druttis, Jeremy Evers (Blitz, GameFX),
+  Pooplog, Zephod, DW, Sartorius, Audacity (Dominic Mazzoni e outros), Juhana Sadeharju (GVerb) e outros;
+  zlib (Jean-loup Gailly e Mark Adler) e Lua 5.4 (MIT, Lua.org, PUC-Rio).
+
+rg-uade.wasm (Delitracker Custom, do Amiga)
+  UADE — GPL 2, Heikki Orsila, Michael Doering e outros; o "score" é LGPL. https://zakalwe.fi/uade
+  sobre o UAE — GPL 2, Bernd Schmidt e outros. Versão de um processo só: Juergen Wothke
+  (https://bitbucket.org/wothke/uade-2.13). Os tocadores de terceiros do UADE não vão junto.
+
+rg-raros.wasm (acréscimos)
+  libpac (SBStudio) — ISC, Copyright (c) Thomas Pfaff
+  MegaTracker Player (SoundSmith, NoiseTracker GS) — GPL 2 ou posterior, Ian Schmidt
+  xrns-player (Renoise) — domínio público, Christopher Hines; com miniaudio (domínio público, David Reid) e
+  miniz (MIT, Rich Geldreich, RAD Game Tools e Valve Software)
+  beepolix (Beepola) — GPL 3, Copyright (C) 2026 Tomaz Stih; com o Z80 de Nicolas Allemand (MIT). O Beepola é de
+  Chris Cowley; os motores de bipe são de Shiru, Tim Follin, Mark Alexander, Jason C. Brooke e outros.
+  libmikmod (UNI) — LGPL 2.1, Miodrag Vallat, Jean-Paul Mikkers, Raphael Assenat e outros
+  Skale Tracker: conversor próprio, pela documentação de lpreiner/skale-skm-format (CC BY 4.0)
+  MONOTONE: tocador próprio, pelo código de Jim Leonard (Trixter)
+  AY Amadeus / Fuxoft AY Language e PlayerPRO: leitores próprios

@@ -31,10 +31,15 @@ RGX_API const char* rgx_voice_name(int i) { S = E ? E->voiceName(i) : ""; return
 RGX_API void rgx_mute(uint32_t m) { if (E) E->mute(m); }
 RGX_API void rgx_gain(int i, float g) { if (E && i >= 0 && i < E->voices() && i < 32) E->ganho(i, g); }
 RGX_API const char* rgx_str(int w) { S = !E ? (w == 4 ? ERRO : "") : w == 0 ? E->title() : w == 1 ? E->author() : w == 2 ? E->system() : w == 3 ? E->group() : ERRO; return S.c_str(); }
+#ifdef RG_VGMSTREAM
+void rgv_seek(Eng*, double);
+RGX_API void rgx_seek(double ms) { if (E) rgv_seek(E.get(), ms); }
+#else
 RGX_API void rgx_seek(double ms) {
   if (!E) return; E->start(TRK); long falta = (long)(ms * RATE / 1000); static int16_t b[2048 * 2];
   while (falta > 0 && !E->ended()) { int k = (int)std::min(falta, 2048L); E->render(b, k); falta -= k; }
 }
+#endif
 // importação (Tracker/Studio): as notas da Paula e as amostras; o registro no formato do rg-extra: [t, 95..98, voz, valor]
 RGX_API int rgx_rip(int t, double seg) { auto* r = dynamic_cast<RipEng*>(E.get()); if (!r || !r->rip(t, seg)) return -1; return (int)(PR.log.size() / 4); }
 RGX_API double* rgx_rip_log() { return PR.log.data(); }

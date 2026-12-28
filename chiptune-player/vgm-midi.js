@@ -2205,11 +2205,11 @@ var RGFMT_MAKE = function (api) {
     var ip = M._rgx_info(0) >> 3, h = M.HEAPF64, dur = h[ip + 3] > 0 ? h[ip + 1] + h[ip + 2] : h[ip];
     var secs = Math.min(300, dur > 0 ? dur / 1000 : 180), cnt = M._rgx_notes(0, secs);
     var L = new Float64Array(M.HEAPF64.buffer, M._rgx_notes_log(), cnt * 4).slice();
-    var kt = /\.kt$/i.test(name || ''), pk8 = /\.(ptk|ntk)$/i.test(name || ''), chip = pk8 ? 'ProTrekkr' : kt ? 'klystrack' : 'HivelyTracker', B = new Builder(pk8 ? 'PTK' : kt ? 'KT' : 'HVL'), off = pk8 ? 12 : kt ? 12 : 23, solta = [];
+    var kt = /\.kt$/i.test(name || ''), nov = (/\.(xrns|bbsong|psy)$/i.exec(name || '') || [])[1], pk8 = !!nov || /\.(ptk|ntk)$/i.test(name || ''), chip = nov ? { xrns: 'Renoise', bbsong: 'Beeper', psy: 'Psycle' }[nov.toLowerCase()] : pk8 ? 'ProTrekkr' : kt ? 'klystrack' : 'HivelyTracker', B = new Builder(nov ? nov.toUpperCase() : pk8 ? 'PTK' : kt ? 'KT' : 'HVL'), off = pk8 ? 12 : kt ? 12 : 23, solta = [];
     var notas = [], ult = {}, k;
     for (k = 0; k < cnt; k++) {
       if (pk8 && L[k * 4 + 2] < 0) { solta.push({ t: L[k * 4], ch: L[k * 4 + 1] }); continue; }
-      var ch = L[k * 4 + 1], ins = pk8 ? (L[k * 4 + 3] < 128 || L[k * 4 + 3] > 511 ? L[k * 4 + 3] : ult[ch] || 0) : L[k * 4 + 3] || ult[ch] || 0; ult[ch] = ins;
+      var ch = L[k * 4 + 1], ins = nov ? L[k * 4 + 3] : pk8 ? (L[k * 4 + 3] < 128 || L[k * 4 + 3] > 511 ? L[k * 4 + 3] : ult[ch] || 0) : L[k * 4 + 3] || ult[ch] || 0; ult[ch] = ins;
       notas.push({ t: L[k * 4], ch: ch, n: L[k * 4 + 2] + off, ins: ins });
     }
     // o fim de cada nota: a próxima do mesmo canal
@@ -2238,7 +2238,7 @@ var RGFMT_MAKE = function (api) {
         var d = all.slice(pos, pos + x.ns); pos += x.ns;
         var pk = 0; for (var i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
         if (pk > 0.0001) for (var j = 0; j < d.length; j++) d[j] /= pk;
-        tbs[x.ins] = { tb: pcmTimbre(B, chip, 'i' + x.ins, d, 44100, -1, x.n, (x.ins > 511 ? 'TB-303 ' + ((x.ins >> 5 & 1) + 1) + ' \u00b7 sequ\u00eancia ' + ((x.ins & 31) + 1) : 'Instrumento ' + x.ins), null, x.n), pk: pk };
+        tbs[x.ins] = { tb: pcmTimbre(B, chip, 'i' + x.ins, d, 44100, -1, x.n, (nov === 'psy' || nov === 'bbsong' ? (M.UTF8ToString(M._rgx_voice_name(x.ch >> 3)) || 'Máquina') + (x.ins & 255 && x.ins > 15 ? ' ' + (x.ins & 255) : '') : x.ins > 511 ? 'TB-303 ' + ((x.ins >> 5 & 1) + 1) + ' \u00b7 sequ\u00eancia ' + ((x.ins & 31) + 1) : 'Instrumento ' + x.ins), null, x.n), pk: pk };
       });
     });
     notas.forEach(function (x) {
@@ -2257,7 +2257,7 @@ var RGFMT_MAKE = function (api) {
     if (EXT_XMPMOD.test(e)) return parseXmpMod(M, b, name);
     if (e === 'org') return parseOrg(M, b);
     if (e === 'ptcop' || e === 'pttune') return parsePxt(M, b, name);
-    if (/^(hvl|ahx|thx|kt|ptk|ntk)$/.test(e)) return parseSynth(M, b, name);
+    if (/^(hvl|ahx|thx|kt|ptk|ntk|xrns|bbsong|psy)$/.test(e)) return parseSynth(M, b, name);
     return null;
   }
 

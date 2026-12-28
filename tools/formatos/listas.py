@@ -10,13 +10,19 @@ NUADE = ('aam adsc amc aon aon4 aon8 aps ash ast avp bd bds bfc bp bp2 bp3 bsi b
          'spl ss st sun syn synmod thm tiny tme tmk tpu trc tro tron tronic vss wb zm sndmon').split()
 # rgn.cpp: FMP do PC-98, Euphony do FM Towns, SGC, PreTracker SC68, Hippel COSO e Quartet do Atari ST, Magnetic Fields Packer (o TFMX do Atari ST é .tfmx, como o do Amiga)
 NOVOS = 'opi ovi ozi eup sgc prt sc68 hst 4v 4q mfp'.split()
+# rgo.cpp: SBStudio, SoundSmith/MegaTracker/NoiseTracker GS (Apple IIgs), Renoise, AY Amadeus, Skale, PlayerPRO, Beepola e MikMod (mad e mon têm outros donos)
+NOVOS2 = 'pac ssmith mtp ntg xrns amad fxm skm madk bbsong uni'.split()
+# motores à parte: Arkos Tracker (rg-arkos), Psycle (rg-psycle) e Delitracker Custom (rg-uade)
+MAIS = 'aks psy cus cust'.split()
+# vgmstream (rg-vgmstream.wasm; a lista sai de tools/vgmstream/extensoes.py): o áudio dos consoles mais novos
+VGMS = '11k 2dx 2dx9 3do 9tav a3c aa3 aaf aax acb acm acx adc adm adm2 adp adpcm adpcmx ads adw adx afc afs2 agsc ahv aix akb amb amx as4 asbin asd asr at3 at9 at9psv atsl atsl3 atsl4 atslx atx aud audiopkg aus awa awc awd awx b1s baa baf bao baka bcstm bcwav bcv bdm bfstm bfwav bg00 bgm bgw bigrp bik bika binka bkr blk bnm bns bnsf brstm brstmspm brwav brwsd bsnd btsnd bvg bwav cads ckb ckd cnk cpk csb csmp cvs cwav cwv cxk cxs dcs ddsp de2 dmsg dsp dspw dtk dty eas emff enm eno esf ezw flx fsb fwav fwse g1l gbts gca gcub gcw ged genh gtd gwb gwm h4m hab hbd hca his hps hsf hvqm hvg hwx hx2 hx3 hxc hxd hxg hxx hwas hwb hwd iab iadp iap idmsf idsp idvi idwav idxma ikm ilf ilv imc is14 isb isws ivaud ivag ivb ivs ixa k2sb ka1a kces kcey km9 kmx kovs kno kns koe kraw ktac ktsl2asbin ktss kvs kwa laac ladpcm laif laiff laifc lac3 lasf lbin ldat ldt lep lflac lmp2 lmp3 lmp4 lmpc logg lopus lpcm lps lrmh lsf lstm lwav lwd lwma mc3 mca mcadpcm mdsp mib mio mogg mpdsp mpds msb msd msenc msf mss msv msvp msx mta2 mtaf mtt mups musc mwa mwv naac ndp nlsd nps nsa nsopus nub nub2 nusnub nus3audio nus3bank nwa nwav nxa nxms nxse nxopus ogg_ ogs oma omu oor opu opusnsw opusnx opusx pona ps3 ps3audio pwb qwv rpgmvo rsd rsf rsnd rsoundast rsoundsnd rsp rstm rvw rvws rwar rwav rws rwsd rwx sab sad saf sbk sbv scd se3 sfa sfl sgd shaa shsa skx smh sn0 snds sngw snr sns snu snz sod soundstream spk spsd spsis14 spsis22 spw sre srsa ss2 ssm ssp sspr sss ste ster strm sts_cp3 svag svg swag swar swav swd switch_audio sxd sxd2 sxd3 szd szd1 szd3 tgq tgv thp tsdse3 tsdse4 txtp ue4opus ueopus ueba ulw um3 usm utk va3 vab vag vai vam vas vbk vbx vgi vgs vgv vm4 vms vsf vsv waa wad waf wavc wavebatch wavm wavx wb2 wbd wbk wem wiive wp2 wsd wua wv2 wv6 wxv x360audio xa xa2 xa30 xai xag xau xav xma xma2 xsh xsf xsnd xsew xss xvag xwav xwb xopus xwc xwm xwma xws xwv ydsp ymf zic zsd zsm zwv vgmstream'.split()
 # nomes que também são de outra coisa (md, dat, ps, tf...): só valem na frente do nome (md.musica)
 SO_PREFIXO = 'md dat ps tf tw two one ex sc'.split()
 ZX = 'asc as0 ayc ftc gtr psc pt1 pt2 sqt stc st1 st3 ts tfc tfd tf0 cop'.split()
-SUFIXOS = OMPT + XMP + TFMX + NUADE + NOVOS + ZX
+SUFIXOS = OMPT + XMP + TFMX + NUADE + NOVOS + NOVOS2 + ZX
 # nome no jeito do Amiga: o tipo vem antes (mdat.turrican, mod.musica)
 PREFIXOS = [x for x in dict.fromkeys(TFMX + NUADE + NOVOS + XMP + SO_PREFIXO + 'gmc puma unic mod med okt okta ahx thx hvl fc fc13 fc14 smod digi sfx mmd0 mmd1 mmd2 mmd3 dbm'.split()) if len(x) > 1]
-RAROS = XMP + TFMX + NUADE + NOVOS + SO_PREFIXO
+RAROS = XMP + TFMX + NUADE + NOVOS + NOVOS2 + SO_PREFIXO
 if __name__ == '__main__':
     import collections
     print([k for k, v in collections.Counter(SUFIXOS).items() if v > 1], len(SUFIXOS), len(PREFIXOS))

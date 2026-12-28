@@ -10,7 +10,7 @@
   function carrega() {
     if (window.RGOnline) return Promise.resolve(window.RGOnline);
     if (!pronto) pronto = new Promise(function (ok, ruim) {
-      var s = document.createElement('script'); s.src = AQUI + 'rg-online.js?v=5';
+      var s = document.createElement('script'); s.src = AQUI + 'rg-online.js?v=6';
       s.onload = function () { window.RGOnline ? ok(window.RGOnline) : ruim(new Error('rg-online.js')); };
       s.onerror = function () { pronto = null; ruim(new Error('rg-online.js')); }; document.head.appendChild(s);
     });

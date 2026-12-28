@@ -8,7 +8,7 @@
   var CONHECIDOS = /\.(mod|s3m|xm|it|mptm|vgm|vgz|nsf|spc|sid|fur|dmf|med|okt|ahx|hvl)$/i, V = 1, prom = {};
   function base(n) { return String(n || '').split(/[\/\\]/).pop(); }
   function tipo(n) {
-    n = base(n); if (/\.(ptk|ntk)$/i.test(n)) return 'ptk'; if (/\.gbr$/i.test(n)) return 'gbr'; if (ZX.test(n)) return 'zx'; if (OMPT.test(n)) return 'ompt'; if (RAROS.test(n)) return 'raros';
+    n = base(n); if (/\.(ptk|ntk)$/i.test(n)) return 'ptk'; if (/\.(xrns|bbsong)$/i.test(n)) return 'solo'; if (/\.psy$/i.test(n)) return 'psy'; if (/\.aks$/i.test(n)) return 'aks'; if (/\.(cus|cust)$|^(cus|cust)\./i.test(n)) return 'uade'; if (/\.gbr$/i.test(n)) return 'gbr'; if (ZX.test(n)) return 'zx'; if (OMPT.test(n)) return 'ompt'; if (RAROS.test(n)) return 'raros';
     return !CONHECIDOS.test(n) && PRE.test(n) ? 'raros' : null;
   }
   function carrega(arq, nome, v) {
@@ -35,8 +35,8 @@
     });
   }
   // música em vários arquivos: o motor responde "FALTA:nomes" e eles são pedidos a vizinho(nome) → Promise<Uint8Array>
-  function raros(u8, nome, vizinho, trk) {
-    return carrega('rg-raros', 'RGRAROS', 2).then(function (M) {
+  function raros(u8, nome, vizinho, trk, qual) {
+    return (qual ? carrega('rg-uade', 'RGUADE', 1) : carrega('rg-raros', 'RGRAROS', 3)).then(function (M) {
       var tem = [], ped = {}, volta = 0, enc = new TextEncoder();
       function bloco(fim) {
         var l = [[enc.encode(nome), u8]].concat(tem), n = 5; l.forEach(function (x) { n += 8 + x[0].length + x[1].length; });
@@ -73,11 +73,18 @@
       var m7 = String.fromCharCode.apply(null, u8.subarray(0, 7)); if (m7 !== 'PROTREK' && m7 !== 'TWNNSNG') return Promise.resolve({ como: n + '.mod' });
       return carrega('rg-ptk', 'RGPTK', 2).then(function (M) { return { u8: u8, name: n, rgx: M, formato: 'PTK' }; });
     }
+    if (t === 'solo' || t === 'psy') return (t === 'psy' ? carrega('rg-psycle', 'RGPSYCLE', 1) : carrega('rg-raros', 'RGRAROS', 3)).then(function (M) { return { u8: u8, name: n, rgx: M, formato: ext.toUpperCase() }; });   // Renoise, Beepola e Psycle: também pelas notas
+    if (t === 'aks') return carrega('rg-arkos', 'RGARKOS', 1).then(function (M) {   // Arkos Tracker: os registradores de cada PSG viram um VGM
+      var nm = txt(M, n), p = M._malloc(u8.length); M.HEAPU8.set(u8, p); var r = M._rgx_open(nm, p, u8.length, 44100); M._free(nm); M._free(p); if (r) erro();
+      var f = trk > 0 && trk < M._rgx_tracks() ? trk : 0; if (f) M._rgx_set_track(f); var d = M.HEAPF64[M._rgx_info(f) >> 3], ti = M.UTF8ToString(M._rgx_str(0));
+      return M.vgm(f, Math.min(300, d > 0 ? d / 1000 : 180)).then(function (v) { M._rgx_close(); return { u8: v, name: (ti && !/^new song$/i.test(ti) ? ti : n.replace(/\.aks$/i, '')) + '.vgm', formato: 'AKS' }; });
+    });
+    if (t === 'uade') return raros(u8, n, vizinho, trk, true).then(function (r) { return r && r.kind ? { u8: u8, name: n, rip: r, formato: 'CUS' } : erro(); });
     if (t === 'gbr') { var g = gbr(u8); return g ? Promise.resolve({ u8: g, como: n + '.gbs' }) : Promise.reject(new Error('formato não suportado')); }
     if (t === 'zx') return zx(u8, ext.toLowerCase()).then(function (v) { return v ? { u8: v, name: n + '.vgm', formato: ext.toUpperCase() } : /^ts$/i.test(ext) ? { como: n + '.pt3' } : erro(); });   // TurboSound com dois PT3: o leitor de PT3
     if (t === 'ompt') return ompt(u8).then(function (v) { return v ? { u8: v, name: n + '.it', formato: ext.toUpperCase() } : raros(u8, n, vizinho, trk).then(function (r) { return r && r.kind ? { u8: u8, name: n, rip: r, formato: r.formato } : erro(); }); });
     return raros(u8, n, vizinho, trk).then(function (r) {
-      if (!r) erro(); if (r.mod) return { u8: r.mod, name: n + '.mod', formato: r.formato }; if (r.mistura) erro('este formato (' + r.sis + ') mistura as vozes por programa: toca no player, mas ainda não dá para importar');
+      if (!r) erro(); if (r.mod) return { u8: r.mod, name: n + (String.fromCharCode.apply(null, r.mod.subarray(0, 15)) === 'Extended Module' ? '.xm' : '.mod'), formato: r.formato }; if (r.mistura) erro('este formato (' + r.sis + ') mistura as vozes por programa: toca no player, mas ainda não dá para importar');
       return { u8: u8, name: n, rip: r, formato: r.formato };
     });
   }

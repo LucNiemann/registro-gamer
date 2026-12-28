@@ -269,15 +269,20 @@
   function deLista(id, raiz) {
     function caminho(p) { return raiz + p.split('/').map(E).join('/'); }
     function nome(p) { return p.split('/').pop(); }
+    // Apple IIgs: as músicas não têm extensão; quem diz o formato é a pasta do acervo
+    function som(p) {
+      var n = nome(p), m = /^(sound ?smith)|^(noise ?tracker ?gs)|^(mega ?tracker)/i.exec(p); if (!m || /\.(w|d|doc|data|dat|txt|mod|ssmith|ntg|mtp)$/i.test(n)) return n;
+      return n + (m[1] ? '.ssmith' : m[2] ? '.ntg' : '.mtp');
+    }
     function abre(p) {
       return inv('online_lista', { acervo: id, pasta: p }).then(function (r) {
         return porLetra(r.d.map(function (x) { return dir(x[0], function () { return abre((p ? p + '/' : '') + x[0]); }, { info: x[1] + ' ' + tr('músicas', 'tunes') + (x[2] ? ' · ' + tam(x[2]) : '') }); })
-          .concat(r.f.map(function (x) { var c = (p ? p + '/' : '') + x[0]; return arq(x[0], solto(caminho(c), x[0]), x[2]); })));
+          .concat(r.f.map(function (x) { var c = (p ? p + '/' : '') + x[0]; return arq(x[0], solto(caminho(c), som(c)), x[2]); })));
       });
     }
     return { abre: function () { return abre(''); }, busca: function (q) {
       return inv('online_buscar', { acervo: id, q: q, max: 100 }).then(function (r) {
-        return { total: r.n, itens: r.r.map(function (x) { return arq(nome(x[0]), solto(caminho(x[0]), nome(x[0])), x[2], { onde: x[0].split('/').slice(0, -1).join(' / ') }); }) };
+        return { total: r.n, itens: r.r.map(function (x) { return arq(nome(x[0]), solto(caminho(x[0]), som(x[0])), x[2], { onde: x[0].split('/').slice(0, -1).join(' / ') }); }) };
       });
     } };
   }

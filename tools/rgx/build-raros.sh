@@ -19,9 +19,13 @@ cc() { s=$1; shift; o=$O/$(echo "$s" | sed 's#^\.\./*##;s#[/.]#_#g').o; [ "$o" -
   S=rgn/sc68; SI="-DINT68_BITS=64 -DHAVE_STDINT_H -include stdint.h -DHAVE_CONFIG_H -Irgn/sc68 -I$S/libsc68 -I$S/file68 -I$S/file68/sc68 -I$S/unice68 -I$S/sc68-libc -I$S/libsc68/sc68 -I$S/libsc68/emu68"
   for f in $S/file68/src/*.c; do cc $f emcc -O2 -w -std=gnu11 -DNDEBUG $SI -I$S/file68/src; done
   for f in rgn/sc68_mapa.c $S/unice68/*.c $S/sc68-libc/basename.c $S/libsc68/dial68/*.c $S/libsc68/emu68/{emu68,error68,getea68,inst68,ioplug68,lines68,mem68}.c $S/libsc68/io68/{io68,mfpemul,mfp_io,mwemul,mw_io,paulaemul,paula_io,shifter_io,ymemul,ym_blep,ym_dump,ym_envel,ym_io,ym_puls}.c $S/libsc68/src/*.c; do cc $f emcc -O2 -w -std=gnu11 -DNDEBUG $SI; done
+  for f in rgo/pac/{effect,error,init,read,seek}.c rgo/rg_pac.c rgo/rg_mtp.c rgo/mtp/{ssmt,ntgs,asif}.c rgo/rg_xrns.c; do cc $f emcc -O2 -w -std=gnu11 -DNDEBUG -Irgo -Irgo/xrns; done
+  for f in rgo/rg_uni.c $(ls rgo/mikmod/*/*.c | grep -v virtch_common); do cc $f emcc -O2 -w -DNDEBUG -Irgo/mikmod/include -DHAVE_SNPRINTF -DHAVE_FCNTL_H -DHAVE_LIMITS_H -DHAVE_UNISTD_H -DNO_HQMIXER -DNO_DEPACKERS -DMIKMOD_STATIC; done
+  BZ="-Irgo -Irgo/beep/include -Irgo/beep/lib/z80cpu -Irgo/beep/lib/bbsong -Irgo/beep/lib/z80gen -Dz80_init=rgb_z80_init -Dz80_step=rgb_z80_step -Dz80_gen_int=rgb_z80_gen_int -Dz80_gen_nmi=rgb_z80_gen_nmi -Dz80_debug_output=rgb_z80_dbg"
+  cc rgo/beep/lib/z80cpu/z80.c emcc -O2 -w -DNDEBUG $BZ; for f in rgo/rg_beep.cpp $(find rgo/beep/lib -name '*.cpp'); do cc $f em++ -O2 -w -std=c++17 -fexceptions -DNDEBUG $BZ; done
   cc atari/ym2149c.cpp em++ -O2 -w -std=c++17 -DNDEBUG -Iatari
   K=$L/libkss/modules; cc $K/emu76489/emu76489.c emcc -O2 -w -DNDEBUG; cc $K/emu2413/emu2413.c emcc -O2 -w -DNDEBUG
 } | xargs -P${J:-3} -d '\n' -I{} sh -c '{}'
-em++ -O2 -w -std=c++17 -DNDEBUG -DRGY_COM_XMP -DLIBXMP_STATIC -I. -I$N/include -I$N/src -I$L/libxmp/include -I$L/tfmx/src -Irgn/fmp -Irgn/sc68/libsc68 -Irgn/sc68/file68 -I$L/libkss/modules/emu76489 -I$L/libkss/modules/emu2413 rgy.cpp rgy_tfmx.cpp rgn.cpp rgy_api.cpp $O/*.o -sMODULARIZE=1 -sEXPORT_NAME=RGRAROS -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web,worker,node \
+em++ -O2 -w -std=c++17 -fexceptions -DNDEBUG -DRGY_COM_XMP -DRGY_COM_RGO -DLIBXMP_STATIC -I. -I$N/include -I$N/src -I$L/libxmp/include -I$L/tfmx/src -Irgn/fmp -Irgn/sc68/libsc68 -Irgn/sc68/file68 -I$L/libkss/modules/emu76489 -I$L/libkss/modules/emu2413 rgy.cpp rgy_tfmx.cpp rgn.cpp rgo.cpp rgy_api.cpp $O/*.o -sMODULARIZE=1 -sEXPORT_NAME=RGRAROS -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web,worker,node \
   -sEXPORTED_FUNCTIONS=_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16,HEAPF64,UTF8ToString,stringToUTF8,lengthBytesUTF8 -o ../../chiptune-player/rg-raros.js
 ls -la ../../chiptune-player/rg-raros.*
