@@ -1584,6 +1584,7 @@
       },
       seek: function (ms) {          // o motor avança os tiques sem gerar som (rápido) e volta a tocar dali
         var got = M._rgf_seek(Math.max(0, ms));
+        for (var i = 0; i < mask.length; i++) if (!mask[i]) M._rgf_mute(i, 1);   // o salto religa os canais no motor
         frames = Math.round(got * SR / 1000);
       },
       voices: function () {

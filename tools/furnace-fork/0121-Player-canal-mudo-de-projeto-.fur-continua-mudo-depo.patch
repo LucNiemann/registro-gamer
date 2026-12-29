@@ -1,0 +1,28 @@
+From c890f77ea85b0165eb194a32d8043b869b59e87f Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 04:22:07 -0300
+Subject: [PATCH] Player: canal mudo de projeto .fur continua mudo depois de
+ pular na musica
+
+---
+ src/rgplayer.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/rgplayer.cpp b/src/rgplayer.cpp
+index 458703518..26200d942 100644
+--- a/src/rgplayer.cpp
++++ b/src/rgplayer.cpp
+@@ -312,6 +312,10 @@ RGF_EXPORT double rgf_seek(double ms) {
+     c.fresh=true;
+   }
+   for (float i: chanGain) if (i!=1.0f) gainDirty=true;
++  // o salto reinicia os chips e religa os canais: o que estava mudo continua mudo
++  for (int c=0; c<(int)chanMute.size() && c<e->getTotalChannelCount(); c++) {
++    if (chanMute[c] || chanGain[c]!=1.0f) e->muteChannel(c,true);
++  }
+   return got*1000.0;
+ }
+ 
+-- 
+2.43.0
+
