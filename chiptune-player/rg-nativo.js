@@ -200,8 +200,8 @@
       seek: function (ms) { eng._pos = Math.max(0, ms || 0); eng._at = performance.now(); eng._fim = false; cmd({ op: 'seek', ms: eng._pos }); },
       seeking: function () { return false; },
       scopeInfo: function () {
-        if (!/^(vgm|gme|xmp|sid)$/.test(eng.cls) || !dados) return null;
-        return { cls: eng.cls, data: dados, sub: eng.cls === 'gme' || eng.cls === 'sid' ? (info ? info.subtune : 0) : 0, loops: 1 };
+        if (!/^(vgm|gme|xmp|sid|fur)$/.test(eng.cls) || !dados) return null;
+        return { cls: eng.cls, data: dados, nome: String(eng._nome || '').split('/').pop(), sub: eng.cls === 'gme' || eng.cls === 'sid' || eng.cls === 'fur' ? (info ? info.subtune : 0) : 0, loops: 1 };
       },
       voices: function () {
         var v = (info && info.voices) || { names: [], mask: [], groups: [] };

@@ -1,0 +1,220 @@
+From bf604443f372b074108c94d9b6aa9d91da6789af Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 06:34:20 -0300
+Subject: [PATCH] Player: onda de cada canal dos projetos numa passada so
+ (rgf_scope_*)
+
+---
+ src/engine/engine.h   |  10 +++++
+ src/engine/rgplay.cpp | 100 ++++++++++++++++++++++++++++++++++++++++++
+ src/rgplayer.cpp      |  41 +++++++++++++++++
+ 3 files changed, 151 insertions(+)
+
+diff --git a/src/engine/engine.h b/src/engine/engine.h
+index a19a6c668..c4ae1ff38 100644
+--- a/src/engine/engine.h
++++ b/src/engine/engine.h
+@@ -1625,6 +1625,16 @@ class DivEngine {
+     void rgSetOriginalPlayer(bool on);
+     // renders n stereo frames; returns false once the song has stopped (FFxx)
+     bool rgPlayRender(float* l, float* r, unsigned int n);
++    // RG: como rgPlayRender, mas também entrega a onda de cada canal (n amostras por canal em out, um canal depois do outro),
++    // tirada dos osciloscópios dos chips numa passada só. n: no máximo 8192. ver rgplay.cpp
++    struct RGScope {
++      bool ready;
++      std::vector<unsigned short> pos;
++      std::vector<float> last;
++      std::vector<double> eChip, eOsc, eCross;
++      RGScope(): ready(false) {}
++    };
++    bool rgPlayScope(RGScope& s, float* l, float* r, float* out, unsigned int n);
+     // jumps to sec (seconds from the start, loops included) without rendering audio; returns where it landed
+     double rgPlaySeek(double sec);
+     // length (seconds), loop start (seconds) and whether the song loops
+diff --git a/src/engine/rgplay.cpp b/src/engine/rgplay.cpp
+index 2a9692ef2..46d7a55de 100644
+--- a/src/engine/rgplay.cpp
++++ b/src/engine/rgplay.cpp
+@@ -71,6 +71,106 @@ bool DivEngine::rgPlayRender(float* l, float* r, unsigned int n) {
+   return playing;
+ }
+ 
++// a onda de cada canal vem do osciloscópio do chip (65536 amostras por segundo, -1 = repete a anterior). a escala dele muda de
++// chip para chip: o volume certo sai da comparação entre a soma dos canais e o que o chip tocou de verdade.
++bool DivEngine::rgPlayScope(RGScope& s, float* l, float* r, float* out, unsigned int n) {
++  int chans=song.chans;
++  if (!s.ready || (int)s.pos.size()!=chans || (int)s.eChip.size()!=song.systemLen) {
++    s.pos.assign(chans,0);
++    s.last.assign(chans,0.0f);
++    s.eChip.assign(song.systemLen,0.0);
++    s.eOsc.assign(song.systemLen,0.0);
++    s.eCross.assign(song.systemLen,0.0);
++    for (int i=0; i<chans; i++) {
++      if (song.dispatchChanOfChan[i]<0) continue;
++      DivDispatchOscBuffer* buf=getOscBuffer(i);
++      if (buf!=NULL) s.pos[i]=buf->needle>>16;
++    }
++    s.ready=true;
++  }
++  memset(out,0,sizeof(float)*(size_t)chans*n);
++  if (n<1 || n>8192) return false;
++  if (!rgPlayRender(l,r,n)) return false;
++
++  std::vector<float> sum(n);
++  for (int sys=0; sys<song.systemLen; sys++) {
++    std::fill(sum.begin(),sum.end(),0.0f);
++    bool any=false;
++    bool ym=false;   // YM2612: no osciloscópio do chip, as amostras saem com metade da escala do FM
++    switch (song.system[sys]) {
++      case DIV_SYSTEM_YM2612: case DIV_SYSTEM_YM2612_EXT: case DIV_SYSTEM_YM2612_CSM:
++      case DIV_SYSTEM_YM2612_DUALPCM: case DIV_SYSTEM_YM2612_DUALPCM_EXT:
++      case DIV_SYSTEM_YM2612_XGM: case DIV_SYSTEM_YM2612_XGM_EXT:
++        ym=true;
++        break;
++      default:
++        break;
++    }
++    for (int i=0; i<chans; i++) {
++      if (song.dispatchOfChan[i]!=sys || song.dispatchChanOfChan[i]<0) continue;
++      DivDispatchOscBuffer* buf=getOscBuffer(i);
++      if (buf==NULL) continue;
++      float* o=out+(size_t)i*n;
++      unsigned short start=s.pos[i];
++      unsigned short count=(unsigned short)((buf->needle>>16)-start);
++      float v=s.last[i];
++      float w=(ym && disCont[sys].dispatch->getSamplePos(song.dispatchChanOfChan[i]).sample>=0)?2.0f:1.0f;
++      unsigned int k=0;
++      for (unsigned int j=0; j<n; j++) {
++        unsigned int upTo=(unsigned int)(((unsigned long long)(j+1)*count)/n);
++        for (; k<upTo; k++) {
++          short x=buf->data[(unsigned short)(start+k)];
++          if (x!=-1) v=(float)x/32768.0f;
++        }
++        o[j]=v*w;
++        sum[j]+=v*w;
++      }
++      s.last[i]=v;
++      s.pos[i]=start+count;
++      any=true;
++    }
++    if (!any) continue;
++
++    // energia sem o nível contínuo, dos dois lados
++    double m=0.0, q=0.0;
++    for (unsigned int j=0; j<n; j++) {
++      m+=sum[j];
++      q+=(double)sum[j]*sum[j];
++    }
++    double eo=q-m*m/n, ec=0.0, ex=0.0, mo=m/n;
++    int outs=0;
++    for (int p=0; p<disCont[sys].dispatch->getOutputCount() && p<DIV_MAX_OUTPUTS; p++) {
++      short* b=disCont[sys].bbOut[p];
++      if (b==NULL) continue;
++      m=q=0.0;
++      for (unsigned int j=0; j<n; j++) {
++        double x=(double)b[j]/32768.0;
++        m+=x;
++        q+=x*x;
++      }
++      ec+=q-m*m/n;
++      // (o som do chip sai umas 8 amostras depois do osciloscópio)
++      for (unsigned int j=8; j<n; j++) ex+=((double)b[j]/32768.0-m/n)*(sum[j-8]-mo);
++      outs++;
++      if (outs==2) break;
++    }
++    if (outs>0 && eo>1e-7*n) {
++      s.eChip[sys]=s.eChip[sys]*0.999+ec/outs;
++      s.eOsc[sys]=s.eOsc[sys]*0.999+eo;
++      s.eCross[sys]=s.eCross[sys]*0.999+ex/outs;
++    }
++    float g=(s.eOsc[sys]>0.0)?(float)sqrt(s.eChip[sys]/s.eOsc[sys]):1.0f;
++    g=CLAMP(g,0.02f,20.0f)*fabs(song.systemVol[sys])*disCont[sys].dispatch->getPostAmp()*song.masterVol;
++    if (s.eCross[sys]<-0.3*sqrt(s.eChip[sys]*s.eOsc[sys])) g=-g;   // chip que sai de cabeça para baixo
++    for (int i=0; i<chans; i++) {
++      if (song.dispatchOfChan[i]!=sys) continue;
++      float* o=out+(size_t)i*n;
++      for (unsigned int j=0; j<n; j++) o[j]*=g;
++    }
++  }
++  return true;
++}
++
+ double DivEngine::rgPlaySeek(double sec) {
+   if (!rgPlayStart(got.rate)) return 0;
+   if (sec<=0) return 0;
+diff --git a/src/rgplayer.cpp b/src/rgplayer.cpp
+index 26200d942..c711788b1 100644
+--- a/src/rgplayer.cpp
++++ b/src/rgplayer.cpp
+@@ -72,6 +72,8 @@ static double framesDone=0;
+ static int idleFrames=0;
+ static std::vector<float> tmpL, tmpR;
+ 
++static DivEngine::RGScope scope;
++
+ static DivEngine* newEngine() {
+   DivEngine* n=new DivEngine;
+   n->setAudio(DIV_AUDIO_DUMMY);
+@@ -103,6 +105,7 @@ static void resetGains() {
+   int n=(e==NULL)?0:e->getTotalChannelCount();
+   chanGain.assign(n,1.0f);
+   chanMute.assign(n,false);
++  scope.ready=false;
+   framesDone=0;
+ }
+ 
+@@ -306,6 +309,7 @@ RGF_EXPORT int rgf_restart() {
+ RGF_EXPORT double rgf_seek(double ms) {
+   if (e==NULL) return 0;
+   double got=e->rgPlaySeek(ms/1000.0);
++  scope.ready=false;
+   framesDone=got*sampleRate;
+   for (RGCopy& c: copies) {
+     c.e->rgPlaySeek(ms/1000.0);
+@@ -329,6 +333,43 @@ RGF_EXPORT int rgf_render(float* l, float* r, int n) {
+   return ok?1:0;
+ }
+ 
++// osciloscópio de cada canal: toca n quadros (até 8192) e guarda a onda de cada canal em rgf_scope_out (n por canal, um canal
++// depois do outro). devolve quantos canais são. é para uma instância só disso, separada da que faz o som.
++static std::vector<float> scopeOut;
++
++RGF_EXPORT int rgf_scope_render(int n) {
++  if (e==NULL || n<1 || n>8192) return 0;
++  int chans=e->getTotalChannelCount();
++  scopeOut.resize((size_t)chans*n);
++  if ((int)tmpL.size()<n) {
++    tmpL.resize(n);
++    tmpR.resize(n);
++  }
++  e->rgPlayScope(scope,tmpL.data(),tmpR.data(),scopeOut.data(),n);
++  framesDone+=n;
++  return chans;
++}
++
++RGF_EXPORT float* rgf_scope_out() {
++  return scopeOut.data();
++}
++
++// vai para o ponto exato (ms), com as notas já soando
++RGF_EXPORT void rgf_scope_seek(double ms) {
++  if (e==NULL) return;
++  double got=rgf_seek((ms>1000.0)?(ms-1000.0):0.0);
++  int left=(int)((ms-got)*sampleRate/1000.0+0.5);
++  tmpL.resize(1024);
++  tmpR.resize(1024);
++  while (left>0) {
++    int k=MIN(left,1024);
++    e->rgPlayRender(tmpL.data(),tmpR.data(),k);
++    left-=k;
++  }
++  scope.ready=false;
++  framesDone=ms*sampleRate/1000.0;
++}
++
+ // times in milliseconds: [total, loop start, loops (0/1)]
+ RGF_EXPORT void rgf_times(double* out) {
+   double total=0, loopStart=0;
+-- 
+2.43.0
+

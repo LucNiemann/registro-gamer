@@ -697,7 +697,10 @@ body.mini #rexp{display:none!important}
       acc=cnt=frames=0; blocks=[]; loudMax=-200; peak=0;
       // arquivo aberto do aparelho: toca no volume original (o auto volume ao vivo demora a nivelar)
       A.local=/^https:\/\/rg-local\.invalid\//.test(key);
-      A.gravado=REC.test(p.split('?')[0]); A.medindo=false;
+      // s\u00f3 o acervo do Registro Gamer (jogos e m\u00f3dulos), que tem o ganho j\u00e1 medido e salvo, usa o auto volume.
+      // Arquivo local e bibliotecas online de outras pessoas tocam no volume em que a m\u00fasica foi feita
+      A.fora=p.indexOf('Chiptunes/')!==0||!/^(https:\/\/raw\.githubusercontent\.com\/(LucNiemann|Niemann333)\/registro-gamer\/|Chiptunes\/)/i.test(key);
+      A.gravado=A.fora||REC.test(p.split('?')[0]); A.medindo=false;
       if(A.gravado){ want=0; saved=null; cap=null; A.db=0; dirty=false; onGain(); return; }
       if(applyFixed()) return;
     var pm=key?psGet(key):null;
@@ -733,6 +736,7 @@ body.mini #rexp{display:none!important}
     A.factor=function(){return (A.on&&!A.gravado)?Math.pow(10,A.db/20):1;};
     A.label=function(){
       if(A.medindo) return rgT('AUTO: medindo o volume\u2026','AUTO: measuring the volume\u2026');
+      if(A.fora) return rgT('Auto volume em espera: esta m\u00fasica toca no volume original (o auto volume \u00e9 s\u00f3 do acervo do Registro Gamer)','Auto volume on hold: this song plays at its original volume (auto volume is only for the Registro Gamer library)');
       if(A.gravado) return rgT('Auto volume em espera: \u00e1udio gravado j\u00e1 vem com o volume certo (volta sozinho nos chiptunes)','Auto volume on hold: recorded audio already has the right volume (comes back on its own for chiptunes)');
       if(!A.on) return rgT('Auto volume desligado','Auto volume off');
       return 'AUTO'+(A.fixed?rgT(' (faixa analisada)',' (analyzed track)'):rgT(' (ao vivo)',' (live)'))+': '+(A.db>=0?'+':'')+A.db.toFixed(1)+' dB';
@@ -988,9 +992,7 @@ body.mini #rexp{display:none!important}
       playing=true; paused=false; loading=true; posMs=0; durMs=it.durMs||0; info=null; lastPosMs=-1;
       lastAdvance=Date.now(); loadSentAt=Date.now();
       anchorPlay();
-      // arquivo do aparelho: o tamanho entra na chave (outra vers\u00e3o com o mesmo nome n\u00e3o herda o volume medido da anterior)
-      var lfK=null; try{ if(isLocal(it.path)&&window.rgLocalFiles) lfK=window.rgLocalFiles.files[window.rgLocalFiles.sendName(it.path).toLowerCase()]; }catch(e){}
-      agc.reset(rawUrl(it.path)+(lfK&&lfK.buf?'?t='+lfK.buf.byteLength:'')+(it.sub!=null?'#'+it.sub:''));
+      agc.reset(rawUrl(it.path)+(it.sub!=null?'#'+it.sub:''));
       var sameFile=it.sub!=null && loadedPath===it.path && !agc.chaveMedir();   // (subfaixa sem ganho medido: recarrega para medir)
       if(sameFile){
         post({type:'subtune',index:it.sub,durMs:it.durMs||0}); post({type:'resume'});

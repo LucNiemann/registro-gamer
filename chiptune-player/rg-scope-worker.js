@@ -12,7 +12,7 @@
  * cada canal. Como os motores são determinísticos, o sinal de cada canal bate quadro a quadro com o som.
  *
  * Mensagens (player → worker):
- *   open  {id, cls, data, sub, sr}          abre a música (cls: vgm, gme, xmp, sid)
+ *   open  {id, cls, data, sub, sr}          abre a música (cls: vgm, gme, xmp, sid, fur)
  *   chunk {id, from, at, n, R}              renderiza n quadros a partir do quadro `at` contado de `from` (ms)
  *   close {}
  *   scan  {id, cls, data, sub, sr, ms}      outro Worker, só para descobrir quais canais tocam: renderiza a
@@ -35,9 +35,21 @@ function motor() {
     .then(function (m) { M = m; return m; });
   return ready;
 }
+// projetos de tracker (.fur, .dmf, .ftm...): o motor do Furnace, que já entrega a onda de todos os canais numa passada só
+var MF = null, prontoF = null;
+function motorFur(v) {
+  if (prontoF) return prontoF;
+  importScripts(BASE + 'rg-furnace.js?v=' + v);
+  prontoF = self.RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=' + v; } })
+    .then(function (m) { MF = m; return m; });
+  return prontoF;
+}
+function motorDe(m) { return m.cls === 'fur' ? motorFur(m.v) : motor(); }
 function mem(u8) { var p = M._malloc(u8.length || 1); M.HEAPU8.set(u8, p); return p; }
 function fechar() {
-  if (!cur || !M) return;
+  if (!cur) return;
+  if (cur.cls === 'fur') { cur = null; return; }
+  if (!M) return;
   try {
     if (cur.cls === 'vgm') { M._rgm_vgm_scope_close(); M._rgm_vgm_close(); }
     else if (cur.cls === 'gme') M._rgm_gme_scope_close();
@@ -50,6 +62,16 @@ function fechar() {
 function abrir(m) {
   fechar();
   var c = { id: m.id, cls: m.cls, sub: m.sub || 0, data: m.data, sr: m.sr || 44100, from: 0, at: 0, n: 0 };
+  if (c.cls === 'fur') {
+    if (!MF._rgf_init(c.sr)) throw new Error('Furnace não iniciou');
+    var pf = MF._malloc(c.data.length), nf = MF._malloc(256);
+    MF.HEAPU8.set(c.data, pf); MF.stringToUTF8(String(m.nome || 'x.fur').slice(-200), nf, 256);
+    var ok = MF._rgf_load(pf, c.data.length, nf); MF._free(pf); MF._free(nf);
+    if (!ok) throw new Error('projeto não abriu');
+    if (c.sub > 0) MF._rgf_subsong(c.sub);
+    c.n = MF._rgf_channels(); if (!c.n) throw new Error('sem canais');
+    cur = c; pHist = []; return c.n;
+  }
   var p = mem(c.data), n = 0;
   try {
     if (c.cls === 'vgm') {
@@ -80,7 +102,8 @@ function abrir(m) {
 function irPara(from, at) {
   var c = cur;
   if (c.from !== from || at < c.at) {
-    if (c.cls === 'vgm') M._rgm_vgm_scope_seek_ms(from);
+    if (c.cls === 'fur') MF._rgf_seek(Math.max(0, from));   // (o mesmo salto do player: cai no mesmo ponto)
+    else if (c.cls === 'vgm') M._rgm_vgm_scope_seek_ms(from);
     else if (c.cls === 'gme') M._rgm_gme_scope_seek_ms(Math.round(from));
     else if (c.cls === 'xmp') M._rgm_xmp_scope_seek_ms(Math.round(from));
     else if (c.cls === 'sid') {
@@ -94,12 +117,15 @@ function irPara(from, at) {
   while (c.at < at) { var k = Math.min(8192, at - c.at); render(k); c.at += k; }
 }
 function render(n) {
-  if (cur.cls === 'vgm') M._rgm_vgm_scope_render(n);
+  if (cur.cls === 'fur') MF._rgf_scope_render(n);
+  else if (cur.cls === 'vgm') M._rgm_vgm_scope_render(n);
   else if (cur.cls === 'gme') M._rgm_gme_scope_render(n);
   else if (cur.cls === 'xmp') M._rgm_xmp_scope_render(n);
   else if (cur.cls === 'sid') M._rgm_sid_scope_render(n);
 }
+function heap() { return (cur.cls === 'fur' ? MF : M).HEAPF32.buffer; }
 function saida() {
+  if (cur.cls === 'fur') return MF._rgf_scope_out();
   if (cur.cls === 'vgm') return M._rgm_vgm_scope_out();
   if (cur.cls === 'gme') return M._rgm_gme_scope_out();
   if (cur.cls === 'xmp') return M._rgm_xmp_scope_out();
@@ -204,7 +230,7 @@ var GANHO = { vgm: 1, gme: 0.5, xmp: 0.5, sid: 1 };
 self.onmessage = function (e) {
   var m = e.data;
   if (m.t === 'open') {
-    motor().then(function () {
+    motorDe(m).then(function () {
       var n = abrir(m);
       self.postMessage({ t: 'opened', id: m.id, n: n });
     }).catch(function (err) { cur = null; self.postMessage({ t: 'fail', id: m.id, msg: String(err && err.message || err) }); });
@@ -213,7 +239,7 @@ self.onmessage = function (e) {
   if (m.t === 'close') { fechar(); return; }
   if (m.t === 'warm') { motor(); return; }   // só carrega o motor (o próximo 'open' sai na hora)
   if (m.t === 'scan') {
-    motor().then(function () {
+    motorDe(m).then(function () {
       var n = abrir(m), id = m.id, alvo = Math.max(1, m.ms || 180000) / 1000 * cur.sr, feito = 0, CH = 8192;
       var ativo = [], g = GANHO[cur.cls] || 1;
       for (var c = 0; c < n; c++) ativo.push(false);
@@ -224,7 +250,7 @@ self.onmessage = function (e) {
         try {
           while (feito < alvo && Date.now() - t0 < 60) {
             render(CH); feito += CH;
-            var src = new Float32Array(M.HEAPF32.buffer, saida(), n * CH);
+            var src = new Float32Array(heap(), saida(), n * CH);
             for (var c = 0; c < n; c++) {
               if (ativo[c]) continue;
               for (var i = c * CH, e = i + CH; i < e; i += 3) { var v = src[i] * g; if (v > 0.002 || v < -0.002) { ativo[c] = true; break; } }
@@ -243,7 +269,7 @@ self.onmessage = function (e) {
     try {
       irPara(m.from, m.at);
       render(m.n); cur.at += m.n;
-      var src = new Float32Array(M.HEAPF32.buffer, saida(), cur.n * m.n);
+      var src = new Float32Array(heap(), saida(), cur.n * m.n);
       var dn = Math.floor(m.n / DEC), out = new Float32Array(cur.n * dn), g = GANHO[cur.cls] || 1;
       for (var c = 0; c < cur.n; c++) {
         var o = c * dn, s = c * m.n;

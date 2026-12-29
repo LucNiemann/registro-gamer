@@ -468,7 +468,7 @@
   function scopeWorker() {
     if (scope.worker === null) {
       try {
-        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=4');
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=5');
         scope.worker.onmessage = scopeMsg;
         scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
       } catch (e) { scope.worker = false; }
@@ -506,7 +506,7 @@
     var w = scopeWorker();
     if (!w) { if (!scope.nativo) scopeInfo(0, 'erro'); return; }
     // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
-    w.postMessage({ t: 'open', id: id, cls: inf.cls, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
+    w.postMessage({ t: 'open', id: id, cls: inf.cls, nome: inf.nome || '', v: FUR_V, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
   }
   // os canais do osciloscópio saem no volume normal: aqui entra o volume que a pessoa pôs em cada um
   function scGanho(d, n, w) {
@@ -1516,7 +1516,7 @@
   // rg-furnace.js/.wasm: o motor do Furnace do fork, sem interface (src/rgplayer.cpp, build com -DRG_PLAYER=ON).
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
-  var FUR_V = 26;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
+  var FUR_V = 27;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
   function loadFur() {
     if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=' + FUR_V).then(function () {
       return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=' + FUR_V; } });
@@ -1527,7 +1527,7 @@
     return furPromise;
   }
   function makeFurEngine(M) {
-    var L = 0, R = 0, cap = 0, frames = 0, info = null, mask = [], ganho = [], names = [], sub = 0, nsub = 1;
+    var L = 0, R = 0, cap = 0, frames = 0, info = null, mask = [], ganho = [], names = [], sub = 0, nsub = 1, arq = null, arqNome = '';
     function bufs(n) {
       if (n <= cap) return;
       if (L) { M._free(L); M._free(R); }
@@ -1560,7 +1560,7 @@
         var ok = M._rgf_load(p, data.length, nm);
         M._free(p); M._free(nm);
         if (!ok) throw new Error('Furnace: ' + M.UTF8ToString(M._rgf_error()));
-        nsub = Math.max(1, M._rgf_subsongs()); sub = 0;
+        nsub = Math.max(1, M._rgf_subsongs()); sub = 0; arq = data; arqNome = nome;
         prepara();
       },
       render: function (l, r, n) {
@@ -1587,6 +1587,8 @@
         for (var i = 0; i < mask.length; i++) if (!mask[i]) M._rgf_mute(i, 1);   // o salto religa os canais no motor
         frames = Math.round(got * SR / 1000);
       },
+      // osciloscópio por canal: o Worker abre o mesmo motor e tira a onda de todos os canais numa passada
+      scopeInfo: function () { return arq && M._rgf_scope_render ? { cls: 'fur', data: arq, nome: arqNome, sub: sub, loops: 1, v: FUR_V } : null; },
       voices: function () {
         var sys = M.UTF8ToString(M._rgf_info(3)) || 'Furnace';
         return { names: names.slice(), mask: mask.slice(), chips: M.UTF8ToString(M._rgf_info(6)).split('|').filter(Boolean), groups: [{ name: sys, voices: names.map(function (x, i) { return { idx: i, name: x }; }) }] };

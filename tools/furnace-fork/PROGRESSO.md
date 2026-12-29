@@ -1252,3 +1252,8 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - O volume geral (byte 0x7C) agora sai da conta do libvgm ao contrario (soma dos chips, faixa 0x180-0x300, ganho 1,25), so quando
   o projeto tem um YM2612 e no maximo um SN76489. Antes o VGM saia de 1 a 6 dB baixo. Medido: 10 combinacoes de volume, ate 0,11 dB;
   10 projetos, ate 0,8 dB; o resto do arquivo nao muda.
+
+## 29/12 - Osciloscopio por canal dos projetos no player
+- rgf_scope_render/out/seek (rgplayer.cpp) e DivEngine::rgPlayScope: onda de cada canal a partir dos osciloscopios dos chips, numa
+  passada, com a escala e o sinal acertados pelo som do chip. Worker (web) e --rg-canais (programa) usam. Ate 1 dB do canal sozinho
+  no Mega (ruido: 4 dB). O auto volume do player ficou so para o acervo (Chiptunes/ do repositorio).
