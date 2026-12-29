@@ -441,6 +441,8 @@ A	src/engine/rgBT.cpp
 A	src/engine/rgDn.cpp
 A	src/engine/rgVge.cpp
 A	src/engine/rgVgeMap.h
+A	src/engine/rgVgmLight.cpp
+A	src/engine/rgVgmLight.h
 A	src/engine/rgplay.cpp
 A	src/engine/rgsampletools.cpp
 A	src/engine/rgsampletools.h
