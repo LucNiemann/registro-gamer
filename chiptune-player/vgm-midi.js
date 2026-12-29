@@ -7471,6 +7471,7 @@ var E3 = !!(res && res.ext3 && res.ext3.ym2610);
       var key = s.key, P = CHIP_P[key], cvr = 1;
       if (key === 'reserva' && L.fallback.length) { var fi = HDR_IDX[L.fallback[0]]; if (fi != null) cvr = lvCv(fi, 1) / 0x40; }
       if (!P) return;   // chip sem medição: fica em 1
+      if (key === 'SN76489' && hasYM) P *= 1.25;   // 2026-12-29: ao lado do YM2612 o PSG ficava 1,8 dB baixo (medido em músicas de jogos)
       // volume do cabeçalho extra do VGM (o libvgm usa): a parte principal muda o chip todo
       var hi = HDR_IDX[key], xr = 1;
       if (hi != null && hd.xv && hd.xv.length) { var d0 = lvPart(hi, 0, nOf(key), []); if (d0) xr = lvPart(hi, 0, nOf(key), hd.xv) / d0; }

@@ -1239,3 +1239,11 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - VGM: o modo direto que o XGM exige não vale mais para o SN76489 com rgDac, que sai em streams (Kaminari + XGM: 7,2 MB -> 2,7 MB).
 - Conferência: Kaminari no PSG + FM/canal 3/CSM/PCM nas 9 variantes, escritas do PSG idênticas às da música sozinha. 235 projetos com VGM idêntico ao anterior.
 - O formato .xgm não leva essas amostras (a exportação avisa).
+
+## Volume do PSG ao lado do YM2612 (29/12/2026)
+- Medida: um tom de cada chip no maximo. Genesis Plus GX -9,1 dB (PSG em relacao ao FM), libvgm -9,1 dB, Tracker com 0,5 -12,0 dB, VGM que o Tracker exportava -4,6 a -7 dB.
+- Sistemas prontos do Mega Drive e projeto inicial: SN76489 em 0,68 (era 0,5). Projetos ja salvos guardam o volume deles.
+- VGM: com YM2612 na musica, o cabecalho leva o SN76489 com 1,6/0,68 em vez de 4,0: o VGM soa como o Tracker. Sem YM2612 (Master System) nada muda.
+- Importador (vgm-fur.js): SN76489 ao lado do YM2612 x1,25 (0,544 -> 0,68); conferido em musicas de jogos.
+- Falta: rg-furnace.wasm do player web (so o "baixar VGM" de projeto) ainda e' o anterior. DMF continua em 0,5, como no DefleMask.
+- Wavetable no PSG (rgDac) soa 2 oitavas acima da nota escrita; e' assim desde a importacao do SnoozeTracker.

@@ -478,6 +478,7 @@ M	src/gui/newFilePicker.cpp
 M	src/gui/orders.cpp
 M	src/gui/pattern.cpp
 M	src/gui/piano.cpp
+M	src/gui/presets/computers.cpp
 M	src/gui/presets/gameConsoles.cpp
 M	src/gui/render/renderGL.cpp
 A	src/gui/rgPianoRoll.cpp
