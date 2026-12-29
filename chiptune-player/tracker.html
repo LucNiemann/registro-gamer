@@ -257,7 +257,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   var T = window.rgT;
 
   // versão do programa: muda a cada atualização, para o navegador não ficar com o Tracker antigo guardado
-  var RG_VER = window.RG_VER = '20261229c';
+  var RG_VER = window.RG_VER = '20261229d';
   window.Module = {
     locateFile: function (p) { return p + '?v=' + RG_VER; },
     canvas: $('canvas'),
@@ -274,7 +274,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     print: function (t) { console.log(t); },
     printErr: function (t) { console.warn(t); },
     setStatus: function () {},
-    onRgReady: function () { ready = true; vfsInit(); setTimeout(function () { $('load').style.display = 'none'; }, 400); hookWrites(); setTimeout(checkInbox, 600); },
+    onRgReady: function () { ready = true; vfsInit(); setTimeout(function () { $('load').style.display = 'none'; }, 400); hookWrites(); setTimeout(checkInbox, 600); setTimeout(abreLink, 700); },
     onAbort: function () { $('loadTxt').textContent = T('O Tracker parou com um erro. Recarregue a página.','The Tracker stopped with an error. Reload the page.'); $('load').style.display = 'grid'; }
   };
 
@@ -304,6 +304,16 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
     Module.FS.writeFile(path, u8);
     delete importing[path];
     setTimeout(function () { Module.ccall('rg_web_drop', null, ['string'], [path]); }, delay || 0);
+  }
+  // tracker.html?abrir=<endereço de um .fur ou chiptune>: abre a música assim que o Tracker carrega (só dos nossos sites)
+  function abreLink() {
+    var u; try { u = new URL(new URLSearchParams(location.search).get('abrir') || '', location.href); } catch (e) { return; }
+    if (!new URLSearchParams(location.search).get('abrir')) return;
+    if (u.protocol !== 'https:' || !/^(lucniemann|megasampledk)\.github\.io$/.test(u.hostname)) return;
+    var nome = decodeURIComponent(u.pathname.split('/').pop()); if (!/\.\w{2,8}$/.test(nome)) return;
+    fetch(u.href).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (ab) {
+      if (isConv(nome)) askImport(new Uint8Array(ab), nome, ''); else openBytes(nome, new Uint8Array(ab));
+    }).catch(function () { $('tTxt').textContent = T('Não consegui baixar ', 'Could not download ') + nome; $('toast').classList.add('show'); });
   }
   // chiptune → projeto do Furnace (o mesmo conversor do Chiptune Studio)
   // VGM e S98 são gravações do chip; NSF, SPC, PSF, SID etc. têm o programa da música: o rg-rip.wasm (ou o
