@@ -1247,3 +1247,8 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - Importador (vgm-fur.js): SN76489 ao lado do YM2612 x1,25 (0,544 -> 0,68); conferido em musicas de jogos.
 - Falta: rg-furnace.wasm do player web (so o "baixar VGM" de projeto) ainda e' o anterior. DMF continua em 0,5, como no DefleMask.
 - Wavetable no PSG (rgDac) soa 2 oitavas acima da nota escrita; e' assim desde a importacao do SnoozeTracker.
+
+## 29/12 - Volume do VGM de Mega Drive igual ao do projeto
+- O volume geral (byte 0x7C) agora sai da conta do libvgm ao contrario (soma dos chips, faixa 0x180-0x300, ganho 1,25), so quando
+  o projeto tem um YM2612 e no maximo um SN76489. Antes o VGM saia de 1 a 6 dB baixo. Medido: 10 combinacoes de volume, ate 0,11 dB;
+  10 projetos, ate 0,8 dB; o resto do arquivo nao muda.
