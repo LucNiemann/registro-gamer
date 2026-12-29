@@ -929,7 +929,13 @@
       acc=cnt=frames=0; blocks=[]; loudMax=-200; peak=0;
       // arquivo aberto do aparelho: toca no volume original (o auto volume ao vivo demora a nivelar)
       A.local=/^https:\/\/rg-local\.invalid\//.test(key);
-      A.gravado=REC.test(p.split('?')[0]); A.medindo=false;
+      // s\u00f3 o acervo do Registro Gamer (jogos e m\u00f3dulos), que tem o ganho j\u00e1 medido e salvo, usa o auto volume.
+      // Arquivo local e bibliotecas online de outras pessoas tocam no volume em que a m\u00fasica foi feita
+      A.fora=p.indexOf('Chiptunes/')!==0||!/^(https:\/\/raw\.githubusercontent\.com\/(LucNiemann|Niemann333)\/registro-gamer\/|Chiptunes\/)/i.test(key);
+      // o player entrega o som do libvgm (VGM e parentes) pela metade, e os ganhos salvos do acervo j\u00e1 contam com isso;
+      // sem ganho salvo, o volume original \u00e9 o dobro
+      A.escala=/\.(vgm|vgz|gym|s98|dro|xgm|xgc|xgz|xg2|xgm2)$/i.test(p.split('?')[0])?2:1;
+      A.gravado=A.fora||REC.test(p.split('?')[0]); A.medindo=false;
       if(A.gravado){ want=0; saved=null; cap=null; A.db=0; dirty=false; onGain(); return; }
       if(applyFixed()) return;
       var pm=key?psGet(key):null;
@@ -962,9 +968,10 @@
       if(db!=null&&isFinite(db)){ psSet(ch,db); if(ch===key){ A.fixed=true; want=db; A.db=A.on?db:0; dirty=false; } }
       onGain();
     };
-    A.factor=function(){return (A.on&&!A.gravado)?Math.pow(10,A.db/20):1;};
+    A.factor=function(){return (A.on&&!A.gravado)?Math.pow(10,A.db/20):(A.escala||1);};
     A.label=function(){
       if(A.medindo) return rgT('AUTO: medindo o volume\u2026','AUTO: measuring the volume\u2026');
+      if(A.fora) return rgT('Auto volume em espera: esta m\u00fasica toca no volume original (o auto volume \u00e9 s\u00f3 do acervo do Registro Gamer)','Auto volume on hold: this song plays at its original volume (auto volume is only for the Registro Gamer library)');
       if(A.gravado) return rgT('Auto volume em espera: \u00e1udio gravado j\u00e1 vem com o volume certo (volta sozinho nos chiptunes)','Auto volume on hold: recorded audio already has the right volume (comes back on its own for chiptunes)');
       if(!A.on) return rgT('Auto volume desligado','Auto volume off');
       return 'AUTO'+(A.fixed?rgT(' (faixa analisada)',' (analyzed track)'):rgT(' (ao vivo)',' (live)'))+': '+(A.db>=0?'+':'')+A.db.toFixed(1)+' dB';
