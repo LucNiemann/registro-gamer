@@ -1232,3 +1232,10 @@ Regressão SNES: idas e voltas iguais (34/34, 34/34, 33/34); Sewer Surfin' e Tor
 - VGM: amostra (com o volume aplicado) uma vez só num bloco de dados (banco 0x3E) e tocada por stream (0x90-0x95); o reset do ruído também. Kaminari: 4,8 MB -> 219 KB, mesma energia por faixa de frequência. "Direct stream" ligado mantém o jeito antigo, escrita por escrita (para player de hardware sem stream).
 - Editor de samples: a onda saía preta no WebGL 1 (textura fora de potência de dois sem CLAMP_TO_EDGE).
 - Abrir de volta no Tracker/Studio o VGM com esse truque ainda não recupera as amostras.
+
+## SN76489 com amostras no Mega Drive (28/12/2026)
+- 26 sistemas prontos novos: YM2612 normal, canal 3, CSM, DualPCM, XGM e XGM2 (com e sem canal 3/CSM), com e sem Mega CD, com o PSG normal ou com rgDac.
+- rgEnableSmsSamples(ins, chan): no modo de edição, a nota de amostra escrita num canal do SN76489 liga o rgDac daquele chip, mesmo com o YM2612 na música.
+- VGM: o modo direto que o XGM exige não vale mais para o SN76489 com rgDac, que sai em streams (Kaminari + XGM: 7,2 MB -> 2,7 MB).
+- Conferência: Kaminari no PSG + FM/canal 3/CSM/PCM nas 9 variantes, escritas do PSG idênticas às da música sozinha. 235 projetos com VGM idêntico ao anterior.
+- O formato .xgm não leva essas amostras (a exportação avisa).
