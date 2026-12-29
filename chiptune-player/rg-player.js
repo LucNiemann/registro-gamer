@@ -2802,7 +2802,11 @@
               RGNativo.engine((nomeComTipo(nm).split('.').pop() || '').toLowerCase(), nativoH()).medirResto(nm, dm.sub || 0, 120000).then(function (r) {
                 r.inteira = r.secs < 119;
                 send({ type: 'medido', chave: dm.medir, db: ganhoMedido(r), p90: r.p90, peakDb: r.peakDb, depois: true });
-              }, function () {});
+              }, function () {
+                // a medida completa falhou: a estimativa vem só do começo, que pode ser bem mais calmo que o resto; não sobe o volume
+                var gp = ganhoMedido({ p90: res.p90, peakDb: res.peakDb, secs: 100 });
+                if (gp != null && gp > 0) send({ type: 'medido', chave: dm.medir, db: 0, parcial: true, depois: true });
+              });
             }
           });
         } else if (d.url) loadTrack(d.url, Math.max(1, d.loops || 1), d.sub || 0, d.durMs || 0);
