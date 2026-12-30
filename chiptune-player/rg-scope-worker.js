@@ -44,7 +44,7 @@ function motorFur(v) {
     .then(function (m) { MF = m; return m; });
   return prontoF;
 }
-function motorDe(m) { return m.cls === 'fur' ? motorFur(m.v) : motor(); }
+function motorDe(m) { if (m.msdk && !self.RGMSDK) importScripts(BASE + 'rg-msdk.js?v=' + m.msdkV); return m.cls === 'fur' ? motorFur(m.v) : motor(); }
 function mem(u8) { var p = M._malloc(u8.length || 1); M.HEAPU8.set(u8, p); return p; }
 function fechar() {
   if (!cur) return;
@@ -61,7 +61,7 @@ function fechar() {
 }
 function abrir(m) {
   fechar();
-  var c = { id: m.id, cls: m.cls, sub: m.sub || 0, data: m.data, sr: m.sr || 44100, from: 0, at: 0, n: 0 };
+  var c = { id: m.id, cls: m.cls, sub: m.sub || 0, data: m.data, sr: m.sr || 44100, from: 0, at: 0, n: 0, msdk: m.msdk || null };
   if (c.cls === 'fur') {
     if (!MF._rgf_init(c.sr)) throw new Error('Furnace não iniciou');
     var pf = MF._malloc(c.data.length), nf = MF._malloc(256);
@@ -79,6 +79,7 @@ function abrir(m) {
       if (M._rgm_vgm_open(p, c.data.length, c.sr)) throw new Error('VGM não abriu');
       n = M._rgm_vgm_scope_open(p, c.data.length, c.sr);   // o player normal fica aberto: as cópias usam a lista de canais dele
       M._free(p); p = 0;
+      if (c.msdk) { n -= RGMSDK.SOBRAM; c.nV = n; c.pcm = new RGMSDK.Pcm(RGMSDK.abrir(c.msdk), c.sr); n += RGMSDK.VOZES; }   // .msdk: mais os 8 canais de PCM
     } else if (c.cls === 'gme') {
       n = M._rgm_gme_scope_open(p, c.data.length, c.sr, c.sub);
       M._free(p); p = 0;
@@ -103,7 +104,7 @@ function irPara(from, at) {
   var c = cur;
   if (c.from !== from || at < c.at) {
     if (c.cls === 'fur') MF._rgf_seek(Math.max(0, from));   // (o mesmo salto do player: cai no mesmo ponto)
-    else if (c.cls === 'vgm') M._rgm_vgm_scope_seek_ms(from);
+    else if (c.cls === 'vgm') { M._rgm_vgm_scope_seek_ms(from); if (c.pcm) c.pcm.seek(from); }
     else if (c.cls === 'gme') M._rgm_gme_scope_seek_ms(Math.round(from));
     else if (c.cls === 'xmp') M._rgm_xmp_scope_seek_ms(Math.round(from));
     else if (c.cls === 'sid') {
@@ -118,15 +119,23 @@ function irPara(from, at) {
 }
 function render(n) {
   if (cur.cls === 'fur') MF._rgf_scope_render(n);
-  else if (cur.cls === 'vgm') M._rgm_vgm_scope_render(n);
+  else if (cur.cls === 'vgm') { M._rgm_vgm_scope_render(n); if (cur.pcm) juntaPcm(n); }
   else if (cur.cls === 'gme') M._rgm_gme_scope_render(n);
   else if (cur.cls === 'xmp') M._rgm_xmp_scope_render(n);
   else if (cur.cls === 'sid') M._rgm_sid_scope_render(n);
 }
+// .msdk: os canais do VGM e, depois deles, os 8 de PCM, num bloco só
+var jun = 0, junN = 0, junV = [];
+function juntaPcm(n) {
+  var t = cur.n * n; if (junN < t) { if (jun) M._free(jun); jun = M._malloc(t * 4); junN = t; }
+  var o = M._rgm_vgm_scope_out() >> 2, d = new Float32Array(M.HEAPF32.buffer, jun, t); d.set(M.HEAPF32.subarray(o, o + cur.nV * n));
+  if (!junV.length || junV[0].length < n) { junV = []; for (var i = 0; i < RGMSDK.VOZES; i++) junV.push(new Float32Array(n)); }
+  cur.pcm.render(null, null, n, junV); for (i = 0; i < RGMSDK.VOZES; i++) d.set(junV[i].subarray(0, n), (cur.nV + i) * n);
+}
 function heap() { return (cur.cls === 'fur' ? MF : M).HEAPF32.buffer; }
 function saida() {
   if (cur.cls === 'fur') return MF._rgf_scope_out();
-  if (cur.cls === 'vgm') return M._rgm_vgm_scope_out();
+  if (cur.cls === 'vgm') return cur.pcm ? jun : M._rgm_vgm_scope_out();
   if (cur.cls === 'gme') return M._rgm_gme_scope_out();
   if (cur.cls === 'xmp') return M._rgm_xmp_scope_out();
   return M._rgm_sid_scope_out();

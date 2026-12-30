@@ -61,7 +61,7 @@
   var NOSOUND_END_MS = 15000;       // faixa que nunca soou
   var DEFAULT_LEN_MS = 180000;      // duração padrão quando o arquivo não informa
 
-  var EXT_CHIP = /\.(asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop|vt2|stp2|st11|st13|zxs|s98|dro|vgm|vgz|gym|xgm|xgc|xgz|xg2|xgm2|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
+  var EXT_CHIP = /\.(asc|as0|ayc|ftc|gtr|psc|pt1|pt2|sqt|stc|st1|st3|ts|tfc|tfd|tf0|cop|vt2|stp2|st11|st13|zxs|s98|dro|vgm|vgz|gym|xgm|xgc|xgz|xg2|xgm2|msdk|spc|nsf|nsfe|gbs|ay|hes|mod|s3m|xm|it|mptm|sid|mus|mid|midi|smf|mdx|v2m)$/i;
   var EXT_WOTHKE = {
     psx: /\.(psf|minipsf)$/i,
     gsf: /\.(gsf|minigsf)$/i,
@@ -468,7 +468,7 @@
   function scopeWorker() {
     if (scope.worker === null) {
       try {
-        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=5');
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=6');
         scope.worker.onmessage = scopeMsg;
         scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
       } catch (e) { scope.worker = false; }
@@ -506,7 +506,7 @@
     var w = scopeWorker();
     if (!w) { if (!scope.nativo) scopeInfo(0, 'erro'); return; }
     // os blocos já renderizados desta faixa (osciloscópio ligado no meio): o Worker chega lá sozinho
-    w.postMessage({ t: 'open', id: id, cls: inf.cls, nome: inf.nome || '', v: FUR_V, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR });
+    w.postMessage({ t: 'open', id: id, cls: inf.cls, nome: inf.nome || '', v: FUR_V, data: inf.data.slice(), sub: inf.sub || 0, loops: inf.loops || 1, sr: SR, msdk: inf.msdk || null, msdkV: inf.msdkV });
   }
   // os canais do osciloscópio saem no volume normal: aqui entra o volume que a pessoa pôs em cada um
   function scGanho(d, n, w) {
@@ -820,6 +820,12 @@
     if (!xgmPromise) xgmPromise = loadScript(BASE + 'rg-xgm.js?v=4').then(function () { return self.RGXGM; }).catch(function (e) { xgmPromise = null; throw e; });
     return xgmPromise;
   }
+  // .msdk (MegaSampleDK, Mega Drive): FM e PSG vão ao libvgm; os 8 canais de amostra ou onda são tocados pelo rg-msdk.js, separados
+  var MSDK_V = 1, msdkPromise = null;
+  function loadMsdk() {
+    if (!msdkPromise) msdkPromise = loadScript(BASE + 'rg-msdk.js?v=' + MSDK_V).then(function () { return self.RGMSDK; }).catch(function (e) { msdkPromise = null; throw e; });
+    return msdkPromise;
+  }
   // trackers do ZX Spectrum e do Sam Coupé: rg-zx.wasm devolve um VGM; a mesma interface do leitor de XGM
   var zxPromise = null;
   function loadZx() {
@@ -843,7 +849,7 @@
     if (ext === 'mdx') return 'mdx';
     if (ext === 'v2m') return 'v2m';
     if (ext === 'sid' || ext === 'mus') return 'sid';   // MUS = Compute's Sidplayer (Commodore 64), tocado pelo motor do SID
-    if (/^(vgm|vgz|gym|s98|dro|xgm|xgc|xgz|xg2|xgm2)$/.test(ext) || EXT_ZX.test('.' + ext) || ext === 'zxpsm' || ext === 'zxstp') return 'vgm';   // (XGM: vira VGM em rg-xgm.js)
+    if (/^(vgm|vgz|gym|s98|dro|xgm|xgc|xgz|xg2|xgm2|msdk)$/.test(ext) || EXT_ZX.test('.' + ext) || ext === 'zxpsm' || ext === 'zxstp') return 'vgm';   // (XGM: vira VGM em rg-xgm.js)
     if (/^(spc|nsf|nsfe|gbs|ay|hes)$/.test(ext)) return 'gme';
     if (/^(mod|s3m|xm|it|mptm)$/.test(ext)) return 'xmp';
     return 'midi';
@@ -984,7 +990,7 @@
     }
     function aplicarMudos() {
       var i, m = 0;
-      if (cls === 'vgm') { for (i = 0; i < nVoices; i++) M._rgm_vgm_mute(i, mute[i] ? 1 : 0); return; }
+      if (cls === 'vgm') { for (i = 0; i < nVoices; i++) if (msdk && i >= msdk.v0) msdk.pcm.mudo[i - msdk.v0] = !!mute[i]; else M._rgm_vgm_mute(i, mute[i] ? 1 : 0); return; }
       if (cls === 'xmp') { for (i = 0; i < nVoices; i++) M._rgm_xmp_mute(i, mute[i] ? 1 : 0); return; }
       for (i = 0; i < nVoices && i < 32; i++) if (mute[i]) m |= (1 << i);
       if (cls === 'gme') M._rgm_gme_set_mute_mask(m);
@@ -994,9 +1000,9 @@
       else if (cls === 'v2m') M._rgm_v2m_set_mute_mask(m);
     }
     // volume de cada canal (1 = normal). As bibliotecas guardam o da música anterior: sempre manda todos
-    function aplicarGanhos() { var f = M['_rgm_' + cls + '_gain']; for (var i = 0; i < nVoices; i++) f(i, ganho[i]); }
+    function aplicarGanhos() { var f = M['_rgm_' + cls + '_gain']; for (var i = 0; i < nVoices; i++) if (msdk && i >= msdk.v0) msdk.pcm.ganho[i - msdk.v0] = ganho[i]; else f(i, ganho[i]); }
     function contarVozes() {
-      if (cls === 'vgm') nVoices = M._rgm_vgm_voice_count();
+      if (cls === 'vgm') { nVoices = M._rgm_vgm_voice_count(); if (msdk) { msdk.v0 = nVoices - msdk.L.SOBRAM; nVoices = msdk.v0 + msdk.L.VOZES; } }
       else if (cls === 'gme') nVoices = M._rgm_gme_voice_count();
       else if (cls === 'xmp') nVoices = M._rgm_xmp_channels();
       else if (cls === 'sid') nVoices = Math.max(1, M._rgm_sid_chips()) * 3;
@@ -1022,6 +1028,7 @@
       })();
     }
     var xgm = null;   // XGM aberto: { le, raw, ext, n, t }
+    var msdk = null;  // .msdk aberto: { L: leitor, raw, pcm: os 8 canais, v0: número do primeiro deles }
     function abrirXgm(t) {
       xgm.t = Math.min(t, xgm.n - 1);
       var v = xgm.le.toVgm(xgm.raw, { ext: xgm.ext, track: xgm.t }), p = memDados(v), e = M._rgm_vgm_open(p, v.length, SR); M._free(p);
@@ -1045,6 +1052,15 @@
             var x = ext === 'xgz' ? 'xgm' : ext;
             xgm = { le: a[0], raw: a[1], ext: x, n: a[0].tracks(a[1], x), t: 0 };
             return abrirXgm(Math.max(0, sub || 0));
+          });
+        }
+        if (ext === 'msdk') {
+          return Promise.all([loadMsdk(), gunzipIfNeeded(data)]).then(function (a) {
+            if (motorAtivo !== eng) return;
+            var m = a[0].abrir(a[1]), v = a[0].vgm(m), p = memDados(v), e = M._rgm_vgm_open(p, v.length, SR); M._free(p);
+            if (e) throw new Error('MSDK não abriu (' + e + ')');
+            msdk = { L: a[0], raw: a[1], pcm: new a[0].Pcm(m, SR), v0: 0 };
+            st.data = v; vgm = readVgmHeader(v); contarVozes();
           });
         }
         if (cls === 'vgm') {
@@ -1121,6 +1137,7 @@
         else if (cls === 'v2m') { got = M._rgm_v2m_render(bufL, bufR, n); fim = !got; }
         else { got = M._rgm_midi_render(bufL, bufR, n); fim = !!M._rgm_midi_ended(); }
         var hl = new Float32Array(M.HEAPF32.buffer, bufL, n), hr = new Float32Array(M.HEAPF32.buffer, bufR, n);
+        if (msdk && got !== 0) msdk.pcm.render(hl, hr, n);
         var xl = dcXL, yl = dcYL, xr = dcXR, yr = dcYR, k = dcR;
         for (var i = 0; i < n; i++) {
           var a = hl[i], b = hr[i];
@@ -1170,7 +1187,7 @@
       seek: function (ms) {
         st.ended = false; st.seekId++; st.seekTarget = null;
         ms = Math.max(0, ms || 0);
-        if (cls === 'vgm') M._rgm_vgm_seek_ms(ms);
+        if (cls === 'vgm') { M._rgm_vgm_seek_ms(ms); if (msdk) msdk.pcm.seek(ms); }
         else if (cls === 'xmp') M._rgm_xmp_seek_ms(ms);
         else if (cls === 'v2m') M._rgm_v2m_seek_ms(ms);
         else if (cls === 'midi') M._rgm_midi_seek_ms(ms);
@@ -1183,14 +1200,14 @@
       // osciloscópio por canal (rg-scope-worker.js): formatos em que o motor separa os canais
       scopeInfo: function () {
         if (!/^(vgm|gme|xmp|sid)$/.test(cls) || !st.data) return null;
-        return { cls: cls, data: st.data, sub: cls === 'gme' ? (st.track || 0) : cls === 'sid' ? sidSong : 0, loops: (cur && cur.loops) || 1 };
+        return { cls: cls, msdk: msdk ? msdk.raw : null, msdkV: MSDK_V, data: st.data, sub: cls === 'gme' ? (st.track || 0) : cls === 'sid' ? sidSong : 0, loops: (cur && cur.loops) || 1 };
       },
       voices: function () {
         var names = [], groups = [], i;
         if (cls === 'vgm') {
           var g = null;
           for (i = 0; i < nVoices; i++) {
-            var chip = textoMotor(M._rgm_vgm_voice_chip(i)), nm = textoMotor(M._rgm_vgm_voice_name(i));
+            var ePcm = msdk && i >= msdk.v0, chip = ePcm ? 'MegaSampleDK' : textoMotor(M._rgm_vgm_voice_chip(i)), nm = ePcm ? 'PCM ' + (i - msdk.v0 + 1) : textoMotor(M._rgm_vgm_voice_name(i));
             if (!g || g.name !== chip) { g = { name: chip, voices: [] }; groups.push(g); }
             names.push(nm); g.voices.push({ idx: i, name: nm });
           }
@@ -2583,6 +2600,7 @@
     if (EXT_DO_CHIP[ext]) nomes = EXT_DO_CHIP[ext].split('|');
     // AdLib: o nosso motor toca tudo num OPL3, mas estes formatos são de OPL2
     if (/^(musadlib|hsc|sng|imf|wlf|adlib|amd|bam|cmf|adl|d00|dfm|hsp|ksm|mad|mdy|ims|mdi|sci|laa|cff|dtm|mtk|mtr|raw|bmf|lds|plx|rol|xsm|pis|msc|rix|mkf|jbm|got|hsq|sqx|sdb|agd|ha2|fmk)$/.test(ext) && /OPL|YMF262/.test(nomes.join())) nomes = ['YM3812'];
+    if (ext === 'msdk') nomes = nomes.filter(function (n) { return !/MegaSampleDK/.test(n); });   // os 8 canais saem do DAC do YM2612, que já está na lista
     if (/Genesis|Mega Drive/.test(nomes.join())) nomes = ['YM2612', 'SEGA PSG'];   // Furnace sem a lista de chips
     nomes = chipsDosBytes(ext, b, nomes);
     var ids = [], cont = {}, tela = {};

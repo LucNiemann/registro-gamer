@@ -1,5 +1,6 @@
 M	CMakeLists.txt
 M	README.md
+A	doc/7-systems/msdk.md
 M	doc/7-systems/sms.md
 M	doc/7-systems/ym2612.md
 A	emjsdeps.h
@@ -299,6 +300,8 @@ A	src/engine/export/midiexp.cpp
 A	src/engine/export/midiexp.h
 A	src/engine/export/module.cpp
 A	src/engine/export/module.h
+A	src/engine/export/msdk.cpp
+A	src/engine/export/msdk.h
 A	src/engine/export/nds2sf.cpp
 A	src/engine/export/nds2sf.h
 A	src/engine/export/ndsdrv.inc
