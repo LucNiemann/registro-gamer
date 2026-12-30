@@ -1,0 +1,113 @@
+From f567b4f37793b16247be48187469ce8ba2495de4 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 13:08:48 -0300
+Subject: [PATCH] Lista de sistemas: sai Mega CD com amostras no PSG
+
+---
+ src/gui/presets/gameConsoles.cpp | 90 --------------------------------
+ 1 file changed, 90 deletions(-)
+
+diff --git a/src/gui/presets/gameConsoles.cpp b/src/gui/presets/gameConsoles.cpp
+index 75618e6ab..8c62a79cd 100644
+--- a/src/gui/presets/gameConsoles.cpp
++++ b/src/gui/presets/gameConsoles.cpp
+@@ -171,96 +171,6 @@ void initSystemPresetsGameConsoles(std::vector<FurnaceGUISysCategory>& sysCatego
+       CH(DIV_SYSTEM_SMS, 0.68f, 0, "")
+     }
+   );
+-  ENTRY( // Registro Gamer
+-    _("Sega Genesis (with Sega CD, samples and wavetables on the PSG)"), {
+-      CH(DIV_SYSTEM_YM2612, 1.0f, 0, ""),
+-      CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-      CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-        "clockSel=2\n"
+-        "chipType=1\n"
+-      )
+-    }
+-  );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, extended channel 3)"), {
+-        CH(DIV_SYSTEM_YM2612_EXT, 1.0f, 0, ""),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, extended channel 3 and CSM)"), {
+-        CH(DIV_SYSTEM_YM2612_CSM, 1.0f, 0, ""),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, DualPCM)"), {
+-        CH(DIV_SYSTEM_YM2612_DUALPCM, 1.0f, 0, ""),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, DualPCM, extended channel 3 and CSM)"), {
+-        CH(DIV_SYSTEM_YM2612_DUALPCM_EXT, 1.0f, 0, ""),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, XGM: 4 PCM channels)"), {
+-        CH(DIV_SYSTEM_YM2612_XGM, 1.0f, 0, ""),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, XGM: 4 PCM channels, extended channel 3 and CSM)"), {
+-        CH(DIV_SYSTEM_YM2612_XGM_EXT, 1.0f, 0, ""),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, XGM2: 3 PCM channels)"), {
+-        CH(DIV_SYSTEM_YM2612_XGM, 1.0f, 0, "xgm2=true"),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+-    SUB_ENTRY( // Registro Gamer
+-      _("Sega Genesis (with Sega CD, samples and wavetables on the PSG, XGM2: 3 PCM channels, extended channel 3)"), {
+-        CH(DIV_SYSTEM_YM2612_XGM_EXT, 1.0f, 0, "xgm2=true"),
+-        CH(DIV_SYSTEM_SMS, 0.68f, 0, "rgDac=true"),
+-        CH(DIV_SYSTEM_RF5C68, 1.0f, 0,
+-          "clockSel=2\n"
+-          "chipType=1\n"
+-        )
+-      }
+-    );
+   ENTRY(
+     _("Sega Master System"), {
+       CH(DIV_SYSTEM_SMS, 1.0f, 0, "")
+-- 
+2.43.0
+
