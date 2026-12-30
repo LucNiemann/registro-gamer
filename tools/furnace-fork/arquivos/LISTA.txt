@@ -478,6 +478,7 @@ M	src/gui/guiConst.cpp
 M	src/gui/insEdit.cpp
 M	src/gui/insEdit/amiga.cpp
 M	src/gui/insEdit/insTabFM.cpp
+M	src/gui/insEdit/insTabSample.cpp
 M	src/gui/newFilePicker.cpp
 M	src/gui/orders.cpp
 M	src/gui/pattern.cpp
