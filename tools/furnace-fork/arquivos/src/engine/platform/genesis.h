@@ -54,6 +54,21 @@ class DivPlatformGenesis: public DivPlatformOPN {
       bool underNext, underKey; // RG: 2Fxx
       int underFreq, dacVol, dacPitch;
       signed char dacOutput;
+      // RG: amostra num canal de FM (rgFmPcm): dois operadores com a onda congelada, um no topo e outro no fundo, e o
+      // volume (TL) deles desenha o som, como no PSG
+      struct FmPcm {
+        bool on, first, force, silent, setPos, dir;
+        int state;             // 0: esperando a tecla; 1: escritas na fila; 2: a onda anda até o pico; 3: tocando
+        int sample;
+        double pos, period, rate, time;
+        short want[2], last[2];   // TL: 0 = lado positivo (OP4), 1 = negativo (OP2)
+        FmPcm():
+          on(false), first(false), force(false), silent(true), setPos(false), dir(false),
+          state(0), sample(-1), pos(0), period(0), rate(0), time(0) {
+          want[0]=want[1]=127;
+          last[0]=last[1]=-1;
+        }
+      } fp;
       Channel(bool linear=true):
         FMChannelStereo(linear),
         dacMode(false),
@@ -74,13 +89,16 @@ class DivPlatformGenesis: public DivPlatformOPN {
         dacOutput(0) {}
     };
     // RG: 12: o sistema XGM tem FM 1 a 6 (0 a 5) e PCM 1 a 4 (6 a 9)
-    Channel chan[12];
-    DivDispatchOscBuffer* oscBuf[12];
-    bool isMuted[12];
+    Channel chan[16];
+    DivDispatchOscBuffer* oscBuf[16];
+    bool isMuted[16];
     // RG: canais de PCM somados por software: DualPCM = 5 e 6; XGM = 6 a 9 (o FM 6 fica com coluna própria)
     bool rgXgm, rgXgm2;
+    bool rgMsdk=false, rgMsdkQuiet=false;   // MegaSampleDK: 6 a 13 (8 PCM)
+    int rgMsdkGain=70;
+    double rgMsdkVol[128];
     int rgPcm0, rgPcm1, rgPcmRate;
-    int rgVolOut[12]; // (registro para exportar: volume de sample já avisado)
+    int rgVolOut[16]; // (registro para exportar: volume de sample já avisado)
     bool rgIsPcm(int ch) { return ch>=rgPcm0; }
     bool rgPcmAtivo() { for (int i=rgPcm0; i<rgPcm1; i++) if (chan[i].dacSample!=-1) return true; return false; }
     bool rgPcmMudo() { for (int i=rgPcm0; i<rgPcm1; i++) if (!isMuted[i]) return false; return true; }
@@ -94,6 +112,16 @@ class DivPlatformGenesis: public DivPlatformOPN {
     DivPitchTableManager samplePitchTable;
 
     int softPCMTimer;
+    bool rgFmPcm, rgFmTurn;
+    int rgFmNext;
+    unsigned char rgFmTL[129];
+    bool rgFmCan(int ch) { return rgFmPcm && ch>=0 && ch<5 && !(extSys && ch==2); }
+    bool rgSmp(int ch) { return (ch>=5 && chan[ch].dacMode) || (ch<6 && chan[ch].fp.on); }
+    void rgFmFreeze(int ch);
+    void rgFmLeave(int ch);
+    void rgFmOut(int ch, int amp);
+    void rgFmRun(int iRate, std::vector<DivDelayedWrite>* stream, int time);
+    void rgFmPump();
 
     bool extMode, softPCM, noExtMacros, sharedExtBlock, canWriteDAC, msw;
     unsigned char useYMFM;
@@ -126,6 +154,10 @@ class DivPlatformGenesis: public DivPlatformOPN {
   public:
     void acquire(short** buf, size_t len);
     void fillStream(std::vector<DivDelayedWrite>& stream, int sRate, size_t len);
+    // RG: escritas das amostras nos canais de FM, para o VGM (a cada passo da amostra, os dois lados)
+    void rgFmStream(std::vector<DivDelayedWrite>& stream, int sRate, size_t len);
+    void rgFmForce() { for (int i=0; i<5; i++) chan[i].fp.force=true; }
+    bool rgFmEnabled() { return rgFmPcm; }
     int dispatch(DivCommand c);
     SharedChannel* getChanState(int chan);
     DivMacroInt* getChanMacroInt(int ch);
@@ -153,7 +185,8 @@ class DivPlatformGenesis: public DivPlatformOPN {
     unsigned int getMaxFreq(int ch);
     void setSoftPCM(bool value);
     void setXgm(bool value);
-    int getPortaFloor(int ch);
+    void setMsdk();
+    virtual int getPortaFloor(int ch);
     void poke(unsigned int addr, unsigned short val);
     void poke(std::vector<DivRegWrite>& wlist);
     // RG: modo VGM Music Maker: o tocador do VGMMM escreve direto nos registradores (rgVge.cpp)
@@ -165,8 +198,26 @@ class DivPlatformGenesis: public DivPlatformOPN {
     void quit();
     DivPlatformGenesis():
       rgXgm(false), rgXgm2(false), rgPcm0(5), rgPcm1(7), rgPcmRate(0),
+      rgFmPcm(false), rgFmTurn(false), rgFmNext(0),
       rgVge(false),
       DivPlatformOPN(2, 6, 6, 6, 6, 9437184.0, 72, 32, false, 7) {}
     ~DivPlatformGenesis();
+};
+
+class DivPlatformGenesisMsdk: public DivPlatformGenesis {
+  public:
+    int dispatch(DivCommand c);
+    SharedChannel* getChanState(int chan);
+    DivMacroInt* getChanMacroInt(int ch);
+    unsigned short getPan(int chan);
+    DivSamplePos getSamplePos(int ch);
+    DivDispatchOscBuffer* getOscBuffer(int chan);
+    int mapVelocity(int ch, float vel);
+    float getGain(int ch, int vol);
+    void muteChannel(int ch, bool mute);
+    bool keyOffAffectsArp(int ch);
+    bool keyOffAffectsPorta(int ch);
+    int getPortaFloor(int ch);
+    unsigned int getMaxFreq(int ch);
 };
 #endif

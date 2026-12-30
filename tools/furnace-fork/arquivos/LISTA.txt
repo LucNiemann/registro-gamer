@@ -1,5 +1,7 @@
 M	CMakeLists.txt
 M	README.md
+M	doc/7-systems/sms.md
+M	doc/7-systems/ym2612.md
 A	emjsdeps.h
 A	extern/bambootracker/LICENSE
 A	extern/bambootracker/bamboo_tracker_defs.hpp
