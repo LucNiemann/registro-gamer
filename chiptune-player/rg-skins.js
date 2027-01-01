@@ -14,7 +14,7 @@
   var LIST = [
     ['registro', 'Chiptune Player', 'Chiptune Player'],
     ['studio', 'Chiptune Studio', 'Chiptune Studio'],
-    ['pistas', 'Pistas', 'Pistas'],
+    ['pistas', 'Voicebit', 'Voicebit'],
     ['furnace', 'Furnace (original)', 'Furnace (original)'],
     ['famitracker', 'FamiTracker', 'FamiTracker'],
     ['openmpt', 'OpenMPT', 'OpenMPT']

@@ -15,7 +15,7 @@
 <title>Tracker · Chiptune Studio</title>
 <meta name="theme-color" content="#050a05">
 <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;600;700&display=swap" rel="stylesheet">
-<script src="rg-skins.js?v=3"></script>
+<script src="rg-skins.js?v=4"></script>
 <style>
 :root{--bg:#050a05;--bg3:#0e260e;--line:#163a16;--line2:#1e501e;--tx:#c8ffbe;--tx2:#7fc87a;--tx3:#4f874f;--ac:#1f8a10;--ac2:#39ff14;--barH:42px}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -265,7 +265,7 @@ html[data-skin=famitracker] #load,html[data-skin=openmpt] #load{background:#f0f0
   var T = window.rgT;
 
   // versão do programa: muda a cada atualização, para o navegador não ficar com o Tracker antigo guardado
-  var RG_VER = window.RG_VER = '20261231a';
+  var RG_VER = window.RG_VER = '20261231b';
   window.Module = {
     locateFile: function (p) { return p + '?v=' + RG_VER; },
     canvas: $('canvas'),

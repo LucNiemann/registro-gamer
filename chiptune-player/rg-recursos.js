@@ -100,7 +100,7 @@
   // "Chiptune Player" é o original; "Chiptune Studio" usa a paleta do Chiptune Studio e
   // "Pistas" (rg-pistas.js) tem painéis claros sobre azul, com uma cor por canal. As cores do player estão
   // escritas direto no CSS, no HTML e nos desenhos: cada uma é trocada pela equivalente da paleta.
-  var SKINS = { player: 'Chiptune Player', studio: 'Chiptune Studio', pistas: 'Pistas' };
+  var SKINS = { player: 'Chiptune Player', studio: 'Chiptune Studio', pistas: 'Voicebit' };
   var skinCor = 'studio';   // de qual skin são as cores que trocaCores põe
   var euSrc = document.currentScript && document.currentScript.src || '';
   function rgbHsl(r, g, b) {
