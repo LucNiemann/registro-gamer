@@ -468,7 +468,7 @@
   function scopeWorker() {
     if (scope.worker === null) {
       try {
-        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=6');
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=7');
         scope.worker.onmessage = scopeMsg;
         scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
       } catch (e) { scope.worker = false; }
@@ -820,8 +820,8 @@
     if (!xgmPromise) xgmPromise = loadScript(BASE + 'rg-xgm.js?v=4').then(function () { return self.RGXGM; }).catch(function (e) { xgmPromise = null; throw e; });
     return xgmPromise;
   }
-  // .msdk (MegaSampleDK, Mega Drive): FM e PSG vão ao libvgm; os 8 canais de amostra ou onda são tocados pelo rg-msdk.js, separados
-  var MSDK_V = 1, msdkPromise = null;
+  // .msdk (MegaSampleDK, Mega Drive): FM e PSG vão ao libvgm; os canais de amostra ou onda do DAC são tocados pelo rg-msdk.js, separados
+  var MSDK_V = 2, msdkPromise = null;
   function loadMsdk() {
     if (!msdkPromise) msdkPromise = loadScript(BASE + 'rg-msdk.js?v=' + MSDK_V).then(function () { return self.RGMSDK; }).catch(function (e) { msdkPromise = null; throw e; });
     return msdkPromise;
@@ -1002,7 +1002,7 @@
     // volume de cada canal (1 = normal). As bibliotecas guardam o da música anterior: sempre manda todos
     function aplicarGanhos() { var f = M['_rgm_' + cls + '_gain']; for (var i = 0; i < nVoices; i++) if (msdk && i >= msdk.v0) msdk.pcm.ganho[i - msdk.v0] = ganho[i]; else f(i, ganho[i]); }
     function contarVozes() {
-      if (cls === 'vgm') { nVoices = M._rgm_vgm_voice_count(); if (msdk) { msdk.v0 = nVoices - msdk.L.SOBRAM; nVoices = msdk.v0 + msdk.L.VOZES; } }
+      if (cls === 'vgm') { nVoices = M._rgm_vgm_voice_count(); if (msdk) { msdk.v0 = nVoices - msdk.L.SOBRAM; nVoices = msdk.v0 + msdk.pcm.vozes; } }
       else if (cls === 'gme') nVoices = M._rgm_gme_voice_count();
       else if (cls === 'xmp') nVoices = M._rgm_xmp_channels();
       else if (cls === 'sid') nVoices = Math.max(1, M._rgm_sid_chips()) * 3;
@@ -1533,7 +1533,7 @@
   // rg-furnace.js/.wasm: o motor do Furnace do fork, sem interface (src/rgplayer.cpp, build com -DRG_PLAYER=ON).
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
-  var FUR_V = 29;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
+  var FUR_V = 30;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
   function loadFur() {
     if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=' + FUR_V).then(function () {
       return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=' + FUR_V; } });

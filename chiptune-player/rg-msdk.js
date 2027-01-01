@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Licença GPL 3 com termos adicionais de crédito (seção 7): veja ADDITIONAL-TERMS.md no repositório.
 //
-// .msdk: música do MegaSampleDK (Mega Drive: 5 FM + 8 canais de amostra ou onda somados no DAC + PSG), com os 8 canais separados.
-// Formato: tools/furnace-fork, doc/7-systems/msdk.md. O FM e o PSG viram um VGM na memória (libvgm); os 8 canais de PCM são tocados
+// .msdk: música do MegaSampleDK (Mega Drive: 5 FM + canais de amostra ou onda: 5 somados no DAC, até 8 nos
+// arquivos antigos, e 3 no PSG), com os canais separados.
+// Formato: tools/furnace-fork, doc/7-systems/msdk.md. O FM e o PSG, com as amostras do PSG, viram um VGM na memória (libvgm); os canais do DAC são tocados
 // aqui, com a mesma leitura filtrada e a mesma soma em 8 bits do Tracker (genesis.cpp).
 // RGMSDK.abrir(bytes) -> M      RGMSDK.vgm(M) -> VGM só com FM e PSG      new RGMSDK.Pcm(M, taxa) -> { render, seek, mudo, ganho }
 var RGMSDK = (function () {
@@ -21,9 +22,9 @@ var RGMSDK = (function () {
     if (!eh(b)) throw new Error('MSDK não reconhecido');
     var v = new DataView(b.buffer, b.byteOffset, b.byteLength), M = {}, i, p, q;
     function u32(o) { return v.getUint32(o, true); }
-    if (v.getUint16(4, true) !== 1) throw new Error('versão nova do .msdk: atualize o player');
+    if (v.getUint16(4, true) > 2) throw new Error('versão nova do .msdk: atualize o player');
     var fl = v.getUint16(6, true);
-    M.laco = !!(fl & 1); M.oito = !!(fl & 2); M.ym = u32(8); M.sn = u32(12); M.hz = u32(16) / 65536; M.tiques = u32(20); M.tLaco = u32(24); M.oLaco = u32(28);
+    M.laco = !!(fl & 1); M.oito = !!(fl & 2); M.div = fl & 4 ? 432 : 576; M.vozes = fl >> 8 & 15 || VOZES; M.ym = u32(8); M.sn = u32(12); M.hz = u32(16) / 65536; M.tiques = u32(20); M.tLaco = u32(24); M.oLaco = u32(28);
     M.ganhoPcm = v.getFloat32(32, true); M.master = v.getFloat32(36, true); M.volFm = v.getFloat32(40, true); M.volSn = v.getFloat32(44, true);
     p = u32(48); var tx = []; for (i = 0; i < 4; i++) { q = p; while (q < b.length && b[q]) q++; tx.push(new TextDecoder('utf-8').decode(b.subarray(p, q))); p = q + 1; }
     M.titulo = tx[0]; M.autor = tx[1]; M.album = tx[2]; M.notas = tx[3];
@@ -55,16 +56,78 @@ var RGMSDK = (function () {
     return M;
   }
 
+  // amostras e ondas no PSG: cada valor vira um dos 16 volumes do canal, e a música inteira sai em "data streams" do VGM, como no
+  // Tracker (vgmOps.cpp e sms.cpp). nivel: byte da amostra (0 a 255) -> volume do canal, no volume pedido
+  var NIV = null, TRI = null;
+  function nivel(b, vol) {
+    var v = vol & 15, parte = (vol >> 4) - 1, i;
+    if (!NIV) { NIV = [0]; for (i = 1; i < 256; i++) NIV.push(Math.max(0, Math.round(15 + 10 * Math.log10(i / 255)))); }
+    if (parte < 0) return Math.max(0, NIV[b] - (15 - v));
+    if (!TRI) {   // a amostra dividida nos três canais: das somas possíveis, a mais próxima
+      var lv = [0], T = []; for (i = 1; i < 16; i++) lv.push(Math.pow(10, -0.1 * (15 - i)));
+      for (i = 0; i < 16; i++) for (var j = 0; j <= i; j++) for (var k = 0; k <= j; k++) T.push([lv[i] + lv[j] + lv[k], i, j, k]);
+      T.sort(function (x, y) { return x[0] - y[0]; }); TRI = [];
+      for (v = 0; v < 16; v++) { var at = 0, l = []; for (i = 0; i < 256; i++) { var q = v ? 3 * i / 255 * Math.pow(10, -0.1 * (15 - v)) : 0; while (at + 1 < T.length && Math.abs(T[at + 1][0] - q) <= Math.abs(T[at][0] - q)) at++; l.push(T[at]); } TRI.push(l); }
+      v = vol & 15;
+    }
+    return TRI[v][b][parte + 1];
+  }
+  function Psg(M, o) {
+    var banco = [], tam = 0, onde = {}, C = [], eu = this; this.usou = false;
+    for (var i = 0; i < 4; i++) C.push({ id: i, on: false, fx: 0 });
+    function u32(x) { o.push(x & 255, x >> 8 & 255, x >> 16 & 255, x >>> 24 & 255); }
+    function bloco(som, vol) {
+      var k = som + ',' + vol, s = M.sons[som]; if (onde[k] != null) return onde[k];
+      var n = s.n, d = new Uint8Array(s.onda ? n * 17 : n + 1), j;
+      for (j = 0; j < d.length; j++) d[j] = 15 - (j < n || s.onda ? nivel(Math.max(0, Math.min(255, s.onda ? Math.round(s.d[j % n] + 127.5) : Math.round(s.d[j]) + 128)), vol) : 0);
+      banco.push(d); onde[k] = tam; tam += d.length; return onde[k];
+    }
+    function inicio(c) {
+      var s = M.sons[c.som], p = Math.floor(c.pos), de = bloco(c.som, c.vol), gira = s.onda || s.laco && p === s.ini, n;
+      if (s.onda) { p %= s.n; n = s.n * 16; } else if (s.laco) n = Math.max(1, s.fim - p); else { if (p >= s.n) { c.on = false; return; } n = s.n - p + 1; }
+      if (c.fx !== c.taxa) { o.push(0x92, c.id); u32(c.taxa); c.fx = c.taxa; }
+      o.push(0x93, c.id); u32(de + p); o.push(gira ? 0x81 : 1); u32(n); c.gira = gira;
+    }
+    this.ordem = function (a) {
+      var c = C[a.c - 8]; if (!c) return; eu.usou = true;
+      if (a.op === 4 || a.op === 5) { if (!M.sons[a.som]) return; if (!c.on) o.push(0x94, c.id); c.on = true; c.som = a.som; c.taxa = a.taxa; c.vol = a.vol; c.pos = a.pos; inicio(c); }
+      else if (a.op === 8) { if (c.on) o.push(0x94, c.id, 0x50, 0x9F | c.id << 5); c.on = false; }
+      else if (!c.on) return;
+      else if (a.op === 6) { c.taxa = a.taxa; c.fx = a.taxa; o.push(0x92, c.id); u32(a.taxa); }
+      else if (a.op === 7) { c.vol = a.vol; c.muda = true; }
+      else if (a.op === 9 && M.sons[a.som]) { c.som = a.som; c.muda = true; }
+    };
+    this.fimTique = function () { C.forEach(function (c) { if (c.on && c.muda) inicio(c); c.muda = false; }); };
+    this.volta = function () { C.forEach(function (c) { if (c.on) { c.fx = 0; c.muda = true; } }); };   // começo do laço: o que está soando é mandado de novo
+    this.anda = function (d) {   // d amostras de 44100 Hz
+      C.forEach(function (c) {
+        if (!c.on) return; var s = M.sons[c.som]; c.pos += c.taxa * d / 44100;
+        if (s.onda) c.pos %= s.n; else if (s.laco) { if (c.pos >= s.fim) { c.pos = s.ini + (c.pos - s.ini) % (s.fim - s.ini); if (!c.gira) { var p = c.pos; c.pos = s.ini; inicio(c); c.pos = p; } } }
+      });
+    };
+    // o que vai antes da música: o bloco com os volumes e a ligação de cada canal
+    this.comeco = function () {
+      if (!eu.usou) return new Uint8Array(0);
+      var r = new Uint8Array(7 + tam + 40), p = 7, j; r.set([0x67, 0x66, 0x3E, tam & 255, tam >> 8 & 255, tam >> 16 & 255, tam >>> 24]);
+      banco.forEach(function (d) { r.set(d, p); p += d.length; });
+      for (j = 0; j < 4; j++) { r.set([0x90, j, 0, 0, 0x90 | j << 5, 0x91, j, 0x3E, 1, 0], p); p += 10; }
+      return r;
+    };
+  }
+
   // FM e PSG num VGM. Os volumes refazem ao contrário a conta do libvgm, como o exportador de VGM do Tracker (vgmOps.cpp)
   function vgm(M) {
-    var o = [], t = 0, i, k, oL = -1, tL = 0;
+    var o = [], t = 0, i, k, oL = -1, tL = 0, psg = new Psg(M, o);
     function espera(d) { while (d > 0) { if (d === 735) { o.push(0x62); return; } if (d <= 16) { o.push(0x70 | d - 1); return; } var n = Math.min(65535, d); o.push(0x61, n & 255, n >> 8); d -= n; } }
     for (i = 0; i < M.tiques; i++) {
-      var a = Math.round(i * 44100 / M.hz); if (a > t) { espera(a - t); t = a; }
-      if (M.laco && i === M.tLaco) { oL = o.length; tL = t; }
+      var a = Math.round(i * 44100 / M.hz); if (a > t) { espera(a - t); psg.anda(a - t); t = a; }
+      if (M.laco && i === M.tLaco) { oL = o.length; tL = t; psg.volta(); }
       var w = M.W[i]; if (w) for (k = 0; k < w.length; k += 3) { if (w[k] === 2) o.push(0x50, w[k + 2]); else o.push(0x52 + w[k], w[k + 1], w[k + 2]); }
+      var q = M.P[i]; if (q) for (k = 0; k < q.length; k++) if (q[k].c > 7) psg.ordem(q[k]);
+      psg.fimTique();
     }
     a = Math.round(M.tiques * 44100 / M.hz); espera(a - t); t = a; o.push(0x66);
+    var ant = psg.comeco(); if (ant.length) { var junto = new Uint8Array(ant.length + o.length); junto.set(ant); junto.set(o, ant.length); o = junto; if (oL >= 0) oL += ant.length; }
     var cv = [[2, Math.floor(M.volFm * 256 * 1.6)]]; if (M.sn) cv.push([0, Math.floor(M.volSn * 256 * 1.6 / 0.68)]);
     var est = Math.floor(256 * M.volFm * 1.6) + (M.sn ? Math.floor(128 * M.volSn * 1.6 / 0.68) : 0), norm = 1;
     if (est > 0 && est <= 0x180) while (est <= 0x180) { norm *= 2; est *= 2; } else while (est > 0x300) { norm *= 0.5; est >>= 1; }
@@ -85,7 +148,7 @@ var RGMSDK = (function () {
   function Pcm(M, sr) {
     prepara();
     // Rm: a taxa inteira que o Tracker usa na conta da altura; R: a mesma, com o relógio de verdade do chip
-    var Rm = Math.floor(M.ym / 576), R = Rm * (M.ym / 144) / Math.floor(M.ym / 144), passo = R / sr, V = [], i, cache = {}, eu = this;
+    var Rm = Math.floor(M.ym / M.div), R = Rm * (M.ym / 144) / Math.floor(M.ym / 144), passo = R / sr, V = [], i, cache = {}, eu = this, VOZES = M.vozes;
     var kSaida = Pcm.NIVEL * M.volFm * M.master / 128;   // o DAC no mesmo volume que ele tem no YM2612 do libvgm
     this.mudo = []; this.ganho = []; for (i = 0; i < VOZES; i++) { this.mudo.push(false); this.ganho.push(1); }
     function zera() { V = []; for (var i = 0; i < VOZES; i++) V.push({ s: null, i: 0, v: 0, x: 0, h: 0 }); }
@@ -148,7 +211,8 @@ var RGMSDK = (function () {
     }
     this.acabou = false;
     this.taxa = R;
-    // soma em l e r; "vozes" (se vier): 8 Float32Array com cada canal separado, na mesma escala
+    this.vozes = VOZES;
+    // soma em l e r; "vozes" (se vier): um Float32Array por canal com cada canal separado, na mesma escala
     this.render = function (l, r, n, vozes) {
       for (var j = 0; j < n; j++) {
         frac += passo; var y = soma, k;
@@ -173,6 +237,6 @@ var RGMSDK = (function () {
     zera();
   }
   Pcm.NIVEL = 0.2444;   // medido: o DAC do mesmo projeto em VGM, no libvgm do player
-  return { eh: eh, abrir: abrir, vgm: vgm, Pcm: Pcm, VOZES: VOZES, SOBRAM: 2 };   // SOBRAM: os dois últimos canais do YM2612 no libvgm (FM 6 e DAC) não existem aqui: são os 8 de PCM
+  return { eh: eh, abrir: abrir, vgm: vgm, Pcm: Pcm, VOZES: VOZES, SOBRAM: 2 };   // SOBRAM: os dois últimos canais do YM2612 no libvgm (FM 6 e DAC) não existem aqui: são os de PCM
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = RGMSDK; else if (typeof self !== 'undefined') self.RGMSDK = RGMSDK;

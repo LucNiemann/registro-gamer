@@ -938,9 +938,9 @@
     // desenho da barra também entre as mensagens de posição (fica liso)
     (function anima() { requestAnimationFrame(anima); var st = host.estado(); if (st.item && st.playing && !st.paused && onda.barras.length) { if (!anima.t || performance.now() - anima.t > 120) { anima.t = performance.now(); R.onda.desenha(st.posMs || 0, st.durMs || 0); } } })();
     if (host.skins) { var sk0 = LS.get('rgSkin1', 'player'); if (sk0 !== 'player') setTimeout(function () { R.skin.usa(sk0, true); }, 0); }
-    // busca por voz: o microfone ao lado da busca (rg-voz.js)
+    // busca por voz: o microfone ao lado da busca (rg-busca-voz.js)
     if ((window.SpeechRecognition || window.webkitSpeechRecognition || window.RgVozAndroid || window.RgVozPC) && !(host.programa && !window.RgVozAndroid && !window.RgVozPC)) {
-      var sv = document.createElement('script'); sv.src = (host.base || euSrc.replace(/[^\/]*$/, '')) + 'rg-voz.js?v=2';
+      var sv = document.createElement('script'); sv.src = (host.base || euSrc.replace(/[^\/]*$/, '')) + 'rg-busca-voz.js?v=1';
       sv.onload = function () { try { RGVoz.liga({ t: t, toast: toast, base: host.base, programa: host.programa, estado: host.estado, alterna: host.alterna, acervo: host.acervo }); } catch (e) {} };
       document.head.appendChild(sv);
     }

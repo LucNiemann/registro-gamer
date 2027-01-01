@@ -79,7 +79,7 @@ function abrir(m) {
       if (M._rgm_vgm_open(p, c.data.length, c.sr)) throw new Error('VGM não abriu');
       n = M._rgm_vgm_scope_open(p, c.data.length, c.sr);   // o player normal fica aberto: as cópias usam a lista de canais dele
       M._free(p); p = 0;
-      if (c.msdk) { n -= RGMSDK.SOBRAM; c.nV = n; c.pcm = new RGMSDK.Pcm(RGMSDK.abrir(c.msdk), c.sr); n += RGMSDK.VOZES; }   // .msdk: mais os 8 canais de PCM
+      if (c.msdk) { n -= RGMSDK.SOBRAM; c.nV = n; c.pcm = new RGMSDK.Pcm(RGMSDK.abrir(c.msdk), c.sr); n += c.pcm.vozes; }   // .msdk: mais os canais de PCM
     } else if (c.cls === 'gme') {
       n = M._rgm_gme_scope_open(p, c.data.length, c.sr, c.sub);
       M._free(p); p = 0;
@@ -124,13 +124,13 @@ function render(n) {
   else if (cur.cls === 'xmp') M._rgm_xmp_scope_render(n);
   else if (cur.cls === 'sid') M._rgm_sid_scope_render(n);
 }
-// .msdk: os canais do VGM e, depois deles, os 8 de PCM, num bloco só
+// .msdk: os canais do VGM e, depois deles, os de PCM, num bloco só
 var jun = 0, junN = 0, junV = [];
 function juntaPcm(n) {
   var t = cur.n * n; if (junN < t) { if (jun) M._free(jun); jun = M._malloc(t * 4); junN = t; }
   var o = M._rgm_vgm_scope_out() >> 2, d = new Float32Array(M.HEAPF32.buffer, jun, t); d.set(M.HEAPF32.subarray(o, o + cur.nV * n));
-  if (!junV.length || junV[0].length < n) { junV = []; for (var i = 0; i < RGMSDK.VOZES; i++) junV.push(new Float32Array(n)); }
-  cur.pcm.render(null, null, n, junV); for (i = 0; i < RGMSDK.VOZES; i++) d.set(junV[i].subarray(0, n), (cur.nV + i) * n);
+  var i, nz = cur.pcm.vozes; if (junV.length !== nz || junV[0].length < n) { junV = []; for (i = 0; i < nz; i++) junV.push(new Float32Array(n)); }
+  cur.pcm.render(null, null, n, junV); for (i = 0; i < nz; i++) d.set(junV[i].subarray(0, n), (cur.nV + i) * n);
 }
 function heap() { return (cur.cls === 'fur' ? MF : M).HEAPF32.buffer; }
 function saida() {
