@@ -140,7 +140,7 @@
   var MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6.5-3.5a1 1 0 0 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 0 0-2 0 6.500 6.500 0 0 0 5.500 6.420V21a1 1 0 0 0 2 0v-3.080a6.500 6.500 0 0 0 5.500-6.420z"/></svg>';
 
   function liga(h) {
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition, PONTE = window.RgVozAndroid || null, t = h.t;
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition, PC = window.RgVozPC || null, PONTE = window.RgVozAndroid || PC, t = h.t;
     // no programa de PC e no Android a janela tem o nome da função mas não o serviço: sem ponte própria, não há botão
     if (!PONTE && (!SR || h.programa)) return false;
     var campos = [].slice.call(document.querySelectorAll('.rsearch,.rexp-ctl-search')).filter(function (c) { return c.querySelector('.rsearch-inp'); }); if (!campos.length) return false;
@@ -180,19 +180,19 @@
     }
     function erro(c) {
       pes(null);
-      var m = { 'not-allowed': t('O microfone está bloqueado. Libere o microfone para este site no cadeado ao lado do endereço.', 'The microphone is blocked. Allow it for this site in the padlock next to the address.'), 'service-not-allowed': t('Este navegador não deixa usar o reconhecimento de voz. No Chrome, no Edge e no Safari funciona.', 'This browser does not allow speech recognition. It works in Chrome, Edge and Safari.'), 'audio-capture': t('Nenhum microfone encontrado.', 'No microphone found.'), network: t('O reconhecimento de voz precisa de internet, e não respondeu. Alguns navegadores, como o Brave, desligam esse serviço.', 'Speech recognition needs the internet and did not answer. Some browsers, such as Brave, turn this service off.'), 'language-not-supported': t('Este idioma não está disponível no reconhecimento de voz daqui.', 'This language is not available in speech recognition here.'), sem: t('Este aparelho não tem reconhecimento de voz instalado (ele vem no app Google).', 'This device has no speech recognition installed (it comes with the Google app).') }[c];
+      var m = { 'not-allowed': t('O microfone está bloqueado. Libere o microfone para este site no cadeado ao lado do endereço.', 'The microphone is blocked. Allow it for this site in the padlock next to the address.'), 'service-not-allowed': t('Este navegador não deixa usar o reconhecimento de voz. No Chrome, no Edge e no Safari funciona.', 'This browser does not allow speech recognition. It works in Chrome, Edge and Safari.'), 'audio-capture': t('Nenhum microfone encontrado.', 'No microphone found.'), network: t('O reconhecimento de voz precisa de internet, e não respondeu. Alguns navegadores, como o Brave, desligam esse serviço.', 'Speech recognition needs the internet and did not answer. Some browsers, such as Brave, turn this service off.'), 'language-not-supported': t('Este idioma não está disponível no reconhecimento de voz daqui.', 'This language is not available in speech recognition here.'), sem: t('Este aparelho não tem reconhecimento de voz instalado (ele vem no app Google).', 'This device has no speech recognition installed (it comes with the Google app).'), semnav: t('Não achei um navegador com reconhecimento de voz. Instale o Chrome ou o Edge.', 'No browser with speech recognition found. Install Chrome or Edge.') }[c];
       h.toast(m || t('Não deu para ouvir. Tente de novo.', 'Could not listen. Try again.'), 5000);
     }
     function ouvir() {
       if (vivo) { para(); return; }
       nomes().catch(function () {});
       cala();
-      // Android: a janela de voz do sistema (sem permissão de microfone para o programa). As dicas são só os jogos do nosso
+      // PC: uma janelinha do Chrome ou do Edge (voz.html), que devolve o texto. Android: a janela de voz do sistema (sem permissão de microfone para o programa). As dicas são só os jogos do nosso
       // acervo público (linhas #> do rg-nomes.txt): nome de pasta ou arquivo da pessoa não sai do aparelho.
       if (PONTE) {
-        var eu = vivo = { corta: function () {} }, d = window; try { if (window.top.document) d = window.top; } catch (e) {}
-        d.rgVozResultado = function (r) { if (vivo !== eu) return; fim(); if (r === 'sem') erro('sem'); else if (r) recebe(r); else pes(null); };
-        estado(true); try { PONTE.ouvir(lingua, JSON.stringify(DICAS)); } catch (e) { fim(); erro('sem'); } return;
+        var eu = vivo = { corta: function () { if (PC) PC.parar(); } }, d = window; try { if (window.top.document) d = window.top; } catch (e) {}
+        d.rgVozResultado = function (r, l) { if (vivo !== eu) return; fim(); if (l && l !== lingua) { lingua = l; try { localStorage.setItem('rgVozLingua', l); } catch (e) {} } if (r === 'sem') erro(PC ? 'semnav' : 'sem'); else if (r) recebe(r); else pes(null); };
+        estado(true); if (PC) dicaCampo(t('Fale na janelinha que abriu…', 'Speak in the window that opened…')); try { PONTE.ouvir(lingua, JSON.stringify(DICAS)); } catch (e) { fim(); erro('sem'); } return;
       }
       var R = new SR(), txts = [], deu = null, v = vivo = { corta: function () { R.abort(); } };
       R.lang = lingua; R.interimResults = true; R.maxAlternatives = 6; R.continuous = false;
