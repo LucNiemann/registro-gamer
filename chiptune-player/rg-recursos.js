@@ -97,9 +97,12 @@
 
 
   // ═════════════ skins (só as cores; botões, fontes e o jeito de cada tela continuam os do player) ═════════════
-  // "Chiptune Player" é o original; "Chiptune Studio" usa a paleta do Chiptune Studio. As cores do player estão
+  // "Chiptune Player" é o original; "Chiptune Studio" usa a paleta do Chiptune Studio e
+  // "Pistas" (rg-pistas.js) tem painéis claros sobre azul, com uma cor por canal. As cores do player estão
   // escritas direto no CSS, no HTML e nos desenhos: cada uma é trocada pela equivalente da paleta.
-  var SKINS = { player: 'Chiptune Player', studio: 'Chiptune Studio' };
+  var SKINS = { player: 'Chiptune Player', studio: 'Chiptune Studio', pistas: 'Pistas' };
+  var skinCor = 'studio';   // de qual skin são as cores que trocaCores põe
+  var euSrc = document.currentScript && document.currentScript.src || '';
   function rgbHsl(r, g, b) {
     r /= 255; g /= 255; b /= 255;
     var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
@@ -130,21 +133,21 @@
     return hslRgb(271, Math.min(0.92, Math.max(0.55, S)), Math.min(0.82, L * 1.05 + 0.08)); // destaque
   }
   var COR_RE = /#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g;
-  function trocaCores(txt) {
+  function trocaCores(txt, letra) {
     return String(txt).replace(COR_RE, function (m, hex, r, g, b, a) {
       var c;
       if (hex) { if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]; c = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)]; }
       else c = [+r, +g, +b];
-      var n = corStudio(c[0], c[1], c[2]); if (!n) return m;
+      var n = skinCor === 'pistas' ? RGPistas.troca(c[0], c[1], c[2], letra, a != null ? +a : null) : corStudio(c[0], c[1], c[2]); if (!n) return m;
       if (hex) return '#' + n.map(function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
       return a != null ? 'rgba(' + n[0] + ',' + n[1] + ',' + n[2] + ',' + a + ')' : 'rgb(' + n[0] + ',' + n[1] + ',' + n[2] + ')';
     });
   }
   // :where() não pesa na especificidade: cada regra recolorida vale igual à original (e, vindo depois, ganha dela),
   // sem passar por cima das regras de estado do player (.on, :hover...)
-  var SK = ':where(html[data-rgskin=studio])';
   function prefixa(sel) {
-    return sel.split(',').map(function (x) { x = x.trim(); if (/^:root\b/.test(x)) return x.replace(/^:root/, ':root:where([data-rgskin=studio])'); if (/^html\b/.test(x)) return x.replace(/^html/, 'html:where([data-rgskin=studio])'); return SK + ' ' + x; }).join(',');
+    var qual = '[data-rgskin=' + skinCor + ']', SK = ':where(html' + qual + ')';
+    return sel.split(',').map(function (x) { x = x.trim(); if (/^:root\b/.test(x)) return x.replace(/^:root/, ':root:where(' + qual + ')'); if (/^html\b/.test(x)) return x.replace(/^html/, 'html:where(' + qual + ')'); return SK + ' ' + x; }).join(',');
   }
   function regrasStudio(lista) {
     var out = [];
@@ -154,7 +157,7 @@
       if (!r.style || !r.selectorText) continue;
       var dec = [];
       for (var j = 0; j < r.style.length; j++) {
-        var pn = r.style[j], v = r.style.getPropertyValue(pn), nv = trocaCores(v);
+        var pn = r.style[j], v = r.style.getPropertyValue(pn), nv = trocaCores(v, /^(color|fill|stroke)$/.test(pn));
         if (nv !== v) dec.push(pn + ':' + nv + (r.style.getPropertyPriority(pn) ? '!important' : ''));
       }
       if (dec.length) out.push(prefixa(r.selectorText) + '{' + dec.join(';') + '}');
@@ -738,12 +741,12 @@
       if (st && (st.indexOf('#') >= 0 || st.indexOf('rgb') >= 0)) {
         // data-rgsk0 = estilo original (do player); data-rgsk1 = o que a skin pôs (se o player mudar o estilo, vale o novo)
         if (st !== el.getAttribute('data-rgsk1')) {
-          var nv = trocaCores(st);
+          var nv = skinCor === 'pistas' ? st.replace(/([a-z-]+)(\s*:\s*)([^;]+)/gi, function (m, p, d, v) { return p + d + trocaCores(v, /^(color|fill|stroke)$/i.test(p)); }) : trocaCores(st);
           if (nv !== st) { el.setAttribute('data-rgsk0', st); el.setAttribute('data-rgsk1', nv); el.setAttribute('style', nv); }
           else { el.removeAttribute('data-rgsk0'); el.removeAttribute('data-rgsk1'); }
         }
       }
-      ['fill', 'stroke'].forEach(function (a) { var v = el.getAttribute(a); if (v && !el.hasAttribute('data-rgsk-' + a)) { var n = trocaCores(v); if (n !== v) { el.setAttribute('data-rgsk-' + a, v); el.setAttribute(a, n); } } });
+      ['fill', 'stroke'].forEach(function (a) { var v = el.getAttribute(a); if (v && !el.hasAttribute('data-rgsk-' + a)) { var n = trocaCores(v, true); if (n !== v) { el.setAttribute('data-rgsk-' + a, v); el.setAttribute(a, n); } } });
     }
     function mapeiaTudo(r) { mapeiaEl(r); var a = r.querySelectorAll('[style],[fill],[stroke]'); for (var i = 0; i < a.length; i++) mapeiaEl(a[i]); }
     function desfazTudo() {
@@ -757,10 +760,10 @@
       ['fillStyle', 'strokeStyle', 'shadowColor'].forEach(function (pr) {
         var d = Object.getOwnPropertyDescriptor(CP, pr); if (!d || !d.set) return;
         Object.defineProperty(CP, pr, { configurable: true, enumerable: d.enumerable, get: d.get,
-          set: function (v) { if (window.__rgSkinMap && typeof v === 'string' && this.canvas && window.__rgSkinMap.dentro(this.canvas)) v = window.__rgSkinMap.troca(v); d.set.call(this, v); } });
+          set: function (v) { if (window.__rgSkinMap && !window.__rgSkinMap.cru && typeof v === 'string' && this.canvas && window.__rgSkinMap.dentro(this.canvas)) v = window.__rgSkinMap.troca(v); d.set.call(this, v); } });
       });
       var GP = window.CanvasGradient && CanvasGradient.prototype;
-      if (GP) { var ac = GP.addColorStop; GP.addColorStop = function (o, c) { if (window.__rgSkinMap && typeof c === 'string') c = window.__rgSkinMap.troca(c); return ac.call(this, o, c); }; }
+      if (GP) { var ac = GP.addColorStop; GP.addColorStop = function (o, c) { if (window.__rgSkinMap && !window.__rgSkinMap.cru && typeof c === 'string') c = window.__rgSkinMap.troca(c); return ac.call(this, o, c); }; }
     }
     R.skin = {
       lista: function () { return SKINS; },
@@ -768,15 +771,23 @@
       usa: function (nome, quieto) {
         nome = SKINS[nome] ? nome : 'player';
         skinAtual = nome; LS.set('rgSkin1', nome);
+        if (nome === 'pistas' && !window.RGPistas) {   // só quem escolhe esta skin baixa o desenho dela
+          var sp = document.createElement('script'); sp.src = (host.base || euSrc.replace(/[^\/]*$/, '')) + 'rg-pistas.js?v=1';
+          sp.onload = function () { if (skinAtual === 'pistas') R.skin.usa('pistas', quieto); };
+          sp.onerror = function () { if (skinAtual === 'pistas') { skinAtual = 'player'; toast(t('Não deu para baixar a skin', 'Could not download the skin')); } };
+          document.head.appendChild(sp); return;
+        }
+        if (nome !== 'player') skinCor = nome;
+        if (nome === 'pistas') RGPistas.letras();
         if (skinObs) { skinObs.disconnect(); skinObs = null; }
         if (skinFolha) { skinFolha.remove(); skinFolha = null; }
         desfazTudo();
-        if (nome === 'player') { document.documentElement.removeAttribute('data-rgskin'); window.__rgSkinMap = null; if (host.skinMudou) host.skinMudou(nome); return; }
+        if (nome === 'player') { document.documentElement.removeAttribute('data-rgskin'); window.__rgSkinMap = null; if (host.skinMudou) host.skinMudou(nome, quieto); return; }
         // folha com as regras do player trocadas (as próprias folhas do gadget e a do rg-recursos)
         var txt = [], fs = host.estilos ? host.estilos() : [];
         fs = fs.concat([document.getElementById('rgr-css')]).filter(Boolean);
         fs.forEach(function (st) { try { if (st.sheet) txt.push(regrasStudio(st.sheet.cssRules)); } catch (e) {} });
-        skinFolha = document.createElement('style'); skinFolha.id = 'rgr-skin'; skinFolha.textContent = txt.join('\n');
+        skinFolha = document.createElement('style'); skinFolha.id = 'rgr-skin'; skinFolha.textContent = txt.join('\n') + (nome === 'pistas' ? '\n' + RGPistas.css : '');
         // no fim da página: depois dos estilos do gadget (que ficam no corpo, no Blogger), para ganhar deles
         document.body.appendChild(skinFolha);
         document.documentElement.setAttribute('data-rgskin', nome);
@@ -792,7 +803,7 @@
         });
         raizes().forEach(function (r) { if (r) skinObs.observe(r, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] }); });
         skinObs.observe(document.body, { childList: true });
-        if (host.skinMudou) host.skinMudou(nome);
+        if (host.skinMudou) host.skinMudou(nome, quieto);
         if (!quieto) toast('Skin: ' + SKINS[nome]);
       },
       abre: function (anc) {

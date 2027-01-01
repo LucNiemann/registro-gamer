@@ -3252,6 +3252,7 @@ body.mini #rexp{display:none!important}
       t:rgT, base:PLAYER, programa:PROG, pc:PC, teclado:true,
       // skins (MAIS > Skin): s\u00f3 as cores mudam; o CSS do gadget \u00e9 lido e recolorido na hora
       skins:true,
+      skinMudou:function(n,quieto){ if(n==='pistas'&&!quieto&&visModo!=='notes'){ var bN=document.querySelector('#rvis-modos button[data-m=notes]'); if(bN) bN.click(); } _visW=0; visPede(); },
       raizes:function(){ return [document.getElementById('rgcp'),document.getElementById('rexp')]; },
       estilos:function(){ return [].slice.call(document.querySelectorAll('style')).filter(function(st){ var x=st.textContent||''; return x.indexOf('#rgcp')>=0||x.indexOf('.rexp')>=0||x.indexOf('#rexp')>=0; }); },
       estado:function(){ var s=pb.state(); return {item:s.item,playing:s.playing,paused:s.paused,posMs:s.posMs,durMs:s.durMs,idx:s.pos,count:s.order.length}; },
@@ -3447,7 +3448,7 @@ body.mini #rexp{display:none!important}
         window.addEventListener('focus',function(){ if(Date.now()-varridaEm>90000) bibliotecaVarre(false); });
       }
     }
-    var sc=document.createElement('script'); sc.src=PLAYER+'rg-recursos.js?v=3'; sc.async=true; sc.onload=init;
+    var sc=document.createElement('script'); sc.src=PLAYER+'rg-recursos.js?v=4'; sc.async=true; sc.onload=init;
     (document.head||document.documentElement).appendChild(sc);
   })();
 
@@ -3716,7 +3717,10 @@ body.mini #rexp{display:none!important}
     _vm.ruins=lento?_vm.ruins+1:0;
     if(_vm.ruins>=2){ visQ++; _vm.ruins=0; _vm.base=0; }
   }
+  // skin Pistas (rg-pistas.js): os desenhos dela entram no lugar destes
+  function rgPi(){ return document.documentElement.getAttribute('data-rgskin')==='pistas'&&window.RGPistas||null; }
   function drawOsc(ctx,data,w,h){
+    var PI=rgPi(); if(PI){ PI.osc(ctx,data,w,h,visEscala()); return; }
     ctx.clearRect(0,0,w,h);
     var bg=ctx.createLinearGradient(0,0,0,h); bg.addColorStop(0,'#030d03'); bg.addColorStop(1,'#010701');
     ctx.fillStyle=bg; ctx.fillRect(0,0,w,h);
@@ -3746,7 +3750,7 @@ body.mini #rexp{display:none!important}
       if(d.keys){ V.kh.push({t:performance.now(),k:d.keys}); while(V.kh.length>80) V.kh.shift(); }
     };
     // cor de cada canal pela posi\u00e7\u00e3o na lista (as cores ficam bem separadas umas das outras)
-    function cor(i,a){ var hue=(i*137.508+95)%360; return 'hsla('+hue.toFixed(0)+',90%,'+(a>1?72:60)+'%,'+(a>1?1:a)+')'; }
+    function cor(i,a){ if(document.documentElement.getAttribute('data-rgskin')==='pistas'&&window.RGPistas) return RGPistas.cor(i,a); var hue=(i*137.508+95)%360; return 'hsla('+hue.toFixed(0)+',90%,'+(a>1?72:60)+'%,'+(a>1?1:a)+')'; }
     V.cor=cor;
 
     // \u2500\u2500 notas \u2500\u2500
@@ -3923,7 +3927,7 @@ body.mini #rexp{display:none!important}
     // o aparelho \u00e9 desenhado uma vez s\u00f3 por tamanho, em duas camadas: V.fc (moldura, papel e impress\u00e3o) e V.gl (tampa do eixo, sombra e vidro)
     function vuGeo(mw,mh){ var u=mh/100; return {u:u,b:4.2*u,cx:mw/2,cy:mh*1.04,R:mh*0.70}; }
     // papel de cada tema (do centro, perto da l\u00e2mpada, para a borda): verde no Player, azul-arroxeado no Studio
-    var VU_TEMA={verde:['#def6c6','#b4e096','#7fc268','#43853c'],roxo:['#f0eeff','#d8d5f8','#b0abe6','#736cb4']};
+    var VU_TEMA={verde:['#def6c6','#b4e096','#7fc268','#43853c'],roxo:['#f0eeff','#d8d5f8','#b0abe6','#736cb4'],azul:['#ffffff','#eaf0ff','#bccdf6','#6f8ad6']};
     function vuTela(mw,mh){ var cv=document.createElement('canvas'); cv.width=mw; cv.height=mh; return cv; }
     function vuFace(mw,mh,nome){
       var tm=VU_TEMA[V.tema]||VU_TEMA.verde, id=mw+'x'+mh+nome+(V.tema||'')+(V.marca||''); V.fc=V.fc||{}; if(V.fc[id]) return V.fc[id]; if(Object.keys(V.fc).length>6) V.fc={};
@@ -4006,7 +4010,7 @@ body.mini #rexp{display:none!important}
         if(g.p<0){ g.p=0; g.v=0; } if(g.p>1.04){ g.p=1.04; g.v=0; }
         g.led=vivo&&V.vuD[i+2]*V.ganho>=0.98?0.35:Math.max(0,g.led-dt);
       }
-      V.tema=document.documentElement.getAttribute('data-rgskin')==='studio'?'roxo':'verde'; V.luz=V.luz==null?0.35:V.luz; V.luz+=((vivo?1:0.35)-V.luz)*(1-Math.exp(-dt/(vivo?0.35:0.9)));
+      var skV=document.documentElement.getAttribute('data-rgskin'), mapa=window.__rgSkinMap; V.tema=skV==='studio'?'roxo':skV==='pistas'?'azul':'verde'; V.luz=V.luz==null?0.35:V.luz; V.luz+=((vivo?1:0.35)-V.luz)*(1-Math.exp(-dt/(vivo?0.35:0.9)));
       c.fillStyle='#020702'; c.fillRect(0,0,w,h);
       var info=V.info||{n:0}, L=[], cn=V.cn, vCn=cn&&info.n===cn.length&&agora-V.cnT<1500, o0=info.order&&info.order.length===info.n?info.order:null;
       if(cn&&info.n===cn.length) for(i=0;i<info.n;i++){ var ch=o0?o0[i]:i; if(cn[ch].viu) L.push([ch,i]); }
@@ -4015,7 +4019,8 @@ body.mini #rexp{display:none!important}
       if(mw/mh>1.75) mw=mh*1.75; else if(mw/mh<1.45) mh=mw/1.45;
       mw=Math.floor(mw); mh=Math.floor(mh); if(mw<20||mh<20) return;
       var tw=lado?2*mw+m:mw, th=lado?mh:2*mh+m, x0=Math.round((w-tw)/2), y0=Math.round(topo+m+(ah-th)/2);
-      vuUm(c,x0,y0,mw,mh,k,V.ag[0],'L'); vuUm(c,lado?x0+mw+m:x0,lado?y0:y0+mh+m,mw,mh,k,V.ag[1],'R');
+      if(mapa) mapa.cru=skV==='pistas';   // a moldura preta e o papel j\u00e1 est\u00e3o nas cores certas
+      vuUm(c,x0,y0,mw,mh,k,V.ag[0],'L'); vuUm(c,lado?x0+mw+m:x0,lado?y0:y0+mh+m,mw,mh,k,V.ag[1],'R'); if(mapa) mapa.cru=false;
       if(!fx) return;
       // canais: colunas de luzes, na cor que o canal tem nas NOTAS; o tra\u00e7o em cima segura o pico
       V.cnM=Math.max(0.05,V.cnM*(1-0.03*dt));
@@ -4035,7 +4040,8 @@ body.mini #rexp{display:none!important}
   rgV.legY=34;   // a legenda fica abaixo do bot\u00e3o REDUZIR da tela cheia
   try{ var _vm0=localStorage.getItem('rgVisModo'); if(_vm0==='notes'||_vm0==='canais'||_vm0==='vu') visModo=_vm0; }catch(e){}
   // o modo vale na tela larga e, na coluna \u00fanica, s\u00f3 em tela cheia (OSCILOSC\u00d3PIOS \u00e9 s\u00f3 dela: na larga os canais t\u00eam a coluna deles)
-  function visEf(){ return !expOpen||(!expLargo&&!visCheia)||(expLargo&&visModo==='canais')?'bars':visModo; }
+  // (na skin Pistas a coluna \u00fanica mostra as pistas direto, sem precisar da tela cheia)
+  function visEf(){ return expOpen&&!expLargo&&!visCheia&&rgPi()?'notes':!expOpen||(!expLargo&&!visCheia)||(expLargo&&visModo==='canais')?'bars':visModo; }
   function visPede(){ var ef=visEf(); pb.setNotes(ef==='notes'); pb.setSpec(ef==='notes'); }
   pb.on('notedata',function(d){ rgV.notedata(d); });
   pb.on('scopeinfo',function(d){ rgV.reset(d||{n:0}); });
@@ -4054,6 +4060,7 @@ body.mini #rexp{display:none!important}
     });
   })();
   function drawFFT(ctx,data,w,h){
+    var PI=rgPi(); if(PI){ PI.barras(ctx,data,w,h,visEscala()); return; }
     ctx.clearRect(0,0,w,h);
     var bg=ctx.createLinearGradient(0,0,0,h); bg.addColorStop(0,'#030d03'); bg.addColorStop(1,'#010701');
     ctx.fillStyle=bg; ctx.fillRect(0,0,w,h);
@@ -4093,7 +4100,7 @@ body.mini #rexp{display:none!important}
         if(visData.fft&&fe&&fe.width>0&&ef==='bars') drawFFT(fe.getContext('2d'),visData.fft,fe.width,fe.height);
       }
       // notas: redesenha a cada quadro da tela (as notas descem lisas entre um pacote e outro do player)
-      if(ef==='notes'&&!scCheia&&fe&&fe.width>0){ rgV.mask=voiceMask; rgV.solo=soloSet; rgV.notas(fe.getContext('2d'),fe.width,fe.height,esc,rgT('notas do som misturado (este formato ainda n\u00e3o separa os canais)','notes from the mixed sound (this format does not split channels yet)')); }
+      if(ef==='notes'&&!scCheia&&fe&&fe.width>0){ rgV.mask=voiceMask; rgV.solo=soloSet; var msgN=rgT('notas do som misturado (este formato ainda n\u00e3o separa os canais)','notes from the mixed sound (this format does not split channels yet)'), PIn=rgPi(), sN=pb.state(); if(PIn) PIn.notas(rgV,fe.getContext('2d'),fe.width,fe.height,esc,{msg:msgN,pos:sN.durMs>0?sN.posMs/sN.durMs:0,topo:expLargo?28*esc:0}); else rgV.notas(fe.getContext('2d'),fe.width,fe.height,esc,msgN); }
       if(ef==='vu'&&!scCheia&&fe&&fe.width>0){ rgV.mask=voiceMask; rgV.solo=soloSet; rgV.ganho=pb.agc.factor(); rgV.vu(fe.getContext('2d'),fe.width,fe.height,esc,expLargo?26*esc:0); }
       var md=g('rvis-modos'); if(md&&fe){ var tp=(fe.offsetTop+6)+'px'; if(md.style.top!==tp) md.style.top=tp; }
       if((expLargo&&!scMin)||scCanais()) drawScopes(esc);
@@ -4231,7 +4238,7 @@ body.mini #rexp{display:none!important}
     c.strokeStyle='#0d1e0d'; c.lineWidth=1; c.beginPath();
     cels.forEach(function(r){ var qm=Math.round(r[1]+r[3]/2)+.5; c.rect(Math.round(r[0])+.5,Math.round(r[1])+.5,Math.round(r[2])-1,Math.round(r[3])-1); c.moveTo(r[0]+4,qm); c.lineTo(r[0]+r[2]-4,qm); });
     c.stroke();
-    var pAtivo=new Path2D(), pQuieto=new Path2D(), pMudo=new Path2D(), temA=false, temQ=false, temM=false, rot=[];
+    var pAtivo=new Path2D(), pQuieto=new Path2D(), pMudo=new Path2D(), temA=false, temQ=false, temM=false, rot=[], PIs=rgPi(), pPi=PIs?[]:null;
     for(var jj=0;jj<n;jj++){
       var i=scCanal(jj), rc=cels[jj], x0=rc[0], y0=rc[1], cw=rc[2], chh=rc[3], mid=y0+chh/2, ativo=false;
       var mudo=voiceMask.length>i&&voiceMask[i]===false, so=!!soloSet[i];
@@ -4241,7 +4248,7 @@ body.mini #rexp{display:none!important}
         var pp=scPico[i]||0; pp=Math.max(pico,pp*0.96); scPico[i]=pp;
         ativo=pico>0.0015; if(ativo) scVivo[i]=true;
         var esc2=(chh*0.42)/Math.max(pp,0.02), sx=(cw-8)/(w-2), fr=dados.frac?dados.frac[i]:0, xa=x0+4, topo=y0+2, base=y0+chh-2;
-        var P=mudo?pMudo:(ativo?pAtivo:pQuieto);
+        var P=mudo?pMudo:(ativo?pAtivo:pQuieto); if(pPi&&ativo&&!mudo){ P=new Path2D(); pPi.push([P,i]); }
         if(mudo) temM=true; else if(ativo) temA=true; else temQ=true;
         for(var j2=0;j2<w;j2++){
           var x=xa+(j2-fr)*sx, y=mid-d[o+j2]*esc2;
@@ -4254,7 +4261,8 @@ body.mini #rexp{display:none!important}
     c.lineJoin='round';
     if(temQ){ c.strokeStyle='#1d4a1d'; c.lineWidth=Math.max(1,1.2*k); c.stroke(pQuieto); }
     if(temM){ c.strokeStyle='#6a2a2a'; c.lineWidth=Math.max(1,1.2*k); c.stroke(pMudo); }
-    if(temA){
+    if(pPi) PIs.cru(function(){ var od=scInfo.order&&scInfo.order.length===nTot?scInfo.order:null; pPi.forEach(function(z){ c.strokeStyle=PIs.cor(od?od.indexOf(z[1]):z[1]); c.lineWidth=Math.max(1.5,2.2*k); c.stroke(z[0]); }); });
+    else if(temA){
       if(visQ===0){ c.strokeStyle='rgba(57,255,20,.16)'; c.lineWidth=4.5*k; c.stroke(pAtivo); }
       c.strokeStyle='#39ff14'; c.lineWidth=Math.max(1,1.3*k); c.stroke(pAtivo);
     }

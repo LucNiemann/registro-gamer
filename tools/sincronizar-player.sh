@@ -13,7 +13,7 @@ P="$R/chiptune-player"
 mkdir -p "$D/player/icones" "$D/player/soundfonts" "$D/player/art" "$D/gadget"
 for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-audiodec.js rg-audiodec.wasm \
          rg-furnace.js rg-furnace.wasm furnace.js furnace.wasm rg-ssf.js rg-ssf.wasm rg-snsf.js rg-snsf.wasm \
-         rg-qsf.js rg-qsf.wasm rg-ncsf.js rg-ncsf.wasm rg-psf2.js rg-psf2.wasm rg-gsf.js rg-gsf.wasm rg-usf.js rg-usf.wasm rg-2sf.js rg-2sf.wasm rg-mpt.js rg-mpt.wasm rg-extra.js rg-extra.wasm rg-raros.js rg-raros.wasm rg-zx.js rg-zx.wasm rg-goat.js rg-goat.wasm rg-ptk.js rg-ptk.wasm rg-sunvox.js rg-sunvox.wasm rg-vgmstream.js rg-vgmstream.wasm rg-arkos.js rg-arkos.wasm rg-psycle.js rg-psycle.wasm rg-uade.js rg-uade.wasm rg-comum.js rg-mais.js rg-mais.wasm rg-at3.js rg-at3.wasm rg-ned.bin rg-ned.lbl rg-xgm.js rg-msdk.js \
+         rg-qsf.js rg-qsf.wasm rg-ncsf.js rg-ncsf.wasm rg-psf2.js rg-psf2.wasm rg-gsf.js rg-gsf.wasm rg-usf.js rg-usf.wasm rg-2sf.js rg-2sf.wasm rg-mpt.js rg-mpt.wasm rg-extra.js rg-extra.wasm rg-raros.js rg-raros.wasm rg-zx.js rg-zx.wasm rg-goat.js rg-goat.wasm rg-ptk.js rg-ptk.wasm rg-sunvox.js rg-sunvox.wasm rg-vgmstream.js rg-vgmstream.wasm rg-arkos.js rg-arkos.wasm rg-psycle.js rg-psycle.wasm rg-uade.js rg-uade.wasm rg-comum.js rg-mais.js rg-mais.wasm rg-at3.js rg-at3.wasm rg-ned.bin rg-ned.lbl rg-xgm.js rg-msdk.js rg-pistas.js \
          rg-scope-worker.js rg-nativo.js rg-recursos.js rg-online.js rg-pacote.js rg-pacote.wasm libopenmpt.js scriptprocessor_player.min.js ahx.js asap.js \
          backend_ds.js 2sf.wasm backend_gsf.js gsf.wasm backend_n64.js n64.wasm backend_nez.js nez.wasm \
          chiptunes-index.json subfaixas.json playlists-fixas.json loops.json ganhos.json \
@@ -21,6 +21,8 @@ for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-aud
   cp "$P/$f" "$D/player/$f"
 done
 cp "$P"/art/* "$D/player/art/"
+# letras da skin Pistas (Archivo, OFL)
+mkdir -p "$D/player/letras"; cp "$P"/letras/* "$D/player/letras/"
 # visualização MilkDrop (Butterchurn, MIT)
 mkdir -p "$D/player/milkdrop"; cp "$P"/milkdrop/* "$D/player/milkdrop/"
 # conversor de áudio (MP3, M4A, OGG, Opus, FLAC, WAV, AIFF): também funciona sem internet no programa

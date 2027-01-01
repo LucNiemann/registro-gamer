@@ -12,12 +12,17 @@
 <title>Chiptune → Áudio · Registro Gamer</title>
 <meta name="theme-color" content="#0c0a14">
 <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="rg-skins.js?v=2"></script>
+<script src="rg-skins.js?v=3"></script>
 <style>
 /* Chiptune → Áudio: converte chiptunes e módulos em MP3, WAV, OGG, FLAC, Opus e AIFF, no próprio navegador.
    O som sai do mesmo motor do Chiptune Player (player.html, numa moldura escondida); nada vai para servidor. */
 :root{--bg:#0c0a14;--bg2:#13101f;--bg3:#1b1730;--line:#2c2547;--line2:#3d3363;--tx:#e9e4ff;--tx2:#a99fd0;--tx3:#6f6699;--ac:#a855f7;--ac2:#c084fc;--acd:#3b1d63;--ok:#39d353;--err:#ff5470}
 html[data-skin=registro]{--bg:#050a05;--bg2:#081208;--bg3:#0e260e;--line:#163a16;--line2:#1e501e;--tx:#c8ffbe;--tx2:#7fc87a;--tx3:#4f874f;--ac:#1f8a10;--ac2:#39ff14;--acd:#0d2e0a}
+@font-face{font-family:Archivo;font-weight:500;font-display:swap;src:url(letras/archivo-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Archivo;font-weight:700;font-display:swap;src:url(letras/archivo-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:Archivo;font-weight:900;font-display:swap;src:url(letras/archivo-latin-900-normal.woff2) format('woff2')}
+html[data-skin=pistas]{--bg:#d6dae8;--bg2:#eef0f6;--bg3:#e4e7f0;--line:#b7bfd8;--line2:#9aa5c6;--tx:#1a2138;--tx2:#3f4966;--tx3:#5f6a88;--ac:#1f6bf0;--ac2:#1250dc;--acd:#cfe0ff;--ok:#0f7e68}
+html[data-skin=pistas] body{font-family:Archivo,"Segoe UI",system-ui,sans-serif;background:linear-gradient(#0d36dc,#0a27b0) fixed}
 html[data-skin=furnace]{--bg:#141414;--bg2:#1e1e1e;--bg3:#2a2a2a;--line:#3a3a46;--line2:#4a4a58;--tx:#fff;--tx2:#b4b4c0;--tx3:#7a7a86;--ac:#1087fa;--ac2:#4296fa;--acd:#10325a}
 html[data-skin=famitracker],html[data-skin=openmpt]{--bg:#f0f0f0;--bg2:#fff;--bg3:#e1e1e1;--line:#c8c8c8;--line2:#a0a0a0;--tx:#000;--tx2:#333;--tx3:#6d6d6d;--ac:#0078d7;--ac2:#3399ff;--acd:#cce8ff;--ok:#008000}
 html[data-skin=famitracker]{--ac:#3060a0;--ac2:#5080c0}

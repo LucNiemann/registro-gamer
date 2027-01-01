@@ -419,3 +419,6 @@ rg-at3.wasm (Starkos, Arkos Tracker 1, SoundTrakker 128, ChipNSFX, WYZTracker)
 rg-uade.wasm (acréscimo): os formatos do Amiga que precisam do tocador original pedem o tocador ao projeto oficial do UADE
   (gitlab.com/uade-music-player/uade) na hora de tocar; nenhum vai junto. Cada um é do autor dele.
 rg-zx.wasm (acréscimo): .vt2 do Vortex Tracker II (Sergey Bulba), pelo leitor do ZXTune, com o conserto do texto como no bbmp.
+
+Archivo (letras da skin Pistas, em letras/): Copyright 2020 The Archivo Project Authors (Omnibus-Type), SIL Open Font License 1.1.
+  Licença completa: letras/LICENCA-archivo.txt
