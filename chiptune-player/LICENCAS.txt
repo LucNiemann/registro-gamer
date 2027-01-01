@@ -422,3 +422,6 @@ rg-zx.wasm (acréscimo): .vt2 do Vortex Tracker II (Sergey Bulba), pelo leitor d
 
 Archivo (letras da skin Voicebit, em letras/): Copyright 2020 The Archivo Project Authors (Omnibus-Type), SIL Open Font License 1.1.
   Licença completa: letras/LICENCA-archivo.txt
+
+rg-nomes.txt (títulos de jogos para a busca por voz): tirados dos bancos de dados do Libretro, CC BY-SA 4.0.
+  https://github.com/libretro/libretro-database — só os nomes, sem repetição; o arquivo segue a mesma licença.

@@ -3264,6 +3264,7 @@ body.mini #rexp{display:none!important}
       volume:function(){ return volMuted?0:volLevel; },
       setVolume:function(v){ volLevel=Math.max(0,Math.min(2,v)); volMuted=false; updateVolUI(); },
       post:function(m){ if(m&&m.type==='tempo') pb.setTempo(m); },
+      acervo:function(){ return (indexRoot||[]).concat((indexRoot||[]).indexOf(LOCAL_DIR)<0&&LOCAL_DIR.children.length?[LOCAL_DIR]:[]); },   // busca por voz: os nomes que existem aqui
       jogo:function(it){ return it?(folderOf(it.path)||''):''; },
       titulo:titulo, podeGuardar:podeGuardar,
       // atalhos: no programa sempre; no blog s\u00f3 com o player expandido aberto (sen\u00e3o as setas e o espa\u00e7o rolam a p\u00e1gina)
@@ -3448,7 +3449,7 @@ body.mini #rexp{display:none!important}
         window.addEventListener('focus',function(){ if(Date.now()-varridaEm>90000) bibliotecaVarre(false); });
       }
     }
-    var sc=document.createElement('script'); sc.src=PLAYER+'rg-recursos.js?v=4'; sc.async=true; sc.onload=init;
+    var sc=document.createElement('script'); sc.src=PLAYER+'rg-recursos.js?v=5'; sc.async=true; sc.onload=init;
     (document.head||document.documentElement).appendChild(sc);
   })();
 
