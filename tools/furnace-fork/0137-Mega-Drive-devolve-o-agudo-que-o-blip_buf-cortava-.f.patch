@@ -1,0 +1,102 @@
+From 147078bf4f5445dadff0735b7fa6532ef31a5f82 Mon Sep 17 00:00:00 2001
+From: LucNiemann <109040743+LucNiemann@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 02:11:59 -0300
+Subject: [PATCH] Mega Drive: devolve o agudo que o blip_buf cortava (.fur
+ igual ao VGM no player)
+
+---
+ src/engine/dispatchContainer.cpp | 32 ++++++++++++++++++++++++++++++++
+ src/engine/engine.h              |  6 ++++++
+ 2 files changed, 38 insertions(+)
+
+diff --git a/src/engine/dispatchContainer.cpp b/src/engine/dispatchContainer.cpp
+index 434a6a692..9d117c6ec 100644
+--- a/src/engine/dispatchContainer.cpp
++++ b/src/engine/dispatchContainer.cpp
+@@ -186,6 +186,21 @@ void DivDispatchContainer::flush(size_t offset, size_t count) {
+   }
+ }
+ 
++// RG: filtro simétrico de 7 pontos (3 amostras de atraso)
++static void rgMaisAgudo(short* b, size_t n, short* ant, const float* c) {
++  float x[7];
++  for (int i=0; i<6; i++) x[i]=ant[i];
++  for (size_t i=0; i<n; i++) {
++    x[6]=b[i];
++    float y=c[0]*x[3]+c[1]*(x[2]+x[4])+c[2]*(x[1]+x[5])+c[3]*(x[0]+x[6]);
++    b[i]=(short)CLAMP(lrintf(y),-32768,32767);
++    for (int j=0; j<6; j++) x[j]=x[j+1];
++  }
++  for (int i=0; i<6; i++) ant[i]=(short)x[i];
++}
++static const float rgAgudoYM[4]={1.13268f,-0.05133f,0.01218f,-0.02719f};
++static const float rgAgudoSN[4]={1.34652f,-0.18296f,0.01372f,-0.00402f};
++
+ void DivDispatchContainer::fillBuf(size_t runtotal, size_t offset, size_t size) {
+   CHECK_MISSING_BUFS;
+ 
+@@ -217,6 +232,7 @@ void DivDispatchContainer::fillBuf(size_t runtotal, size_t offset, size_t size)
+     blip_end_frame(bb[i],runtotal);
+     blip_read_samples(bb[i],bbOut[i]+offset,size,0);
+     dispatch->postProcess(bbOut[i]+offset,i,size,rateMemory);
++    if (rgAgudo) rgMaisAgudo(bbOut[i]+offset,size,rgAnt[i],(rgAgudo==2)?rgAgudoSN:rgAgudoYM);
+   }
+ }
+ 
+@@ -225,6 +241,7 @@ void DivDispatchContainer::clear() {
+     if (bb[i]!=NULL) blip_clear(bb[i]);
+     temp[i]=0;
+     prevSample[i]=0;
++    memset(rgAnt[i],0,sizeof(rgAnt[i]));
+   }
+ 
+   if (dispatch->getDCOffRequired() && hiPass) {
+@@ -236,6 +253,21 @@ void DivDispatchContainer::init(DivSystem sys, DivEngine* eng, int chanCount, do
+   // quit if we already initialized
+   if (dispatch!=NULL) return;
+ 
++  rgAgudo=0;
++  switch (sys) {
++    case DIV_SYSTEM_YM2612: case DIV_SYSTEM_YM2612_EXT: case DIV_SYSTEM_YM2612_CSM:
++    case DIV_SYSTEM_YM2612_DUALPCM: case DIV_SYSTEM_YM2612_DUALPCM_EXT:
++    case DIV_SYSTEM_YM2612_XGM: case DIV_SYSTEM_YM2612_XGM_EXT:
++    case DIV_SYSTEM_YM2612_MSDK: case DIV_SYSTEM_YM2612_MSDK_EXT: case DIV_SYSTEM_YM2612_MSDK_CSM:
++      rgAgudo=1;
++      break;
++    case DIV_SYSTEM_SMS:
++      rgAgudo=2;
++      break;
++    default:
++      break;
++  }
++
+   // initialize chip
+   switch (sys) {
+     case DIV_SYSTEM_YMU759:
+diff --git a/src/engine/engine.h b/src/engine/engine.h
+index ca7bb27cd..103da61c8 100644
+--- a/src/engine/engine.h
++++ b/src/engine/engine.h
+@@ -478,6 +478,10 @@ struct DivDispatchContainer {
+   // temp: stores the current sample for delta calculation.
+   // prevSample: stores the previous sample for delta calculation.
+   int temp[DIV_MAX_OUTPUTS], prevSample[DIV_MAX_OUTPUTS];
++  // RG: o blip_buf corta agudo (1 dB em 5 kHz, 3 dB em 10 kHz). nos chips do Mega Drive, um filtro curto devolve o que falta
++  // em relação ao VGM no player (rgAgudo: 1=YM2612, 2=PSG, 0=nenhum). rgAnt: as 6 amostras anteriores de cada saída
++  int rgAgudo;
++  short rgAnt[DIV_MAX_OUTPUTS][6];
+   // this is the same as bbIn, but has null pointers on unallocated outputs.
+   short* bbInMapped[DIV_MAX_OUTPUTS];
+   // allocates buffers for DivDispatch::acquire().
+@@ -570,6 +574,8 @@ struct DivDispatchContainer {
+     memset(bb,0,DIV_MAX_OUTPUTS*sizeof(blip_buffer_t*));
+     memset(temp,0,DIV_MAX_OUTPUTS*sizeof(int));
+     memset(prevSample,0,DIV_MAX_OUTPUTS*sizeof(int));
++    memset(rgAnt,0,sizeof(rgAnt));
++    rgAgudo=0;
+     memset(bbIn,0,DIV_MAX_OUTPUTS*sizeof(short*));
+     memset(bbInMapped,0,DIV_MAX_OUTPUTS*sizeof(short*));
+     memset(bbOut,0,DIV_MAX_OUTPUTS*sizeof(short*));
+-- 
+2.43.0
+

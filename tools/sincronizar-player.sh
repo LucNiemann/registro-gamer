@@ -10,6 +10,9 @@ set -e
 R="$(cd "$(dirname "$0")/.." && pwd)"; D="$1"; G="$2"
 [ -d "$D/.git" ] || { echo "uso: $0 repositorio-do-player [gadget.html]"; exit 1; }
 P="$R/chiptune-player"
+# o número de versão do rg-player.js e do rg-recursos.js sai do próprio conteúdo: mudou o arquivo, o navegador baixa de novo
+V=$(cat "$P/rg-player.js" "$P/rg-msdk.js" "$P/rg-scope-worker.js" "$P/rg-furnace.wasm" | sha1sum | cut -c1-10)
+sed -i "s/rg-player\.js?v=[0-9a-z]*/rg-player.js?v=$V/" "$P/player.html"
 mkdir -p "$D/player/icones" "$D/player/soundfonts" "$D/player/art" "$D/gadget"
 for f in player.html rg-player.js rg-worklet.js rg-motor.js rg-motor.wasm rg-audiodec.js rg-audiodec.wasm \
          rg-furnace.js rg-furnace.wasm furnace.js furnace.wasm rg-ssf.js rg-ssf.wasm rg-snsf.js rg-snsf.wasm \
