@@ -24,7 +24,7 @@ var RGMSDK = (function () {
     function u32(o) { return v.getUint32(o, true); }
     if (v.getUint16(4, true) > 2) throw new Error('versão nova do .msdk: atualize o player');
     var fl = v.getUint16(6, true);
-    M.laco = !!(fl & 1); M.oito = !!(fl & 2); M.div = fl & 4 ? 432 : 576; M.vozes = fl >> 8 & 15 || VOZES; M.ym = u32(8); M.sn = u32(12); M.hz = u32(16) / 65536; M.tiques = u32(20); M.tLaco = u32(24); M.oLaco = u32(28);
+    M.laco = !!(fl & 1); M.oito = !!(fl & 2); M.div = fl & 8 ? 288 : fl & 4 ? 432 : 576; M.vozes = fl >> 8 & 15 || VOZES; M.ym = u32(8); M.sn = u32(12); M.hz = u32(16) / 65536; M.tiques = u32(20); M.tLaco = u32(24); M.oLaco = u32(28);
     M.ganhoPcm = v.getFloat32(32, true); M.master = v.getFloat32(36, true); M.volFm = v.getFloat32(40, true); M.volSn = v.getFloat32(44, true);
     p = u32(48); var tx = []; for (i = 0; i < 4; i++) { q = p; while (q < b.length && b[q]) q++; tx.push(new TextDecoder('utf-8').decode(b.subarray(p, q))); p = q + 1; }
     M.titulo = tx[0]; M.autor = tx[1]; M.album = tx[2]; M.notas = tx[3];

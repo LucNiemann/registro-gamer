@@ -468,7 +468,7 @@
   function scopeWorker() {
     if (scope.worker === null) {
       try {
-        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=7');
+        scope.worker = new Worker(BASE + 'rg-scope-worker.js?v=8');
         scope.worker.onmessage = scopeMsg;
         scope.worker.onerror = function () { scope.worker = false; scope.ready = false; scopeInfo(0, 'erro'); };
       } catch (e) { scope.worker = false; }
@@ -821,7 +821,7 @@
     return xgmPromise;
   }
   // .msdk (MegaSampleDK, Mega Drive): FM e PSG vão ao libvgm; os canais de amostra ou onda do DAC são tocados pelo rg-msdk.js, separados
-  var MSDK_V = 2, msdkPromise = null;
+  var MSDK_V = 3, msdkPromise = null;
   function loadMsdk() {
     if (!msdkPromise) msdkPromise = loadScript(BASE + 'rg-msdk.js?v=' + MSDK_V).then(function () { return self.RGMSDK; }).catch(function (e) { msdkPromise = null; throw e; });
     return msdkPromise;
@@ -1533,7 +1533,7 @@
   // rg-furnace.js/.wasm: o motor do Furnace do fork, sem interface (src/rgplayer.cpp, build com -DRG_PLAYER=ON).
   // Toca tudo o que o Furnace abre; cada chip é emulado como no Tracker do blog.
   var furPromise = null;
-  var FUR_V = 30;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
+  var FUR_V = 31;   // sobe a cada motor novo: vale para o .js e o .wasm (separados, o navegador ficava com o .wasm velho)
   function loadFur() {
     if (!furPromise) furPromise = loadScript(BASE + 'rg-furnace.js?v=' + FUR_V).then(function () {
       return RGFUR({ print: function () {}, printErr: function () {}, locateFile: function (f) { return BASE + (f === 'furnace.wasm' ? 'rg-furnace.wasm' : f) + '?v=' + FUR_V; } });
